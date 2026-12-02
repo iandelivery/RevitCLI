@@ -1,128 +1,244 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using RevitCliBridge;
+using ViewEligibilityGen;
 using Xunit;
 
 namespace RevitCliBridge.Tests
 {
     public class ViewEligibilityTests
     {
-        private static ViewFacts Facts(string type = "FloorPlan", bool template = false, bool printable = true, bool sheet = false, bool persp = false) =>
-            new ViewFacts(type, template, printable, sheet, persp);
+        private static readonly string DataDir = Path.Combine(AppContext.BaseDirectory, "ViewCapability");
+        private static readonly PolicySet Policies = PolicySet.Load(Path.Combine(DataDir, "view-policies.json"));
+        private static readonly string[] Matrices = Directory.GetFiles(DataDir, "view-capability-*.json").OrderBy(p => p, StringComparer.Ordinal).ToArray();
+        private static readonly DecisionTable Table = DecisionTableBuilder.Build(Matrices.Select(Matrix.Load).ToList(), Policies);
 
-        public class Template
+        public static IEnumerable<object[]> AllPoliciesData() => Enum.GetValues(typeof(ViewPolicy)).Cast<ViewPolicy>().Select(p => new object[] { p });
+
+        private static ViewFacts Facts(string type, bool template = false, bool perspective = false, bool sheet = false, bool printable = true) =>
+            new ViewFacts(type, template, printable, sheet, perspective);
+
+        public class Generated
         {
-            [Theory]
-            [InlineData(ViewPolicy.AnyPrintableView)]
-            [InlineData(ViewPolicy.Annotation2DWithSheet)]
-            [InlineData(ViewPolicy.SpotDimensionView)]
-            public void EveryPolicy_RejectsTemplates(ViewPolicy policy)
+            [Fact]
+            public void CommittedOutput_IsExactlyWhatTheGeneratorEmits()
             {
-                Assert.Equal(ViewRejection.Template, ViewEligibility.Evaluate(policy, Facts(template: true, printable: false)));
+                var committed = File.ReadAllText(Path.Combine(DataDir, "ViewEligibility.cs"));
+                Assert.Equal(Emitter.Emit(Table, Policies), committed);
+            }
+
+            [Fact]
+            public void DeclaredStrictness_HoldsAcrossTheWholeFactsDomain()
+            {
+                Assert.Empty(Table.StrictnessViolations);
+            }
+
+            [Fact]
+            public void Matrices_ArePresent()
+            {
+                Assert.Contains(Matrices, m => Path.GetFileName(m).Contains("2019"));
+                Assert.Equal(Table.Versions, ViewEligibility.MeasuredVersions);
             }
         }
 
-        public class Annotation2D
+        public class Exhaustive
         {
-            [Fact]
-            public void Plan_IsEligible()
+            public static IEnumerable<object[]> AllFacts()
             {
-                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts()));
-            }
-
-            [Fact]
-            public void Sheet_IsRejected()
-            {
-                Assert.Equal(ViewRejection.Sheet, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts("DrawingSheet", sheet: true)));
-            }
-
-            [Theory]
-            [InlineData(false)]
-            [InlineData(true)]
-            public void ThreeD_IsRejected_OrthoAndPerspective(bool persp)
-            {
-                Assert.Equal(ViewRejection.ThreeD, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts("ThreeD", persp: persp)));
-            }
-
-            [Fact]
-            public void Schedule_IsRejectedAsNotPrintable()
-            {
-                Assert.Equal(ViewRejection.NotPrintable, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts("Schedule", printable: false)));
-            }
-        }
-
-        public class Annotation2DWithSheet
-        {
-            [Fact]
-            public void Plan_IsEligible()
-            {
-                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.Annotation2DWithSheet, Facts()));
-            }
-
-            [Fact]
-            public void Sheet_IsEligible()
-            {
-                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.Annotation2DWithSheet, Facts("DrawingSheet", sheet: true)));
+                foreach (var policy in Enum.GetValues(typeof(ViewPolicy)).Cast<ViewPolicy>())
+                    foreach (var type in Table.ViewTypes)
+                        foreach (var template in new[] { false, true })
+                            foreach (var perspective in new[] { false, true })
+                                foreach (var sheet in new[] { false, true })
+                                    foreach (var printable in new[] { false, true })
+                                        yield return new object[] { policy, type, template, perspective, sheet, printable };
             }
 
             [Theory]
-            [InlineData(false)]
-            [InlineData(true)]
-            public void ThreeD_IsRejected_OrthoAndPerspective(bool persp)
+            [MemberData(nameof(AllFacts))]
+            public void EveryCombination_DecidesWithinTheKnownKinds(ViewPolicy policy, string type, bool template, bool perspective, bool sheet, bool printable)
             {
-                Assert.Equal(ViewRejection.ThreeD, ViewEligibility.Evaluate(ViewPolicy.Annotation2DWithSheet, Facts("ThreeD", persp: persp)));
+                var result = ViewEligibility.Evaluate(policy, Facts(type, template, perspective, sheet, printable));
+                Assert.True(Enum.IsDefined(typeof(ViewRejection), result));
             }
 
-            [Fact]
-            public void Schedule_IsRejectedAsNotPrintable()
+            [Theory]
+            [MemberData(nameof(AllPoliciesData), MemberType = typeof(ViewEligibilityTests))]
+            public void Templates_AreRejectedByEveryPolicyForEveryViewType(ViewPolicy policy)
             {
-                Assert.Equal(ViewRejection.NotPrintable, ViewEligibility.Evaluate(ViewPolicy.Annotation2DWithSheet, Facts("Schedule", printable: false)));
+                foreach (var type in Table.ViewTypes)
+                    foreach (var perspective in new[] { false, true })
+                        Assert.Equal(ViewRejection.Template, ViewEligibility.Evaluate(policy, Facts(type, template: true, perspective: perspective)));
+            }
+
+            [Theory]
+            [MemberData(nameof(AllPoliciesData), MemberType = typeof(ViewEligibilityTests))]
+            public void UnmeasuredViewTypes_FailClosed(ViewPolicy policy)
+            {
+                var measured = Matrices.SelectMany(p => Matrix.Load(p).Cells).Select(c => c.ViewType).Distinct().ToHashSet();
+                var unmeasured = Table.ViewTypes.Where(t => !measured.Contains(t)).ToList();
+                Assert.NotEmpty(unmeasured);
+                foreach (var type in unmeasured)
+                    Assert.Equal(ViewRejection.UnsupportedViewType, ViewEligibility.Evaluate(policy, Facts(type)));
+                Assert.Equal(ViewRejection.UnsupportedViewType, ViewEligibility.Evaluate(policy, Facts("NotAViewType")));
+            }
+
+            [Theory]
+            [MemberData(nameof(AllPoliciesData), MemberType = typeof(ViewEligibilityTests))]
+            public void EveryPolicy_OpensWithATemplateRow_AndClosesWithACatchAll(ViewPolicy policy)
+            {
+                var rows = ViewEligibility.PolicyRows(policy);
+                Assert.True(rows[0].IsTemplate);
+                Assert.Null(rows[0].ViewTypes);
+                Assert.Equal(ViewRejection.Template, rows[0].Rejection);
+                var last = rows[rows.Count - 1];
+                Assert.False(last.IsTemplate);
+                Assert.Null(last.ViewTypes);
+                Assert.Null(last.IsPerspective);
+                Assert.Equal(ViewRejection.UnsupportedViewType, last.Rejection);
+            }
+
+            [Theory]
+            [MemberData(nameof(AllPoliciesData), MemberType = typeof(ViewEligibilityTests))]
+            public void ViewTypes_AreListedOncePerPolicy_SoTheFirstHitIsTheOnlyHit(ViewPolicy policy)
+            {
+                var listed = ViewEligibility.PolicyRows(policy).Where(r => !r.IsTemplate && r.ViewTypes is not null).SelectMany(r => r.ViewTypes!).ToList();
+                Assert.Equal(listed.Count, listed.Distinct().Count());
             }
         }
 
-        public class SpotDimensionView
+        public class AgainstTheMatrix
         {
-            [Fact]
-            public void Ortho3D_IsEligible()
+            public static IEnumerable<object[]> MeasuredCells()
             {
-                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.SpotDimensionView, Facts("ThreeD")));
+                foreach (var path in Matrices)
+                {
+                    var matrix = Matrix.Load(path);
+                    foreach (var cell in matrix.Cells.Where(c => c.ViewType != "*"))
+                    {
+                        var policies = Policies.Policies.Where(p => p.Ops.Contains(cell.Op)).Select(p => (ViewPolicy)Enum.Parse(typeof(ViewPolicy), p.Name)).ToList();
+                        if (policies.Count == 1)
+                            yield return new object[] { path, cell, policies[0] };
+                    }
+                }
+            }
+
+            [Theory]
+            [MemberData(nameof(MeasuredCells))]
+            public void AcceptedCell_IsAccepted_RejectedCell_IsNotSilentlyAccepted(string path, MatrixCell cell, ViewPolicy policy)
+            {
+                var perspective = cell.ViewType == "ThreeD" && cell.IsPerspective == true;
+                var result = ViewEligibility.Evaluate(policy, Facts(cell.ViewType, cell.IsTemplate, perspective, cell.ViewType == "DrawingSheet"));
+                if (cell.IsTemplate)
+                {
+                    Assert.Equal(ViewRejection.Template, result);
+                    return;
+                }
+                var accepted = DecisionTableBuilder.Classify(cell) == "ok";
+                if (accepted)
+                    Assert.True(result == ViewRejection.None, $"{policy} {cell.ViewType} {cell.ViewName} was accepted by Revit but the table says {result}");
+                else if (cell.Outcome is "throws" or "crash")
+                {
+                    var siblings = Matrix.Load(path).Cells.Where(c => c.Op == cell.Op && c.ViewType == cell.ViewType && !c.IsTemplate).ToList();
+                    if (!siblings.Any(c => DecisionTableBuilder.Classify(c) == "ok"))
+                        Assert.True(result != ViewRejection.None, $"{policy} {cell.ViewType} {cell.ViewName} threw {cell.ExceptionType} but the table accepts it");
+                }
             }
 
             [Fact]
-            public void Perspective_IsRejected()
+            public void ExportThatDidNotRenderTheTargetView_IsNeverTreatedAsSuccess()
             {
-                Assert.Equal(ViewRejection.Perspective, ViewEligibility.Evaluate(ViewPolicy.SpotDimensionView, Facts("ThreeD", persp: true)));
+                foreach (var cell in Matrices.SelectMany(p => Matrix.Load(p).Cells).Where(c => c.Op == "ExportImage" && c.ViewWasActive == false))
+                {
+                    var policy = ViewPolicy.ExportImage;
+                    var perspective = cell.ViewType == "ThreeD";
+                    Assert.NotEqual(ViewRejection.None, ViewEligibility.Evaluate(policy, Facts(cell.ViewType, cell.IsTemplate, perspective)));
+                }
             }
 
             [Fact]
-            public void Sheet_IsRejected()
+            public void SpotDimensionsOnThreeDTemplates_IsTheOnlyCrash_AndIsCoveredByTheTemplateRule()
             {
-                Assert.Equal(ViewRejection.Sheet, ViewEligibility.Evaluate(ViewPolicy.SpotDimensionView, Facts("DrawingSheet", sheet: true)));
+                var crashes = Matrices.SelectMany(p => Matrix.Load(p).Cells).Where(c => c.Outcome == "crash").ToList();
+                Assert.Equal(4, crashes.Count);
+                Assert.All(crashes, c =>
+                {
+                    Assert.Equal("ThreeD", c.ViewType);
+                    Assert.True(c.IsTemplate);
+                    Assert.Contains(c.Op, new[] { "NewSpotElevation", "NewSpotCoordinate" });
+                    Assert.Equal("AccessViolationException", c.ExceptionType);
+                });
             }
 
             [Fact]
-            public void Schedule_IsRejectedAsNotPrintable()
+            public void CanViewBeDuplicated_AgreesWithDuplicateInEveryCell()
             {
-                Assert.Equal(ViewRejection.NotPrintable, ViewEligibility.Evaluate(ViewPolicy.SpotDimensionView, Facts("Schedule", printable: false)));
+                foreach (var cell in Matrices.SelectMany(p => Matrix.Load(p).Cells).Where(c => c.Op == "View.Duplicate"))
+                {
+                    if (cell.ViewName is null or "*" || cell.Notes.Contains("skipped")) continue;
+                    Assert.Equal(cell.Outcome == "ok", cell.PredicateCanDuplicate);
+                }
             }
         }
 
-        public class AnyPrintableView
+        public class Strictness
+        {
+            public static IEnumerable<object[]> Relations() => Policies.Strictness.Select(r => new object[] { (ViewPolicy)Enum.Parse(typeof(ViewPolicy), r.Stricter), (ViewPolicy)Enum.Parse(typeof(ViewPolicy), r.Weaker) });
+
+            [Theory]
+            [MemberData(nameof(Relations))]
+            public void AStricterPolicy_NeverAcceptsWhatTheWeakerRejects(ViewPolicy stricter, ViewPolicy weaker)
+            {
+                foreach (var type in Table.ViewTypes)
+                    foreach (var template in new[] { false, true })
+                        foreach (var perspective in new[] { false, true })
+                        {
+                            var s = ViewEligibility.Evaluate(stricter, Facts(type, template, perspective));
+                            var w = ViewEligibility.Evaluate(weaker, Facts(type, template, perspective));
+                            if (s == ViewRejection.None)
+                                Assert.Equal(ViewRejection.None, w);
+                        }
+            }
+
+            [Fact]
+            public void SpotElevationAcceptsElevation_ButSpotCoordinateDoesNot()
+            {
+                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.SpotElevation, Facts("Elevation")));
+                Assert.Equal(ViewRejection.Throws, ViewEligibility.Evaluate(ViewPolicy.SpotCoordinate, Facts("Elevation")));
+            }
+
+            [Fact]
+            public void Perspective3D_IsMeasuredSeparatelyFromOrthographic_AndMatchesOn2019()
+            {
+                foreach (var policy in Enum.GetValues(typeof(ViewPolicy)).Cast<ViewPolicy>())
+                    Assert.Equal(ViewEligibility.Evaluate(policy, Facts("ThreeD")), ViewEligibility.Evaluate(policy, Facts("ThreeD", perspective: true)));
+            }
+        }
+
+        public class FailClosed
         {
             [Fact]
-            public void Sheet_IsEligible()
+            public void UnknownPolicy_Throws()
             {
-                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.AnyPrintableView, Facts("DrawingSheet", sheet: true)));
+                Assert.Throws<ArgumentOutOfRangeException>(() => ViewEligibility.Evaluate((ViewPolicy)999, Facts("FloorPlan")));
             }
 
             [Fact]
-            public void Perspective3D_IsEligible()
+            public void NullFacts_Throws()
             {
-                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.AnyPrintableView, Facts("ThreeD", persp: true)));
+                Assert.Throws<ArgumentNullException>(() => ViewEligibility.Evaluate(ViewPolicy.TextNote, null!));
             }
 
-            [Fact]
-            public void Schedule_IsRejectedAsNotPrintable()
+            [Theory]
+            [MemberData(nameof(AllPoliciesData), MemberType = typeof(ViewEligibilityTests))]
+            public void EligibleViewTypes_AreExactlyTheAcceptedRows(ViewPolicy policy)
             {
-                Assert.Equal(ViewRejection.NotPrintable, ViewEligibility.Evaluate(ViewPolicy.AnyPrintableView, Facts("Schedule", printable: false)));
+                var eligible = ViewEligibility.EligibleViewTypes(policy);
+                var expected = Table.ViewTypes.Where(t => ViewEligibility.Evaluate(policy, Facts(t)) == ViewRejection.None).ToList();
+                Assert.Equal(expected, eligible);
+                Assert.DoesNotContain("Legend", eligible);
             }
         }
     }

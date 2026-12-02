@@ -38,12 +38,12 @@ namespace RevitCliBridge.Handlers.Views
             var roomIds = HandlerUtilities.GetIntArrayOrNull(parameters, "room_ids");
             int? tagTypeId = HandlerUtilities.GetIntOrNull(parameters, "tag_type_id");
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2DWithSheet, out var activeView, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.RoomTag, out var activeView, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
                 return CommandResponse.Error(cmd.TaskId,
-                    $"Room tags cannot be placed in view '{activeView!.Name}' ({activeView.ViewType}).").ToJson();
+                    HandlerUtilities.DescribeViewRejection(CommandName, activeView!, ViewPolicy.RoomTag, rejection)).ToJson();
             }
 
             var rooms = ResolveRooms(doc, roomIds);

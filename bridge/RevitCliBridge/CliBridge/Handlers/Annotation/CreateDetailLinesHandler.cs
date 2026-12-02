@@ -49,12 +49,12 @@ namespace RevitCliBridge.Handlers.Annotation
 
             bool close = HandlerUtilities.GetBoolOrNull(parameters, "close") ?? false;
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2D, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.DetailCurve, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
                 return CommandResponse.Error(cmd.TaskId,
-                    $"Detail lines cannot be placed in view '{view!.Name}'. Use a 2D view.").ToJson();
+                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.DetailCurve, rejection)).ToJson();
             }
 
             GraphicsStyle? style = null;

@@ -46,4 +46,16 @@
     <Compile Include="..\RevitCliBridge\CliBridge\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\probes\view-capability\generator\Model.cs" Link="Generator\Model.cs" />
+    <Compile Include="..\probes\view-capability\generator\ViewDecisionTable.cs" Link="Generator\ViewDecisionTable.cs" />
+    <Compile Include="..\probes\view-capability\generator\Emitter.cs" Link="Generator\Emitter.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\probes\view-capability\view-capability-*.json" CopyToOutputDirectory="PreserveNewest" Link="ViewCapability\%(Filename)%(Extension)" />
+    <None Include="..\probes\view-capability\view-policies.json" CopyToOutputDirectory="PreserveNewest" Link="ViewCapability\%(Filename)%(Extension)" />
+    <None Include="..\RevitCliBridge\CliBridge\ViewEligibility.cs" CopyToOutputDirectory="PreserveNewest" Link="ViewCapability\ViewEligibility.cs" />
+  </ItemGroup>
 </Project>

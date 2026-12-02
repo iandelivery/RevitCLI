@@ -58,12 +58,12 @@ namespace RevitCliBridge.Handlers.Annotation
                     return CommandResponse.Error(cmd.TaskId, "No filled region type exists in the document.").ToJson();
             }
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2D, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.FilledRegion, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
                 return CommandResponse.Error(cmd.TaskId,
-                    $"Filled regions cannot be placed in view '{view!.Name}'. Use a 2D view.").ToJson();
+                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.FilledRegion, rejection)).ToJson();
             }
 
             FilledRegion region;

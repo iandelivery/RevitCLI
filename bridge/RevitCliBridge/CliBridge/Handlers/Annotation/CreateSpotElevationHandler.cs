@@ -22,7 +22,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            return SpotDimensionSupport.Execute(doc, parameters, cmd,
+            return SpotDimensionSupport.Execute(doc, parameters, cmd, ViewPolicy.SpotElevation,
                 "CLI Create Spot Elevation",
                 "[DRY-RUN] Spot elevation validated and rolled back.",
                 "Spot elevation created.",

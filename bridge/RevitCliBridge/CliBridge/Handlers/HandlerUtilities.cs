@@ -94,7 +94,7 @@ namespace RevitCliBridge.Handlers
             if (viewId is not null)
             {
                 var element = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (!(element is View v) || v.IsTemplate)
+                if (!(element is View v))
                 {
                     error = $"View with ID {viewId.Value} not found.";
                     return false;
@@ -122,7 +122,32 @@ namespace RevitCliBridge.Handlers
                 view.IsTemplate,
                 view.CanBePrinted,
                 view is ViewSheet,
-                view is View3D v3 && v3.IsPerspective);
+                view is View3D v3 && !view.IsTemplate && v3.IsPerspective);
+        }
+
+        /// <summary>
+        /// Renders a view rejection as the command's error message: the
+        /// rejected view, the rejection, and the view types the policy
+        /// accepts so the caller can pick another view.
+        /// </summary>
+        public static string DescribeViewRejection(string command, View view, ViewPolicy policy, ViewRejection rejection)
+        {
+            var label = view.IsTemplate ? $"{view.ViewType} template" : view.ViewType.ToString();
+            if (view is View3D v3 && !view.IsTemplate && v3.IsPerspective)
+                label += ", perspective";
+            return $"{command} cannot use view '{view.Name}' ({label}): {DescribeRejection(rejection)}. Eligible view types: {string.Join(", ", ViewEligibility.EligibleViewTypes(policy))}.";
+        }
+
+        private static string DescribeRejection(ViewRejection rejection)
+        {
+            return rejection switch
+            {
+                ViewRejection.Template => "a view template is never a target",
+                ViewRejection.UnsupportedViewType => "this view type is not supported",
+                ViewRejection.Throws => "Revit rejects the operation in this view type",
+                ViewRejection.Crash => "Revit crashes on this operation in this view type",
+                _ => "this view type is excluded by product policy"
+            };
         }
 
         public static int[]? GetIntArrayOrNull(Dictionary<string, object> parameters, string key)

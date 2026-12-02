@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "hit_policy": "first row in declaration order whose policy and facts match decides; every policy opens with a template row and closes with a catch-all row",
+  "policies": [
+    {
+      "name": "TextNote",
+      "ops": ["TextNote.Create"],
+      "commands": ["create_text_note"]
+    },
+    {
+      "name": "DetailCurve",
+      "ops": ["NewDetailCurve"],
+      "commands": ["create_detail_lines"]
+    },
+    {
+      "name": "FilledRegion",
+      "ops": ["FilledRegion.Create"],
+      "commands": ["create_filled_region"]
+    },
+    {
+      "name": "Dimension",
+      "ops": ["NewDimension"],
+      "commands": ["create_dimensions"]
+    },
+    {
+      "name": "SpotElevation",
+      "ops": ["NewSpotElevation"],
+      "commands": ["create_spot_elevation"]
+    },
+    {
+      "name": "SpotCoordinate",
+      "ops": ["NewSpotCoordinate"],
+      "commands": ["create_spot_coordinate"]
+    },
+    {
+      "name": "RoomTag",
+      "ops": ["NewRoomTag"],
+      "commands": ["tag_rooms"]
+    },
+    {
+      "name": "Viewport",
+      "ops": ["Viewport.Create"],
+      "commands": ["place_on_sheet"]
+    },
+    {
+      "name": "BoundingBox",
+      "ops": ["get_BoundingBox"],
+      "commands": ["get_element_boxes"]
+    },
+    {
+      "name": "ElementCollector",
+      "ops": ["FilteredElementCollector(viewId)"],
+      "commands": ["get_symbol_instances"]
+    },
+    {
+      "name": "Duplicate",
+      "ops": ["View.Duplicate"],
+      "commands": ["duplicate_view"]
+    },
+    {
+      "name": "ExportImage",
+      "ops": ["ExportImage"],
+      "commands": ["export_view", "export_element_snapshot"]
+    },
+    {
+      "name": "Activate",
+      "ops": ["ActiveView.set"],
+      "commands": ["set_active_view"]
+    },
+    {
+      "name": "ZoomToFit",
+      "ops": ["ZoomToFit"],
+      "commands": ["zoom_to_fit"]
+    },
+    {
+      "name": "IsolateTemporary",
+      "ops": ["IsolateElementsTemporary"],
+      "commands": ["isolate_elements"]
+    },
+    {
+      "name": "HideElements",
+      "ops": ["HideElements"],
+      "commands": ["hide_elements"]
+    },
+    {
+      "name": "DisableTemporaryViewMode",
+      "ops": ["ClearTemporaryHideIsolate"],
+      "commands": ["clear_temporary_isolate"]
+    }
+  ],
+  "template_rule": {
+    "rejection": "Template",
+    "kind": "template",
+    "reason": "Every policy reports a template as Template before any API call; the matrix shows templates throw ArgumentException or InvalidOperationException on most operations, are silently accepted by others, and crash with AccessViolationException on NewSpotElevation/NewSpotCoordinate when the template is a 3D view."
+  },
+  "product_rejections": [],
+  "strictness": [
+    { "stricter": "DetailCurve", "weaker": "TextNote" },
+    { "stricter": "FilledRegion", "weaker": "TextNote" },
+    { "stricter": "RoomTag", "weaker": "TextNote" },
+    { "stricter": "SpotCoordinate", "weaker": "SpotElevation" },
+    { "stricter": "SpotElevation", "weaker": "Dimension" },
+    { "stricter": "Duplicate", "weaker": "Activate" },
+    { "stricter": "ZoomToFit", "weaker": "Activate" },
+    { "stricter": "ExportImage", "weaker": "Activate" },
+    { "stricter": "ElementCollector", "weaker": "Activate" },
+    { "stricter": "BoundingBox", "weaker": "Activate" },
+    { "stricter": "DisableTemporaryViewMode", "weaker": "Activate" },
+    { "stricter": "Activate", "weaker": "Dimension" },
+    { "stricter": "DetailCurve", "weaker": "BoundingBox" },
+    { "stricter": "IsolateTemporary", "weaker": "ElementCollector" },
+    { "stricter": "Viewport", "weaker": "Duplicate" }
+  ]
+}
