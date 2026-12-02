@@ -39,8 +39,19 @@
 - HTTP shapes — `GET /api/auth/status` → `{auth_enabled,scheme:"Bearer",
   message}` (public); `GET /api/raw-mode` → `{allow_raw_execution}`
   (Bearer); `POST /api/raw-mode` with `{"enabled":bool}` → 200
-  `{allow_raw_execution,message}`, any other body → 400 `{error:"Request
-  body must contain 'enabled' field."}`.
+  `{allow_raw_execution,message}` ("Raw execution disabled. execute_raw
+  command is now blocked." / "Raw execution enabled. execute_raw
+  command is now available."); any other body → 400: `{}` → "Request
+  body must contain 'enabled' field.", `{"enabled":"maybe"}` → "'enabled'
+  must be a boolean (true/false).", malformed JSON → "Invalid request:
+  {parser message}". No body at all is http.sys 411, not a bridge answer.
+- Client `configure` sub-commands — only `setup`, `teardown`, `check`,
+  `port` (there is no `configure set/get`; anything else → exit 1
+  "Unknown configure sub-command"). `configure check` is read-only:
+  running instances, installed add-ins per Revit version, a Connectivity
+  block (health per instance), and the data/schema-cache/registry paths;
+  `configure port [--json]` prints `5000+(year-2018)*10+1` per version
+  with the live port/pid when one is running.
 
 ## How to get to it (user POV)
 
@@ -51,19 +62,30 @@ gates; "can I run ad-hoc C#?" — raw mode.
 
 ```powershell
 # auth probes (no header): see http-protocol.md — public trio 200, protected 401.
-# wrong-key path (client side): point a scratch data dir's key file at junk,
-# or --url with a mismatched stored key:
-#   & $cli --url "http://127.0.0.1:$PORT" ping    -> exit 2 + "configure setup" guidance
+# wrong-key path (client side, live 2026-12-02): the client reads the key for a
+# --url from <REVIT_CLI_DATA_DIR>\revit-cli\servers\apikey_<host>_<port>.txt
+# (127.0.0.1 is folded to "localhost"); plant a junk key in a scratch data dir:
+$dd = "$SCRATCH\datadir"; New-Item -ItemType Directory -Force "$dd\revit-cli\servers" | Out-Null
+'junk-key-0000000000000000000000000000000000000' | Set-Content "$dd\revit-cli\servers\apikey_localhost_$PORT.txt" -NoNewline
+$env:REVIT_CLI_DATA_DIR = $dd
+& $cli --url "http://127.0.0.1:$PORT" ping   # exit 2: "Unauthorized. Provide 'Authorization: Bearer <api_key>' header."
+#                                            #       "No API key is available for this bridge. Run 'revit-cli configure setup' ..."
+Remove-Item Env:\REVIT_CLI_DATA_DIR         # else the next drives lose the registry discovery too
 
 Run "raw-on" ($U + @("execute_raw","--code","return 6*7;"))
 # exit 0, result 42 — proves raw is enabled by default (needs a document open)
-Run "stdin"  ('return 2+2;' | & $cli @($U + @("execute_raw","--stdin"))) | Out-Null
+Run "stdin"  ('return 2+2;' | & $cli @($U + @("execute_raw","--stdin"))) | Out-Null   # result "4" (a string)
 Run "mode-query" ($U + @("raw-mode"))                                 # {"allow_raw_execution":true}
 Run "mode-off" ($U + @("raw-mode","--disable"))
 Run "mode-query-off" ($U + @("raw-mode"))                             # {"allow_raw_execution":false}
 Run "raw-refused" ($U + @("execute_raw","--code","return 6*7;"))   # exit 4, refusal message
 Run "mode-on"  ($U + @("raw-mode","--enable"))                     # restore the session state
 Run "raw-restored" ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0, result = open doc title
+
+# read-only configure sub-commands (no --pid needed; they never write):
+Run "configure-check" (@("configure","check"))        # instances + add-ins + Connectivity + data paths
+Run "configure-port"  (@("configure","port","--json")) # [{version,base_port,port?,pid?}]
+Run "configure-nope"  (@("configure","nope"))          # exit 1 "Unknown configure sub-command: nope"
 
 # config reality (read-only; live 2026-11-26):
 $cfg = Get-Content "$env:APPDATA\Autodesk\Revit\Addins\<YEAR>\RevitCliBridge\.config\cli_bridge_setting.json" -Raw | ConvertFrom-Json
@@ -74,10 +96,18 @@ Invoke-RestMethod "$B/api/auth/status"                                          
 Invoke-RestMethod "$B/api/raw-mode" -Headers $hdr                                           # {allow_raw_execution}
 '{"enabled":false}' | Set-Content "$env:TEMP\rm.json" -NoNewline
 Invoke-RestMethod "$B/api/raw-mode" -Method Post -Headers $hdr -ContentType application/json -InFile "$env:TEMP\rm.json"   # allow_raw_execution false
+'{}' | Set-Content "$env:TEMP\rm0.json" -NoNewline
+& curl.exe -s -w " -> %{http_code}`n" -X POST -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary "@$env:TEMP\rm0.json" "$B/api/raw-mode"
+# {"error":"Request body must contain 'enabled' field."} -> 400   ('{"enabled":"maybe"}' -> 400 boolean message)
 ```
 
 ## Gotchas
 
+- `configure check` can print "not installed" for a Revit version whose
+  bridge IS running (seen for 2019 and 2022 on 2026-12-02, with the DLL
+  present under `%APPDATA%\Autodesk\Revit\Addins\<year>\RevitCliBridge\`)
+  — its installed-addins test does not see the harness deploy. Trust the
+  Connectivity block, and never "fix" it with `configure setup`.
 - `execute_raw` needs an **active document** — a session without one
   fails with "Active document not found." (exit 4); that is not a raw-gate
   refusal.

@@ -4,13 +4,16 @@
 
 - SSE frames on `POST /api/execute` with `Accept: text/event-stream`, in
   order: `accepted {task_id,status:"pending",command}` → `progress
-  {task_id,progress,progress_message}` (0 at start, message "Execution
-  started", then handler-reported percent+message) → `heartbeat {}` every
-  15 s on long runs → terminal `completed|failed {task_id,status,result}`
-  (the broadcast frame) followed by the **final frame**: the raw
-  `CommandResponse` (`task_id,status,message,data`) with no `result`
-  envelope, same event name. A completed command therefore appears twice.
-  A timeout ends with event `failed`, `status:"timeout"`.
+  {task_id,progress,message}` (0 at start, message "Execution started",
+  then handler-reported percent+message; the key is `message`, not
+  `progress_message`) → `heartbeat {}` every 15 s on long runs → terminal
+  `completed|failed {task_id,status,result}` (the broadcast frame)
+  followed by the **final frame**: the raw `CommandResponse`
+  (`task_id,status,message,data`) with no `result` envelope, same event
+  name. A completed command therefore appears twice. A timeout ends with
+  TWO `failed` events: the broadcast frame carries `status:"timeout"`
+  with the error `result`, the final frame is the bare CommandResponse
+  with `status:"error"` and message "Revit API execution timed out."
 - Sync JSON mode (no SSE Accept) — response body is the `CommandResponse`
   itself; a `Failed` task answers HTTP 500 with the error JSON; a sync
   **timeout** answers HTTP **200** with `{status:"error",message:"Revit
@@ -31,8 +34,13 @@
   `request_dedup request_id=<id> task_id=<tid>`.
 - Timeout semantics — a command exceeding its budget terminates as
   `failed` with `"Revit API execution timed out."` (client exit 3).
-  `--timeout` is sent as `timeout_seconds` and enforced only in the
-  client's polling fallback.
+  `--timeout` travels as `timeout_seconds` and is enforced by the
+  BRIDGE: its HTTP thread ends the task when the budget expires even
+  while the handler is still running on the Revit thread (a 6 s raw
+  sleep with `timeout_seconds:2` produced both `failed` frames inside
+  a 4 s capture window). The client's own polling limit is a backstop,
+  not the enforcement point; the client prints only the message (no
+  `event:` lines) on stderr.
 
 ## How to get to it (user POV)
 
@@ -52,12 +60,23 @@ curl.exe -s -N --max-time 4 -D "$EV\sse-headers.txt" -X POST "$B/api/execute" `
 # raw-sse.txt: event: accepted / progress / completed / completed (last = raw CommandResponse)
 # sse-headers.txt: 200, Content-Type: text/event-stream, Cache-Control: no-cache
 
+# heartbeat + timeout (raw, needs an open document for execute_raw). JSON from a file:
+'{"command":"execute_raw","parameters":{"code":"System.Threading.Thread.Sleep(16000); return 1;"}}' | Set-Content "$env:TEMP\slow.json" -NoNewline
+curl.exe -s -N --max-time 20 -X POST "$B/api/execute" -H "Content-Type: application/json" -H "Accept: text/event-stream" `
+  -H "Authorization: Bearer $key" --data-binary "@$env:TEMP\slow.json" | Set-Content "$EV\heartbeat.txt"
+# events: accepted, progress, heartbeat (data: {}), completed, completed — exactly ONE heartbeat at 15 s
+'{"command":"execute_raw","parameters":{"code":"System.Threading.Thread.Sleep(6000); return 1;"},"timeout_seconds":2}' | Set-Content "$env:TEMP\to.json" -NoNewline
+curl.exe -s -N --max-time 10 -X POST "$B/api/execute" -H "Content-Type: application/json" -H "Accept: text/event-stream" `
+  -H "Authorization: Bearer $key" --data-binary "@$env:TEMP\to.json" | Set-Content "$EV\timeout.txt"
+# events: accepted, progress, failed {"status":"timeout","result":{...}}, failed {"status":"error","message":"Revit API execution timed out."}
+
 # no-wait + poll:
 Run "nowait" ($U + @("--no-wait","create_wall","--start-x","0","--start-y","0",
                      "--end-x","3000","--end-y","0","--level-id","<LEVEL_ID>"))
 # exit 0; "task_id: <GUID>" on STDOUT (the --no-wait receipt); the SSE
 # accepted task_id on a normal run goes to stderr
 Run "poll"  ($U + @("task","-ti","<GUID>"))          # single GET: status completed + result
+# body keys: command, completed_at, progress, request_id, result, started_at, status, task_id
 Run "undo"  ($U + @("undo"))                          # clean up the wall
 
 # dedup: same X-Request-Id twice (raw, so the Content-Type switch is visible)
@@ -82,8 +101,8 @@ Run "task-404" ($U + @("task","-ti","00000000-0000-0000-0000-000000000000"))   #
   final frame is the bare CommandResponse.
 - Sync and async execute return 429 when the queue is at
   `max_command_queue_size`; the SSE path has no check and never does.
-- Heartbeats are 15 s apart — only observable with a genuinely long
-  command (or the log); do not fake them.
+- Heartbeats are 15 s apart — a 16 s `execute_raw` sleep yields exactly
+  one; a 6 s one yields none. Do not fake them with a short command.
 - Dedup replay arrives as plain JSON on the SSE path; the client's
   Content-Type dispatch handles it (prints snapshot, exits by embedded
   status).

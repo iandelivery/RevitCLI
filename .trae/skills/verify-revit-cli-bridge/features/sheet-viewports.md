@@ -3,9 +3,11 @@
 ## Sub-features
 
 - Read — `get_sheets` (id, sheet_number, name, viewport_count,
-  is_placeholder), `get_views` (id, name, view_type, is_template —
-  includes DrawingSheet/ProjectBrowser/SystemBrowser rows that can never
-  be placed), `get_sheet_viewports --sheet_id` (per viewport:
+  is_placeholder), `get_views [--type --template --is_template]` (id,
+  name, view_type, is_template, template_id — includes
+  DrawingSheet/ProjectBrowser/SystemBrowser rows that can never be
+  placed; view TEMPLATES are hidden unless `--is_template true`, rac has
+  nine), `get_sheet_viewports --sheet_id` (per viewport:
   view_id/view_name/view_type, viewport_id, pinned, box/center/label in
   request length units).
 - Place — `place_on_sheet --sheet_id --views '[{view_id, x?, y?}]'`
@@ -21,15 +23,21 @@
   overlap{min_x..max_y},overlap_area}]}` (`overlap_area` in area unit).
   `check_sheet_bounds --sheet_id [--viewport_ids] [--margin*] [--titleblock_id]
   [--include_label]` → `{all_in_bounds,out_of_bounds_count,allowed_region,
-  title_block_id,viewports[{box_in_bounds,label_in_bounds,overflow{left,
+  title_block_id,viewports[{viewport_id,box_in_bounds,label_in_bounds,overflow{left,
   right,top,bottom}}]}`. **Out of bounds is exit 0** with
-  `all_in_bounds:false` — it is a report, not a failure.
+  `all_in_bounds:false` — it is a report, not a failure. A `--viewport_ids`
+  filter naming a viewport that is not on the sheet is exit 4 "Viewport
+  N is not on this sheet." on BOTH check commands.
 - Move — `move_viewport --moves '[{viewport_id, x, y}]'` (nested array,
   unit_kind length, x/y required) → `{count,moved[{viewport_id,x,y}]}`.
+  Under `--dry-run` the move is rolled back AND the echoed `moved[]`
+  coordinates are the ORIGINAL center (the result is built after the
+  rollback), not the requested one.
 - Remove — `remove_view_from_sheet --sheet_id --view_ids <int[]>` →
   `{sheet_id,removed_count,results[{view_id,viewport_id,removed,reason?}]}`.
   Removing a view that is not on the sheet is **exit 0** with
-  `removed_count:0` and `reason:"View N is not placed on sheet A102."`.
+  `removed_count:0` and a result row WITHOUT `viewport_id`:
+  `reason:"View N is not placed on sheet A102."`.
 - `--dry-run` — place/move/remove support it; their results carry NO
   `dry_run` field (unlike create_wall), so prove the rollback by
   re-querying `get_sheet_viewports` (count and centers unchanged).
@@ -63,7 +71,11 @@ Run "place" ($U + @("raw","-j",(Get-Content "$SCRATCH\place.json" -Raw)))
 Run "viewports" ($U + @("get_sheet_viewports","--sheet_id","382617"))
 # count 3; the new viewport's center == {x:100, y:200}  (request-unit round-trip)
 
-Run "overlaps" ($U + @("check_viewport_overlaps","--sheet_id","382617"))   # exit 0, has_overlaps:false, viewport_count 3
+Run "overlaps" ($U + @("check_viewport_overlaps","--sheet_id","382617"))
+# exit 0 either way (a report). On the rac sample the ORIGINAL Level 1 and Level 2
+# viewports already overlap (overlap_area 0.023 m2) and North placed at 100,200
+# overlaps Level 1: has_overlaps:true, overlap_count 2, viewport_count 3 (live 2026-12-02).
+# Assert on the pairs, not on has_overlaps:false.
 Run "bounds"   ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit 0, all_in_bounds:true, overflow all 0
 
 # move it far outside the title block -> bounds reports, exit 0
@@ -73,11 +85,16 @@ Run "move" ($U + @("raw","-j",(Get-Content "$SCRATCH\move.json" -Raw)))   # data
 Run "viewports2" ($U + @("get_sheet_viewports","--sheet_id","382617"))     # center == {2000,1200}
 Run "bounds2" ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit 0; all_in_bounds:false; overflow.right ~1417, top ~690
 
-# dry-run move: reports success, no dry_run field, center unchanged
+# dry-run move: reports success, no dry_run field, and the echoed center is STILL {2000,1200}
+# (the ORIGINAL center — the result is built after the rollback), not the requested {100,200}
 ('{"command":"move_viewport","parameters":{"moves":[{"viewport_id":{0},"x":100,"y":200}]},"dry_run":true}}' -f $vpId) |
   Set-Content "$SCRATCH\movedry.json" -NoNewline
-Run "move-dry" ($U + @("raw","-j",(Get-Content "$SCRATCH\movedry.json" -Raw)))   # exit 0, "Moved 1 viewports."
+Run "move-dry" ($U + @("raw","-j",(Get-Content "$SCRATCH\movedry.json" -Raw)))   # exit 0, "Moved 1 viewports.", moved[0] == {2000,1200}
 Run "viewports3" ($U + @("get_sheet_viewports","--sheet_id","382617"))           # center STILL {2000,1200}
+
+# foreign viewport id in a --viewport_ids filter (raw -j, both check commands):
+'{"command":"check_viewport_overlaps","parameters":{"sheet_id":382617,"viewport_ids":[1]}}' | Set-Content "$SCRATCH\badvp.json" -NoNewline
+Run "overlaps-badvp" ($U + @("raw","-j",(Get-Content "$SCRATCH\badvp.json" -Raw)))   # exit 4 "Viewport 1 is not on this sheet."
 
 ('{"command":"remove_view_from_sheet","parameters":{"sheet_id":382617,"view_ids":[{0}]}}' -f $cand.id) |
   Set-Content "$SCRATCH\rm.json" -NoNewline

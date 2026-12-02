@@ -1,6 +1,6 @@
 ---
 name: verify-revit-cli-bridge
-description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# test suite, then launch a disposable Revit, doctor it, and drive the live HTTP /api/* surface and the 105 registered commands through the revit-cli client with evidence. Use when asked to verify, prove, or regression-test the bridge side of revit-cli.
+description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# test suite, then launch a disposable Revit, doctor it, and drive the live HTTP /api/* surface and the 110 registered commands through the revit-cli client with evidence. Use when asked to verify, prove, or regression-test the bridge side of revit-cli.
 ---
 
 # Verify RevitCliBridge (the bridge)
@@ -8,12 +8,15 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > **Sync**: regenerated 2026-11-23 from main `11e58b3`; re-synced
 > 2026-11-26 against main `280899b` (PRs #122/#123: units kept on name
 > rewrite, `undo` reads `count` + `steps_posted`, `create_wall` height
-> applied with no schema default). Every feature file was re-read from
-> source and re-driven live on a disposable Revit 2019 in that pass.
+> applied with no schema default); re-synced 2026-12-02 against main
+> `71e5641` (PRs #129-#132: five annotation commands under
+> `Handlers\Annotation`, 110 commands, `ViewEligibility` view guards).
+> Every feature file was re-read from source and re-driven live on a
+> disposable Revit 2019 in each pass.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
-**105 commands** (`Handlers\` reflection registry) on the Revit main thread
+**110 commands** (`Handlers\` reflection registry) on the Revit main thread
 and streaming results over SSE. Its users are the revit-cli Go client and
 any HTTP caller.
 
@@ -44,15 +47,18 @@ any HTTP caller.
   volume m3,mm3,ft3,l / angle deg,rad. Request `units` = map or
   `"project"` (needs a document). Inputs convert to internal feet and are
   NEVER rounded; outputs convert back and round to 3 decimals; every
-  response (success AND error) carries a top-level `units` echo — only a
-  `units` PARSE failure skips it. Schema `unit_kind` declares inputs;
-  `ResponseFieldKinds` rewrites output fields. `get_units` answers
-  document-less with `project: null`.
+  response a handler RETURNS carries a top-level `units` echo with all
+  four kinds — success AND error. No echo on the pre-handler paths (a
+  `units` parse failure, `"project"` without a document, an unknown
+  command) nor when an exception escapes a handler. Schema `unit_kind`
+  declares inputs; `ResponseFieldKinds` rewrites output fields.
+  `get_units` answers document-less with `project: null`.
 - **Command families** (see `features/`): Documents 7, Creation 10,
-  Query 17, Views 15 (incl. the sheet-viewport six), Piping/Mechanical/
-  Electrical 31, Modification 10, Parameters 3, Structural 4, Batch 2,
-  Architecture 2, MEP 1, General 2 (ping/undo), Raw 1 (execute_raw,
-  gated by `allow_raw_execution` which defaults **true**).
+  Annotation 5, Query 17, Views 15 (incl. the sheet-viewport six),
+  Piping/Mechanical/Electrical 31, Modification 10, Parameters 3,
+  Structural 4, Batch 2, Architecture 2, MEP 1, General 2 (ping/undo),
+  Raw 1 (execute_raw, gated by `allow_raw_execution` which defaults
+  **true**).
 - **Versioning**: `{RevitYear}.{Major}.{Minor}.{Patch}` from the latest
   `v*` tag at build (`build.ps1` passes `-p:Major/Minor/Patch`); port per
   version 5000+(v-2018)*10+1, allocated from a 10-port range (2019:
@@ -169,9 +175,20 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    move_viewport (`moves` array) → remove_view_from_sheet (`view_ids`).
 6. `features/auth-and-config.md` — auth reality (EnsureApiKey), raw-mode
    runtime toggle, config keys, api_key preservation across deploys.
+7. `features/annotation-commands.md` — the five annotation commands
+   (text note, detail lines, filled region, spot elevation/coordinate)
+   plus `create_dimensions`: create → re-query → ft → dry-run rollback,
+   the view-eligibility matrix (plan / sheet / 3D / schedule / browser),
+   and the error ladders.
 
-Nested object params (`views`, `moves`, `walls`, batch `operations`) are
-NOT parsed by the client's dynamic flags — pass them with `raw -j`.
+Nested object params (`views`, `moves`, `loops`, batch `operations`) are
+NOT parsed by the client's dynamic flags — pass them with `raw -j`. Flat
+array flags (`--points`, `--element_ids`) take the comma list as ONE
+token: in PowerShell `--element_ids 195169,195239` is split into two
+arguments (the client warns `cannot parse "195169 195239" as int,
+skipping` and the bridge sees no ids), so build the argument line
+yourself or quote the list. `--units` is a client flag and must precede
+the builtin command name.
 
 ## Evidence
 

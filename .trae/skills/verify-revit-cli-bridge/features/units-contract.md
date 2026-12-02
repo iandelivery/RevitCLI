@@ -7,28 +7,40 @@
   angle `deg rad`. (`raw` is a `unit_kind` label on unconverted parameter
   specs, NOT a valid `units`-map kind — `{"raw": "x"}` is rejected.)
 - Request side — top-level `units` = map (per-kind overrides) or the
-  string `"project"` (needs an active document). Declared `unit_kind`
-  inputs (schema-level, incl. defaults and nested object items) convert
-  request-unit → internal feet, never rounded.
+  string `"project"` (needs an active document; the echo then carries
+  the RESOLVED project kinds, which on the mm-based sample models equal
+  the canonical mm/m2/m3/deg — a dropped `project` resolution is
+  invisible there). Declared `unit_kind` inputs (schema-level, incl.
+  defaults and nested object items) convert request-unit → internal
+  feet, never rounded.
 - Response side — fields named in the handler's `ResponseFieldKinds`
   convert internal → request unit, rounded to 3 decimals; every response
-  the handler RETURNS carries a top-level `units` echo — on success AND
-  on error. The echo is absent on: a units parse failure, `"project"`
-  without a document, `--dry-run` on an unsupported command, an unknown
-  command, and any exception thrown out of a handler (all built outside
-  `UnitsContext.Finish`).
+  the handler RETURNS carries a top-level `units` echo with ALL FOUR
+  kinds — `{"length":"ft","area":"m2","volume":"m3","angle":"deg"}` for
+  `--units length=ft` — on success AND on error. The echo is absent on:
+  a units parse failure, `"project"` without a document, `--dry-run` on
+  an unsupported command, an unknown command, and any exception thrown
+  out of a handler (all built outside `UnitsContext.Finish`).
 - Name resolution keeps units — `wall_create` (underscore reversal),
   `elements.create_wall` (domain-path suffix) and `wall_create@v1`
   convert and echo like `create_wall`. `elements.walls.create` does NOT
-  resolve (the suffix rules try `walls.create`, then `create`) → "Unknown
-  command: elements.walls.create. Did you mean: ...?", exit 4, no echo.
+  resolve (the suffix rules try `walls.create`, then `create`) →
+  `Unknown command: elements.walls.create`, exit 4, no echo, and NO
+  suggestion for that name — the `Did you mean: ...?` suffix appears only
+  when a close name exists (`create_wal` → "Did you mean: create_wall,
+  create_walls, create_beam?").
 - Rejections name the vocabulary — `Unknown unit kind 'mass' in 'units'.
   Allowed kinds: length, area, volume, angle.` and `Unit 'yard' is not
   allowed for kind 'length'. Allowed units: mm, cm, m, ft, in.`
 - `get_units` — `{project, canonical, allowed}`; `project` reflects the
   document's decimal display units, **null without a document**.
-- `get_parameters` reports each parameter's `unit_kind` (`raw` when the
-  contract does not convert that spec).
+- `get_parameters` reports each parameter's `unit_kind` and converts its
+  `value` to the request unit (`raw` when the contract does not convert
+  that spec — ids, enums, integers). A 5000 x 2500 mm wall reads
+  `Length 5000` / `Unconnected Height 2500` in mm and `16.404` / `8.202`
+  in ft, while `Area 12.5` / `Volume 1.5` stay in m2 / m3. The list
+  merges element and type parameters, so a name can appear twice
+  ("Category").
 
 ## How to get to it (user POV)
 
@@ -66,22 +78,37 @@ Run "wall-alias-ft" ($U + @("raw","-j",(Get-Content "$SCRATCH\alias.json" -Raw))
 # exit 0; "units":{"length":"ft"}, data.end_x 16.404, data.height 13.123 (4000 mm wall type in ft)
 Run "box-alias-ft" ($U + @("--units","length=ft","get_element_boxes","--element_ids","<ID>"))  # max_x 16.404
 Run "box-alias-mm" ($U + @("get_element_boxes","--element_ids","<ID>"))                        # max_x 4999.939
-# same for "elements.create_wall" and "wall_create@v1"; "elements.walls.create" -> exit 4 Unknown command
+# same for "elements.create_wall" and "wall_create@v1" (live 2026-12-02: both exit 0, height 13.123, max_x 16.404);
+# "elements.walls.create" -> exit 4 "Unknown command: elements.walls.create" (no suggestion, no echo)
 Run "undo" ($U + @("undo"))    # one per created wall
 
 # echo-on-error proof (live): a handler-returned error still carries the units map —
 Run "err-echo" ($U + @("--units","length=ft","get_element_by_id","--element_id","99999999"))
-# exit 4 "Element with ID 99999999 not found." + "units":{"length":"ft"}
-# ...but the parse failures above and "project" without a document carry NO units key.
+# exit 4 "Element with ID 99999999 not found." + "units":{"length":"ft","area":"m2","volume":"m3","angle":"deg"}
+# ...but the parse failures above and "project" without a document carry NO units key,
+# and neither do an unknown command or a handler exception.
+
+# "project" + get_parameters (live 2026-12-02): --units is a client flag -> BEFORE the builtin name
+Run "units-project" ($U + @("--units","project","get_units"))        # echo = resolved project kinds (mm/m2/m3/deg on the samples)
+Run "wall-project"  ($U + @("--units","project","create_wall","--start-x","0","--start-y","0",
+                             "--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>","--height","2500"))
+Run "params-mm"     ($U + @("get_parameters","--element_id","<WALL_ID>"))                        # Length 5000, Unconnected Height 2500
+Run "params-ft"     ($U + @("--units","length=ft","get_parameters","--element_id","<WALL_ID>"))  # Length 16.404, Unconnected Height 8.202
+Run "undo"          ($U + @("undo"))
 ```
 
 ## Gotchas
 
+- `--units` is a client flag: it must come BEFORE the builtin command
+  name, else it is parsed as part of the command invocation.
 - `"project"` without a document fails with `units "project" requires an
   active document.` — drive it only with a document open.
 - Input conversion applies to schema-declared params only; raw payload
   fields the handler reads itself stay in internal units unless the
-  handler converts.
+  handler converts. Known bypasses: `create_filled_region.loops` (raw
+  internal feet, see annotation-commands.md) and any handler without
+  `ResponseFieldKinds`, e.g. `get_levels.elevation` (raw feet under a mm
+  echo, see document-commands.md).
 - Output rounding is 3 decimals (AwayFromZero); tolerance assertions
   should use ±0.001.
 - `data.end_x` alone does NOT discriminate a dropped-units regression

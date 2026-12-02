@@ -2,12 +2,41 @@
 
 ## Sub-features
 
-- Document lifecycle — `doc_open` (validates path/extension, refuses
-  while the active doc has uncommitted transactions), `doc_list`,
-  `document_info`, `doc_close` (cannot close the active document).
-- Read — `get_levels` (id/name/elevation), `get_elements --category`
-  (paginated: count/limit/offset/has_more, default limit 500, no total),
-  `get_element_by_id --element_id`, `get_element_boxes`, `search_elements`.
+- Document lifecycle — `doc_open --path` (validates existence and the
+  `.rvt/.rte/.rfa` extension: `File not found: <path>`, `Unsupported
+  file type: <ext>. Expected .rvt, .rte, or .rfa.`; answers `{title,path,is_family,is_modified,is_readonly,
+  is_workshared}`). The "Cannot open document while the active document
+  has uncommitted transactions" branch never fired in six live drives
+  (2026-12-02): opening a second model over a CLEAN or a DIRTY active
+  document succeeds, and opening an already-open path just re-activates
+  it — treat `doc_open` as never refused. `doc_list` →
+  `{documents[{title,path,is_active,is_modified,is_readonly,
+  is_readonly_file,is_detached,is_family,is_linked,is_workshared,
+  file_size,last_write_time}],active_count,total_count,modified_count}`;
+  `document_info` adds `is_modifiable,application_version,document_type`;
+  `doc_close` bare → exit 4 "Cannot close the active document via API.
+  Use 'doc_close --all' to close other documents, or close the active
+  document manually in Revit."; `doc_close --all` closes only NON-active
+  documents → `{closed_count,closed_documents[],failed_count,
+  skipped_active:true}` ("No documents were closed." when the active one
+  is the only one).
+- Read — `get_levels` (id/name/elevation; `elevation` is RAW internal
+  feet — no `ResponseFieldKinds` — so "Ceiling" reads 8.858 under a mm
+  echo whatever `--units` says), `get_elements --category` (paginated:
+  count/limit/offset/has_more, default limit 500, clamp 5000, no total;
+  an unknown category silently returns every element),
+  `get_element_by_id --element_id`, `get_element_boxes --element-ids`
+  (`data{count,elements[],space,view_id}`; per id
+  `{found:true,id,min_x,min_y,min_z,max_x,max_y,max_z}` in request
+  length units or `{found:false,id}`; a view template answers "Element
+  with ID N is a view template and has no bounding box space."),
+  `search_elements --category --param_name [--param_value
+  --param_operator eq|neq|contains|gt|lt|empty|notempty --limit
+  --offset]` → `{category,param_name,param_operator,count,has_more,
+  limit,offset,elements[]}`; `param_value` is required for every
+  operator except `empty` (exit 4 "Missing 'param_value' parameter."),
+  and an unknown operator is NOT rejected — it matches nothing (exit 0,
+  count 0).
 - Mutate — `create_wall` (`start_x/start_y/end_x/end_y/level_id`, optional
   `height`, unit-converted and applied to `WALL_USER_HEIGHT_PARAM` inside
   the transaction). Omitted `height` → the wall type height (4000 in the
@@ -31,8 +60,10 @@ proven by element-level state, not counts.
 Run "doc-open" ($U + @("doc_open","--path","$SCRATCH\model.rvt"))
 # doc_open can pop the "Default Family Template File Invalid" dialog ->
 # run the dialog sweep right after, before concluding a timeout.
+# first open of the rac sample: ~9 s; re-opening the same path ~1 s (exit 0 both)
 
 Run "levels" ($U + @("get_levels"))                 # e.g. Level 1 -> 311
+Run "levels-ft" ($U + @("--units","length=ft","get_levels"))   # SAME numbers (8.858 for Ceiling) — elevation is raw feet
 Run "wall" ($U + @("create_wall","--start-x","0","--start-y","0",
                    "--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))
 # exit 0; capture element_id from the result
@@ -62,10 +93,30 @@ Start-Sleep 2
 Run "gone-1st" ($U + @("get_element_by_id","--element_id","<FIRST_WALL>"))    # exit 4
 Run "undo-0"  ($U + @("undo","--count","0"))    # exit 4 "Steps must be between 1 and 20."
 Run "undo-21" ($U + @("undo","--count","21"))   # exit 4, same message
+
+# doc_open over a dirty active document + doc_close shapes (live 2026-12-02, after the wall/undo drives):
+Run "doc-open-again" ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # exit 0 even with is_modified:true on the active doc
+Run "doc-close"      ($U + @("doc_close"))                                # exit 4 "Cannot close the active document via API. ..."
+Run "doc-close-all"  ($U + @("doc_close","--all"))                        # exit 0 {closed_count:0, skipped_active:true} "No documents were closed."
+Run "doc-open-second" ($U + @("doc_open","--path","$SCRATCH\rme.rvt"))    # exit 0; doc_list -> total_count 2, active = rme
+Run "doc-list-2"     ($U + @("doc_list"))
+Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-activate the rac sample for the next feature
 ```
 
 ## Gotchas
 
+- The sample copy inherits the source file's read-only attribute
+  (`is_readonly_file:true` in `doc_list`/`document_info`); Revit still
+  opens it writable (`is_readonly:false`) and every mutation works —
+  the model is simply never saved.
+- `document_info.is_modifiable` read `false` on every document the
+  harness opened (read-only file or writable copy). The `IsModifiable`
+  guards in `doc_open`/`doc_save`/`doc_save_as`/`doc_sync` therefore
+  never fired in any drive; do not claim they protect anything until a
+  drive shows one firing.
+- `search_elements` text compares do not match enum-backed parameters
+  such as a wall's `Function` (0 hits for "Exterior" on the rac sample);
+  pick a real text parameter (`Comments`, `Mark`) for a positive case.
 - `steps_posted` counts accepted `PostCommand` calls, not completed undos;
   the handler returns before the Revit UI thread runs them. Sleep ~2 s
   before the element-level proof, and re-query once if it still says found.
