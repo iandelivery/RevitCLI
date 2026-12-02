@@ -1,0 +1,3800 @@
+{
+  "schema_version": 1,
+  "revit_year": 2019,
+  "revit_version": "2019",
+  "revit_build": "20220224_1700(x64)",
+  "assembly": "19.0.0.0",
+  "assembly_ui": "19.0.0.0",
+  "count": 240,
+  "members": [
+    {
+      "type": "Autodesk.Revit.Creation.Application",
+      "member": "NewAreaCreationData",
+      "static": false,
+      "returns": "AreaCreationData",
+      "params": [
+        "ViewPlan areaView",
+        "UV point"
+      ],
+      "viewParams": [
+        "areaView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewArea",
+      "static": false,
+      "returns": "Area",
+      "params": [
+        "ViewPlan areaView",
+        "UV point"
+      ],
+      "viewParams": [
+        "areaView:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewAreaBoundaryLine",
+      "static": false,
+      "returns": "ModelCurve",
+      "params": [
+        "SketchPlane sketchPlane",
+        "Curve geometryCurve",
+        "ViewPlan areaView"
+      ],
+      "viewParams": [
+        "areaView:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewAreaTag",
+      "static": false,
+      "returns": "AreaTag",
+      "params": [
+        "ViewPlan areaView",
+        "Area room",
+        "UV point"
+      ],
+      "viewParams": [
+        "areaView:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewRoomBoundaryLines",
+      "static": false,
+      "returns": "ModelCurveArray",
+      "params": [
+        "SketchPlane sketchPlane",
+        "CurveArray curves",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewRoomTag",
+      "static": false,
+      "returns": "RoomTag",
+      "params": [
+        "LinkElementId roomId",
+        "UV point",
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewSpaceBoundaryLines",
+      "static": false,
+      "returns": "ModelCurveArray",
+      "params": [
+        "SketchPlane sketchPlane",
+        "CurveArray curves",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewSpaces2",
+      "static": false,
+      "returns": "ICollection`1",
+      "params": [
+        "Level level",
+        "Phase phase",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewSpaceTag",
+      "static": false,
+      "returns": "SpaceTag",
+      "params": [
+        "Space space",
+        "UV point",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewSpotCoordinate",
+      "static": false,
+      "returns": "SpotDimension",
+      "params": [
+        "View view",
+        "Reference reference",
+        "XYZ origin",
+        "XYZ bend",
+        "XYZ end",
+        "XYZ refPt",
+        "Boolean hasLeader"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": [
+        "create_spot_coordinate"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.Creation.Document",
+      "member": "NewSpotElevation",
+      "static": false,
+      "returns": "SpotDimension",
+      "params": [
+        "View view",
+        "Reference reference",
+        "XYZ origin",
+        "XYZ bend",
+        "XYZ end",
+        "XYZ refPt",
+        "Boolean hasLeader"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": [
+        "create_spot_elevation"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewAngularDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Arc arc",
+        "Reference firstRef",
+        "Reference secondRef"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewAngularDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Arc arc",
+        "Reference firstRef",
+        "Reference secondRef",
+        "DimensionType dimensionType"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewArcLengthDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Arc arc",
+        "Reference arcRef",
+        "Reference firstRef",
+        "Reference secondRef"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewArcLengthDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Arc arc",
+        "Reference arcRef",
+        "Reference firstRef",
+        "Reference secondRef",
+        "DimensionType dimensionType"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewControl",
+      "static": false,
+      "returns": "Control",
+      "params": [
+        "ControlShape controlShape",
+        "View view",
+        "XYZ origin"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewDiameterDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Reference arcRef",
+        "XYZ origin"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewLinearDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Line line",
+        "ReferenceArray references"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewLinearDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Line line",
+        "ReferenceArray references",
+        "DimensionType dimensionType"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewRadialDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Reference arcRef",
+        "XYZ origin"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.FamilyItemFactory",
+      "member": "NewRadialDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Reference arcRef",
+        "XYZ origin",
+        "DimensionType dimensionType"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewAlignment",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Reference reference1",
+        "Reference reference2"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewDetailCurve",
+      "static": false,
+      "returns": "DetailCurve",
+      "params": [
+        "View view",
+        "Curve geometryCurve"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": [
+        "create_detail_lines"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewDetailCurveArray",
+      "static": false,
+      "returns": "DetailCurveArray",
+      "params": [
+        "View view",
+        "CurveArray geometryCurveArray"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Line line",
+        "ReferenceArray references"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": [
+        "create_dimensions"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewDimension",
+      "static": false,
+      "returns": "Dimension",
+      "params": [
+        "View view",
+        "Line line",
+        "ReferenceArray references",
+        "DimensionType dimensionType"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "create-factory",
+      "commands": [
+        "create_dimensions"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewFamilyInstance",
+      "static": false,
+      "returns": "FamilyInstance",
+      "params": [
+        "Line line",
+        "FamilySymbol symbol",
+        "View specView"
+      ],
+      "viewParams": [
+        "specView:view"
+      ],
+      "mapping": "create-factory",
+      "commands": [
+        "create_door",
+        "create_family_instance",
+        "create_window",
+        "create_beam",
+        "create_structural_column"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewFamilyInstance",
+      "static": false,
+      "returns": "FamilyInstance",
+      "params": [
+        "XYZ origin",
+        "FamilySymbol symbol",
+        "View specView"
+      ],
+      "viewParams": [
+        "specView:view"
+      ],
+      "mapping": "create-factory",
+      "commands": [
+        "create_door",
+        "create_family_instance",
+        "create_window",
+        "create_beam",
+        "create_structural_column"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewReferencePlane",
+      "static": false,
+      "returns": "ReferencePlane",
+      "params": [
+        "XYZ bubbleEnd",
+        "XYZ freeEnd",
+        "XYZ cutVec",
+        "View pView"
+      ],
+      "viewParams": [
+        "pView:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.Creation.ItemFactoryBase",
+      "member": "NewReferencePlane2",
+      "static": false,
+      "returns": "ReferencePlane",
+      "params": [
+        "XYZ bubbleEnd",
+        "XYZ freeEnd",
+        "XYZ thirdPnt",
+        "View pView"
+      ],
+      "viewParams": [
+        "pView:view"
+      ],
+      "mapping": "create-factory",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Analysis.SpatialFieldManager",
+      "member": "CreateSpatialFieldManager",
+      "static": true,
+      "returns": "SpatialFieldManager",
+      "params": [
+        "View view",
+        "Int32 numberOfMeasurements"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Analysis.SpatialFieldManager",
+      "member": "GetSpatialFieldManager",
+      "static": true,
+      "returns": "SpatialFieldManager",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.AngularDimension",
+      "member": "Create",
+      "static": true,
+      "returns": "AngularDimension",
+      "params": [
+        "Document document",
+        "View dbView",
+        "Arc arc",
+        "IList`1 references",
+        "DimensionType dimensionStyle"
+      ],
+      "viewParams": [
+        "dbView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.CADLinkOptions",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId value"
+      ],
+      "viewParams": [
+        "value:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.CADLinkOptions",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Category",
+      "member": "get_AllowsVisibilityControl",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Category",
+      "member": "get_Visible",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Category",
+      "member": "set_Visible",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "Boolean value"
+      ],
+      "viewParams": [
+        "value:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Category",
+      "member": "set_Visible",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean visible"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.CustomExporter",
+      "member": "Export",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View3D view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": [
+        "batch_export"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "AddLeader",
+      "static": false,
+      "returns": "Leader",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": [
+        "create_text_note"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "CanBeVisibleInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "GetCurvesInView",
+      "static": false,
+      "returns": "IList`1",
+      "params": [
+        "DatumExtentType extentMode",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "GetDatumExtentTypeInView",
+      "static": false,
+      "returns": "DatumExtentType",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "GetLeader",
+      "static": false,
+      "returns": "Leader",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "GetPropagationViews",
+      "static": false,
+      "returns": "ISet`1",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "HasBubbleInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "HideBubbleInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "IsBubbleVisibleInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "IsCurveValidInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "DatumExtentType extentMode",
+        "View view",
+        "Curve curve"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "IsLeaderValid",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view",
+        "Leader leader"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "PropagateToViews",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "ISet`1 parallelViews"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "SetCurveInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "DatumExtentType extentMode",
+        "View view",
+        "Curve curve"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "SetDatumExtentType",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view",
+        "DatumExtentType extentMode"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "SetLeader",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view",
+        "Leader pLeader"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DatumPlane",
+      "member": "ShowBubbleInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "DatumEnds datumEnd",
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "AreDetailElements",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ICollection`1 detailElementIds"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "BringForward",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ElementId detailElementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "BringForward",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ICollection`1 detailElementIds"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "BringToFront",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ElementId detailElementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "BringToFront",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ICollection`1 detailElementIds"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "IsDetailElement",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ElementId detailElementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "SendBackward",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ElementId detailElementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "SendBackward",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ICollection`1 detailElementIds"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "SendToBack",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ElementId detailElementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DetailElementOrderUtils",
+      "member": "SendToBack",
+      "static": true,
+      "returns": "Void",
+      "params": [
+        "Document pDocument",
+        "View pDBView",
+        "ICollection`1 detailElementIds"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DirectContext3D.IDirectContext3DServer",
+      "member": "CanExecute",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DirectContext3D.IDirectContext3DServer",
+      "member": "GetBoundingBox",
+      "static": false,
+      "returns": "Outline",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DirectContext3D.IDirectContext3DServer",
+      "member": "RenderScene",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View dBView",
+        "DisplayStyle displayStyle"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DirectContext3D.IDirectContext3DServer",
+      "member": "UseInTransparentPass",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "CanElementsBeDisplaced",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "ICollection`1 elementIds"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "CanElementsBeDisplaced",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "ICollection`1 elementIds",
+        "ElementId& commonDisplacedElementId"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "Create",
+      "static": true,
+      "returns": "DisplacementElement",
+      "params": [
+        "Document document",
+        "ICollection`1 elementsToDisplace",
+        "XYZ displacement",
+        "View ownerDBView",
+        "DisplacementElement parentDisplacementElement"
+      ],
+      "viewParams": [
+        "ownerDBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "GetAdditionalElementsToDisplace",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "Document document",
+        "View view",
+        "ElementId idToDisplace"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "GetDisplacedElementIds",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "GetDisplacementElementId",
+      "static": true,
+      "returns": "ElementId",
+      "params": [
+        "View view",
+        "ElementId id"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "GetDisplacementElementIds",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "IsElementDisplacedInView",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "ElementId id"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DisplacementElement",
+      "member": "IsValidAsParentInView",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "DisplacementElement parent"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "ConvertDetailToModelCurves",
+      "static": false,
+      "returns": "ModelCurveArray",
+      "params": [
+        "View view",
+        "DetailCurveArray detailCurves"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "ConvertModelToDetailCurves",
+      "static": false,
+      "returns": "DetailCurveArray",
+      "params": [
+        "View view",
+        "ModelCurveArray modelCurves"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "ConvertModelToSymbolicCurves",
+      "static": false,
+      "returns": "SymbolicCurveArray",
+      "params": [
+        "View view",
+        "ModelCurveArray modelCurves"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "ConvertSymbolicToModelCurves",
+      "static": false,
+      "returns": "ModelCurveArray",
+      "params": [
+        "View view",
+        "SymbolicCurveArray symbolicCurve"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Export",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String folder",
+        "String name",
+        "ViewSet views",
+        "DWFExportOptions options"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "doc-instance",
+      "commands": [
+        "batch_export"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Export",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String folder",
+        "String name",
+        "ViewSet views",
+        "DWFXExportOptions options"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "doc-instance",
+      "commands": [
+        "batch_export"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Export",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String folder",
+        "String name",
+        "ViewSet views",
+        "FBXExportOptions options"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "doc-instance",
+      "commands": [
+        "batch_export"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Import",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String file",
+        "DGNImportOptions options",
+        "View pDBView",
+        "ElementId& elementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Import",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String file",
+        "DWGImportOptions options",
+        "View pDBView",
+        "ElementId& elementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Import",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String file",
+        "ImageImportOptions options",
+        "View view",
+        "Element& element"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Import",
+      "static": false,
+      "returns": "ElementId",
+      "params": [
+        "String file",
+        "SATImportOptions options",
+        "View pDBView"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Import",
+      "static": false,
+      "returns": "ElementId",
+      "params": [
+        "String file",
+        "SKPImportOptions options",
+        "View pDBView"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Link",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String file",
+        "DGNImportOptions options",
+        "View pDBView",
+        "ElementId& elementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Link",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "String file",
+        "DWGImportOptions options",
+        "View pDBView",
+        "ElementId& elementId"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Link",
+      "static": false,
+      "returns": "ElementId",
+      "params": [
+        "String file",
+        "SATImportOptions options",
+        "View pDBView"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Link",
+      "static": false,
+      "returns": "ElementId",
+      "params": [
+        "String file",
+        "SKPImportOptions options",
+        "View pDBView"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Print",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet views"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Print",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet views",
+        "Boolean useCurrentPrintSettings"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Print",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet views",
+        "View viewTemplate"
+      ],
+      "viewParams": [
+        "views:views",
+        "viewTemplate:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Document",
+      "member": "Print",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet views",
+        "View viewTemplate",
+        "Boolean useCurrentPrintSettings"
+      ],
+      "viewParams": [
+        "views:views",
+        "viewTemplate:view"
+      ],
+      "mapping": "doc-instance",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.DocumentPreviewSettings",
+      "member": "IsViewIdValidForPreview",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Electrical.ElectricalSystem",
+      "member": "NewWires",
+      "static": false,
+      "returns": "WireSet",
+      "params": [
+        "View view",
+        "WiringType wiringType"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Electrical.PanelScheduleSheetInstance",
+      "member": "Create",
+      "static": true,
+      "returns": "PanelScheduleSheetInstance",
+      "params": [
+        "Document ADoc",
+        "ElementId scheduleId",
+        "View DBView"
+      ],
+      "viewParams": [
+        "DBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Electrical.Wire",
+      "member": "Create",
+      "static": true,
+      "returns": "Wire",
+      "params": [
+        "Document document",
+        "ElementId wireTypeId",
+        "ElementId viewId",
+        "WiringType wiringType",
+        "IList`1 vertexPoints",
+        "Connector startConnectorTo",
+        "Connector endConnectorTo"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Element",
+      "member": "CanBeHidden",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View pView"
+      ],
+      "viewParams": [
+        "pView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Element",
+      "member": "get_BoundingBox",
+      "static": false,
+      "returns": "BoundingBoxXYZ",
+      "params": [
+        "View A_0"
+      ],
+      "viewParams": [
+        "A_0:view"
+      ],
+      "mapping": "unqualified",
+      "commands": [
+        "create_view",
+        "get_element_boxes",
+        "get_element_locations",
+        "check_sheet_bounds",
+        "set_section_box"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.Element",
+      "member": "IsHidden",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View pView"
+      ],
+      "viewParams": [
+        "pView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ElementTransformUtils",
+      "member": "CopyElements",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "View sourceView",
+        "ICollection`1 elementsToCopy",
+        "View destinationView",
+        "Transform additionalTransform",
+        "CopyPasteOptions options"
+      ],
+      "viewParams": [
+        "sourceView:view",
+        "destinationView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ElementTransformUtils",
+      "member": "GetTransformFromViewToView",
+      "static": true,
+      "returns": "Transform",
+      "params": [
+        "View sourceView",
+        "View destinationView"
+      ],
+      "viewParams": [
+        "sourceView:view",
+        "destinationView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.FilledRegion",
+      "member": "Create",
+      "static": true,
+      "returns": "FilledRegion",
+      "params": [
+        "Document document",
+        "ElementId typeId",
+        "ElementId viewId",
+        "IList`1 boundaries"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": [
+        "create_filled_region"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.FilteredElementCollector",
+      "member": "IsViewValidForElementIteration",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "Document document",
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.FilteredElementCollector",
+      "member": "OwnedByView",
+      "static": false,
+      "returns": "FilteredElementCollector",
+      "params": [
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Group",
+      "member": "GetShownAttachedDetailGroupTypeIds",
+      "static": false,
+      "returns": "ISet`1",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Group",
+      "member": "HideAllAttachedDetailGroups",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Group",
+      "member": "HideAttachedDetailGroups",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "ElementId detailGroupTypeId"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Group",
+      "member": "IsCompatibleAttachedDetailGroupType",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "ElementId detailGroupTypeId"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Group",
+      "member": "ShowAllAttachedDetailGroups",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Group",
+      "member": "ShowAttachedDetailGroups",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "ElementId detailGroupTypeId"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ImportInstance",
+      "member": "Create",
+      "static": true,
+      "returns": "ImportInstance",
+      "params": [
+        "Document document",
+        "ElementId typeId",
+        "View DBView"
+      ],
+      "viewParams": [
+        "DBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ImportInstance",
+      "member": "Create",
+      "static": true,
+      "returns": "ImportInstance",
+      "params": [
+        "Document document",
+        "View DBView",
+        "ExternalResourceReference resourceReference",
+        "DGNImportOptions options",
+        "LinkLoadResult& linkLoadResult"
+      ],
+      "viewParams": [
+        "DBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ImportInstance",
+      "member": "Create",
+      "static": true,
+      "returns": "ImportInstance",
+      "params": [
+        "Document document",
+        "View DBView",
+        "ExternalResourceReference resourceReference",
+        "DWGImportOptions options",
+        "LinkLoadResult& linkLoadResult"
+      ],
+      "viewParams": [
+        "DBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ImportInstance",
+      "member": "Create",
+      "static": true,
+      "returns": "ImportInstance",
+      "params": [
+        "Document document",
+        "View DBView",
+        "ExternalResourceReference resourceReference",
+        "SATImportOptions options",
+        "LinkLoadResult& linkLoadResult"
+      ],
+      "viewParams": [
+        "DBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ImportInstance",
+      "member": "Create",
+      "static": true,
+      "returns": "ImportInstance",
+      "params": [
+        "Document document",
+        "View DBView",
+        "ExternalResourceReference resourceReference",
+        "SKPImportOptions options",
+        "LinkLoadResult& linkLoadResult"
+      ],
+      "viewParams": [
+        "DBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ImportInstance",
+      "member": "Create",
+      "static": true,
+      "returns": "ImportInstance",
+      "params": [
+        "Document document",
+        "View DBView",
+        "String path",
+        "DWGImportOptions options",
+        "LinkLoadResult& linkLoadResult"
+      ],
+      "viewParams": [
+        "DBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.InSessionViewSheetSet",
+      "member": "set_Views",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet value"
+      ],
+      "viewParams": [
+        "value:views"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.InSessionViewSheetSet",
+      "member": "set_Views",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet views"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.IViewSheetSet",
+      "member": "set_Views",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet value"
+      ],
+      "viewParams": [
+        "value:views"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.IViewSheetSet",
+      "member": "set_Views",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet views"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Lighting.LightGroupManager",
+      "member": "GetLightDimmer",
+      "static": false,
+      "returns": "Double",
+      "params": [
+        "ElementId viewId",
+        "ElementId lightId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Lighting.LightGroupManager",
+      "member": "IsLightGroupOn",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "ElementId viewId",
+        "ElementId groupId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Lighting.LightGroupManager",
+      "member": "IsLightOn",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "ElementId viewId",
+        "ElementId lightId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Lighting.LightGroupManager",
+      "member": "SetLightDimmer",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId viewId",
+        "ElementId lightId",
+        "Double dimmingValue"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Lighting.LightGroupManager",
+      "member": "SetLightGroupOn",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId viewId",
+        "ElementId groupId",
+        "Boolean turnOn"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Lighting.LightGroupManager",
+      "member": "SetLightOn",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId viewId",
+        "ElementId lightId",
+        "Boolean turnOn"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.LinearArray",
+      "member": "ArrayElementsWithoutAssociation",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ICollection`1 ids",
+        "Int32 count",
+        "XYZ translationToAnchorMember",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.LinearArray",
+      "member": "ArrayElementWithoutAssociation",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ElementId id",
+        "Int32 count",
+        "XYZ translationToAnchorMember",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.LinearArray",
+      "member": "Create",
+      "static": true,
+      "returns": "LinearArray",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ElementId id",
+        "Int32 count",
+        "XYZ translationToAnchorMember",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.LinearArray",
+      "member": "Create",
+      "static": true,
+      "returns": "LinearArray",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ICollection`1 ids",
+        "Int32 count",
+        "XYZ translationToAnchorMember",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.MultiReferenceAnnotation",
+      "member": "IsLinearFixedDimensionDirectionValid",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "MultiReferenceAnnotationOptions options"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.NavisworksExportOptions",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId value"
+      ],
+      "viewParams": [
+        "value:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.NavisworksExportOptions",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.NumberSystem",
+      "member": "Create",
+      "static": true,
+      "returns": "NumberSystem",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "LinkElementId hostElementId",
+        "StairsNumberSystemReferenceOption referenceOption",
+        "LinkElementId placementLevelId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.NumberSystem",
+      "member": "Create",
+      "static": true,
+      "returns": "NumberSystem",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "LinkElementId numberedElementId",
+        "Reference referenceCurve"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Options",
+      "member": "set_View",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View specificView"
+      ],
+      "viewParams": [
+        "specificView:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Options",
+      "member": "set_View",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View value"
+      ],
+      "viewParams": [
+        "value:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.PointClouds.IPointCloudAccess",
+      "member": "CreatePointSetIterator",
+      "static": false,
+      "returns": "IPointSetIterator",
+      "params": [
+        "PointCloudFilter rFilter",
+        "Double density",
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.PointClouds.IPointCloudAccess",
+      "member": "CreatePointSetIterator",
+      "static": false,
+      "returns": "IPointSetIterator",
+      "params": [
+        "PointCloudFilter rFilter",
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.PointClouds.IPointCloudAccess",
+      "member": "ReadPoints",
+      "static": false,
+      "returns": "Int32",
+      "params": [
+        "PointCloudFilter rFilter",
+        "ElementId viewId",
+        "IntPtr buffer",
+        "Int32 nBufferSize"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.PrintManager",
+      "member": "SubmitPrint",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.RadialArray",
+      "member": "ArrayElementsWithoutAssociation",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ICollection`1 ids",
+        "Int32 count",
+        "Line axis",
+        "Double angle",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.RadialArray",
+      "member": "ArrayElementWithoutAssociation",
+      "static": true,
+      "returns": "ICollection`1",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ElementId id",
+        "Int32 count",
+        "Line axis",
+        "Double angle",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.RadialArray",
+      "member": "Create",
+      "static": true,
+      "returns": "RadialArray",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ElementId id",
+        "Int32 count",
+        "Line axis",
+        "Double angle",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.RadialArray",
+      "member": "Create",
+      "static": true,
+      "returns": "RadialArray",
+      "params": [
+        "Document aDoc",
+        "View dBView",
+        "ICollection`1 ids",
+        "Int32 count",
+        "Line axis",
+        "Double angle",
+        "ArrayAnchorMember anchorMember"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ReferenceIntersector",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId value"
+      ],
+      "viewParams": [
+        "value:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ReferenceIntersector",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.RevisionCloud",
+      "member": "Create",
+      "static": true,
+      "returns": "RevisionCloud",
+      "params": [
+        "Document document",
+        "View view",
+        "ElementId revisionId",
+        "IList`1 curves"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.StartingViewSettings",
+      "member": "IsAcceptableStartingView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.StartingViewSettings",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId value"
+      ],
+      "viewParams": [
+        "value:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.StartingViewSettings",
+      "member": "set_ViewId",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.AreaReinforcement",
+      "member": "IsSolidInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View3D view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.AreaReinforcement",
+      "member": "IsUnobscuredInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.AreaReinforcement",
+      "member": "SetSolidInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View3D view",
+        "Boolean solid"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.AreaReinforcement",
+      "member": "SetUnobscuredInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean unobscured"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.FabricReinSpanSymbol",
+      "member": "Create",
+      "static": true,
+      "returns": "FabricReinSpanSymbol",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "LinkElementId hostId",
+        "XYZ point",
+        "ElementId symbolId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.PathReinforcement",
+      "member": "IsSolidInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View3D view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.PathReinforcement",
+      "member": "IsUnobscuredInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.PathReinforcement",
+      "member": "SetSolidInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View3D view",
+        "Boolean solid"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.PathReinforcement",
+      "member": "SetUnobscuredInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean unobscured"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.PathReinSpanSymbol",
+      "member": "Create",
+      "static": true,
+      "returns": "PathReinSpanSymbol",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "LinkElementId hostId",
+        "XYZ point",
+        "ElementId symbolId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "CanApplyPresentationMode",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "CanSuppressFirstOrLastBar",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView",
+        "Int32 end"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "ClearPresentationMode",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "FindMatchingPredefinedPresentationMode",
+      "static": false,
+      "returns": "RebarPresentationMode",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "GetFullGeometryForView",
+      "static": false,
+      "returns": "GeometryElement",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "GetPresentationMode",
+      "static": false,
+      "returns": "RebarPresentationMode",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "HasPresentationOverrides",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "IsBarHidden",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "Int32 barIndex"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "IsRebarInSection",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "IsSolidInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View3D view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "IsUnobscuredInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "SetBarHiddenStatus",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Int32 barIndex",
+        "Boolean hide"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "SetPresentationMode",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View dBView",
+        "RebarPresentationMode presentationMode"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "SetSolidInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View3D view",
+        "Boolean solid"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.Rebar",
+      "member": "SetUnobscuredInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean unobscured"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "CanApplyPresentationMode",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "HasPresentationOverrides",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "IsItemHidden",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "Int32 itemIndex"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "IsSolidInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View3D view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "IsUnobscuredInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "SetItemHiddenStatus",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Int32 itemIndex",
+        "Boolean hide"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "SetSolidInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View3D view",
+        "Boolean solid"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainer",
+      "member": "SetUnobscuredInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean unobscured"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "CanApplyPresentationMode",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "ClearPresentationMode",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "FindMatchingPredefinedPresentationMode",
+      "static": false,
+      "returns": "RebarPresentationMode",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "GetPresentationMode",
+      "static": false,
+      "returns": "RebarPresentationMode",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "HasPresentationOverrides",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "IsBarHidden",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "Int32 barIndex"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "IsRebarInSection",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "SetBarHiddenStatus",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Int32 barIndex",
+        "Boolean hide"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarContainerItem",
+      "member": "SetPresentationMode",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View dBView",
+        "RebarPresentationMode presentationMode"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarCoupler",
+      "member": "IsUnobscuredInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarCoupler",
+      "member": "SetUnobscuredInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean unobscured"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "CanApplyPresentationMode",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "ClearPresentationMode",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "FindMatchingPredefinedPresentationMode",
+      "static": false,
+      "returns": "RebarPresentationMode",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "GetPresentationMode",
+      "static": false,
+      "returns": "RebarPresentationMode",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "HasPresentationOverrides",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "IsBarHidden",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view",
+        "Int32 barIndex"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "IsRebarInSection",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View dBView"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "IsSolidInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View3D view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "IsUnobscuredInView",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "SetBarHiddenStatus",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Int32 barIndex",
+        "Boolean hide"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "SetPresentationMode",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View dBView",
+        "RebarPresentationMode presentationMode"
+      ],
+      "viewParams": [
+        "dBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "SetSolidInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View3D view",
+        "Boolean solid"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarInSystem",
+      "member": "SetUnobscuredInView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean unobscured"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Structure.RebarSystemSpanSymbol",
+      "member": "Create",
+      "static": true,
+      "returns": "RebarSystemSpanSymbol",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "LinkElementId hostId",
+        "XYZ point",
+        "ElementId symbolId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Subelement",
+      "member": "GetBoundingBox",
+      "static": false,
+      "returns": "BoundingBoxXYZ",
+      "params": [
+        "View dbView"
+      ],
+      "viewParams": [
+        "dbView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Subelement",
+      "member": "GetGeometryObject",
+      "static": false,
+      "returns": "GeometryObject",
+      "params": [
+        "View dbView"
+      ],
+      "viewParams": [
+        "dbView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.TextNote",
+      "member": "Create",
+      "static": true,
+      "returns": "TextNote",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "XYZ position",
+        "Double width",
+        "String text",
+        "ElementId typeId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": [
+        "create_text_note"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.TextNote",
+      "member": "Create",
+      "static": true,
+      "returns": "TextNote",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "XYZ position",
+        "Double width",
+        "String text",
+        "TextNoteOptions options"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": [
+        "create_text_note"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.TextNote",
+      "member": "Create",
+      "static": true,
+      "returns": "TextNote",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "XYZ position",
+        "String text",
+        "ElementId typeId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": [
+        "create_text_note"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.TextNote",
+      "member": "Create",
+      "static": true,
+      "returns": "TextNote",
+      "params": [
+        "Document document",
+        "ElementId viewId",
+        "XYZ position",
+        "String text",
+        "TextNoteOptions options"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": [
+        "create_text_note"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.View",
+      "member": "ApplyViewTemplateParameters",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View otherView"
+      ],
+      "viewParams": [
+        "otherView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.View",
+      "member": "Print",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View viewTemplate"
+      ],
+      "viewParams": [
+        "viewTemplate:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.View",
+      "member": "Print",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View viewTemplate",
+        "Boolean useCurrentPrintSettings"
+      ],
+      "viewParams": [
+        "viewTemplate:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.Viewport",
+      "member": "CanAddViewToSheet",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "Document document",
+        "ElementId viewSheetId",
+        "ElementId viewId"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": [
+        "place_on_sheet"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.Viewport",
+      "member": "Create",
+      "static": true,
+      "returns": "Viewport",
+      "params": [
+        "Document document",
+        "ElementId viewSheetId",
+        "ElementId viewId",
+        "XYZ point"
+      ],
+      "viewParams": [
+        "viewId:viewId"
+      ],
+      "mapping": "static-qualified",
+      "commands": [
+        "place_on_sheet"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.ViewSet",
+      "member": "Contains",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View item"
+      ],
+      "viewParams": [
+        "item:view"
+      ],
+      "mapping": "unqualified",
+      "commands": [
+        "hide_elements",
+        "get_element_types",
+        "get_family_symbols",
+        "check_sheet_bounds",
+        "export_element_snapshot"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.DB.ViewSet",
+      "member": "Erase",
+      "static": false,
+      "returns": "Int32",
+      "params": [
+        "View item"
+      ],
+      "viewParams": [
+        "item:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ViewSet",
+      "member": "Insert",
+      "static": false,
+      "returns": "Boolean",
+      "params": [
+        "View item"
+      ],
+      "viewParams": [
+        "item:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ViewSheetSet",
+      "member": "set_Views",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet value"
+      ],
+      "viewParams": [
+        "value:views"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.DB.ViewSheetSet",
+      "member": "set_Views",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "ViewSet views"
+      ],
+      "viewParams": [
+        "views:views"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.UI.ExternalCommandData",
+      "member": "set_View",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View value"
+      ],
+      "viewParams": [
+        "value:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.UI.ExternalCommandData",
+      "member": "set_View",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.UI.TableViewUIUtils",
+      "member": "TestCellAndPromptToEditTypeParameter",
+      "static": true,
+      "returns": "Boolean",
+      "params": [
+        "TableView tableView",
+        "SectionType sectionType",
+        "Int32 row",
+        "Int32 column"
+      ],
+      "viewParams": [
+        "tableView:view"
+      ],
+      "mapping": "static-qualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.UI.UIDocument",
+      "member": "GetPlacementTypes",
+      "static": false,
+      "returns": "IList`1",
+      "params": [
+        "FamilySymbol familySymbol",
+        "View pDBView"
+      ],
+      "viewParams": [
+        "pDBView:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.UI.UIDocument",
+      "member": "PromptToPlaceViewOnSheet",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view",
+        "Boolean allowReplaceExistingSheetViewport"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.UI.UIDocument",
+      "member": "RequestViewChange",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "unqualified",
+      "commands": []
+    },
+    {
+      "type": "Autodesk.Revit.UI.UIDocument",
+      "member": "set_ActiveView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View value"
+      ],
+      "viewParams": [
+        "value:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": [
+        "duplicate_view",
+        "export_element_snapshot",
+        "export_view",
+        "set_active_view"
+      ]
+    },
+    {
+      "type": "Autodesk.Revit.UI.UIDocument",
+      "member": "set_ActiveView",
+      "static": false,
+      "returns": "Void",
+      "params": [
+        "View view"
+      ],
+      "viewParams": [
+        "view:view"
+      ],
+      "mapping": "property-assignment",
+      "commands": [
+        "duplicate_view",
+        "export_element_snapshot",
+        "export_view",
+        "set_active_view"
+      ]
+    }
+  ]
+}
