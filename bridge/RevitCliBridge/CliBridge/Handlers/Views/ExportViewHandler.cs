@@ -11,6 +11,7 @@ namespace RevitCliBridge.Handlers.Views
     public class ExportViewHandler : DocumentCommandBase
     {
         public override string CommandName => "export_view";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.ExportImage;
         public override string Description => "Exports a view to an image file (defaults to the active view)";
         public override string Category => "Export";
 
@@ -51,17 +52,16 @@ namespace RevitCliBridge.Handlers.Views
                 if (matchedView is null)
                     return CommandResponse.Error(cmd.TaskId,
                         $"View '{viewNameParam}' not found in the document.").ToJson();
-                if (!HandlerUtilities.IsViewEligible(ViewPolicy.ExportImage, matchedView, out var nameRejection))
-                    return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                        CommandName, matchedView, ViewPolicy.ExportImage, nameRejection);
+                if (!IsViewEligible(matchedView, out var nameRejection))
+                    return ViewRejectionError(cmd.TaskId, matchedView, nameRejection);
                 targetView = matchedView;
             }
-            else if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.ExportImage, out var activeTarget, out var rejection, out var viewError))
+            else if (!TryResolveView(doc, parameters, out var activeTarget, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, activeTarget!, ViewPolicy.ExportImage, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    activeTarget!, rejection);
             }
             else
             {

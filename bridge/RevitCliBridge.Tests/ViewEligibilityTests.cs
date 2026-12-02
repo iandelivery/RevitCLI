@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Newtonsoft.Json;
 using RevitCliBridge;
+using RevitCliBridge.Abstractions;
 using ViewEligibilityGen;
 using Xunit;
 
@@ -19,6 +21,15 @@ namespace RevitCliBridge.Tests
 
         private static ViewFacts Facts(string type, bool template = false, bool perspective = false, bool sheet = false, bool printable = true) =>
             new ViewFacts(type, template, printable, sheet, perspective);
+
+        private static CommandDef SchemaEntryFor(DecisionTable table, string policy)
+        {
+            return new CommandDef
+            {
+                Name = Policies.Policies.Single(p => p.Name == policy).Commands[0],
+                EligibleViewTypes = table.ViewTypes.Where(v => table.Decide(policy, v, false, false) == Decision.None).ToArray()
+            };
+        }
 
         public class Generated
         {
@@ -40,6 +51,26 @@ namespace RevitCliBridge.Tests
             {
                 Assert.Contains(Matrices, m => Path.GetFileName(m).Contains("2019"));
                 Assert.Equal(Table.Versions, ViewEligibility.MeasuredVersions);
+            }
+
+            [Fact]
+            public void FlippingOneMatrixRow_ChangesTheSchemaEtag()
+            {
+                var flippedMatrix = Matrix.Load(Matrices[0]);
+                foreach (var cell in flippedMatrix.Cells.Where(c => c.Op == "TextNote.Create" && c.ViewType == "ThreeD" && !c.IsTemplate))
+                {
+                    cell.Outcome = "throws";
+                    cell.ExceptionType = "InvalidOperationException";
+                }
+                var flipped = DecisionTableBuilder.Build(new[] { flippedMatrix }, Policies);
+
+                Assert.Equal(Decision.None, Table.Decide("TextNote", "ThreeD", false, false));
+                Assert.Equal(Decision.Throws, flipped.Decide("TextNote", "ThreeD", false, false));
+
+                var before = SchemaHash.Compute(JsonConvert.SerializeObject(SchemaEntryFor(Table, "TextNote")));
+                var after = SchemaHash.Compute(JsonConvert.SerializeObject(SchemaEntryFor(flipped, "TextNote")));
+                Assert.NotEqual(before, after);
+                Assert.Equal(before, SchemaHash.Compute(JsonConvert.SerializeObject(SchemaEntryFor(DecisionTableBuilder.Build(Matrices.Select(Matrix.Load).ToList(), Policies), "TextNote"))));
             }
         }
 
@@ -254,6 +285,15 @@ namespace RevitCliBridge.Tests
                 var expected = Table.ViewTypes.Where(t => ViewEligibility.Evaluate(policy, Facts(t)) == ViewRejection.None).ToList();
                 Assert.Equal(expected, eligible);
                 Assert.DoesNotContain("Legend", eligible);
+            }
+
+            [Theory]
+            [MemberData(nameof(AllPoliciesData), MemberType = typeof(ViewEligibilityTests))]
+            public void SchemaEntry_CarriesTheGeneratedEligibleViewTypes(ViewPolicy policy)
+            {
+                var entry = SchemaEntryFor(Table, policy.ToString());
+                Assert.Equal(ViewEligibility.EligibleViewTypes(policy), entry.EligibleViewTypes);
+                Assert.Contains("\"eligible_view_types\":[\"FloorPlan\"", JsonConvert.SerializeObject(entry));
             }
         }
     }

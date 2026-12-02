@@ -20,6 +20,7 @@ namespace RevitCliBridge.Handlers.Query
             };
 
         public override string CommandName => "get_element_boxes";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.BoundingBox;
         public override string Description => "Returns bounding boxes in the request length unit (default mm), in model space or in a view's coordinate system (clipped by an active section box)";
         public override string Category => "Query";
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
@@ -42,12 +43,12 @@ namespace RevitCliBridge.Handlers.Query
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.BoundingBox, out var view, out var rejection, out var viewError, optional: true))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError, optional: true))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.BoundingBox, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             string space = view is null ? "model" : "view";

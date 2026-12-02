@@ -22,6 +22,7 @@ namespace RevitCliBridge.Handlers.Views
             };
 
         public override string CommandName => "export_element_snapshot";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.ElementSnapshot;
         public override string Description => "Exports an image of the given elements (or the current selection) by temporarily isolating them, tightening the section box on 3D views, and restoring the view state afterwards";
         public override string Category => "Export";
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
@@ -72,12 +73,12 @@ namespace RevitCliBridge.Handlers.Views
                     return CommandResponse.Error(cmd.TaskId, "No element_ids provided and the current selection is empty.").ToJson();
             }
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.ElementSnapshot, out var resolvedView, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var resolvedView, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, resolvedView!, ViewPolicy.ElementSnapshot, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    resolvedView!, rejection);
             }
 
             var targetView = resolvedView!;

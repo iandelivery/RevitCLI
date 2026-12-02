@@ -22,6 +22,7 @@ namespace RevitCliBridge.Handlers.Annotation
             };
 
         public override string CommandName => "create_detail_lines";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.DetailCurve;
         public override string Description => "Draws a polyline of detail lines in a 2D view; Revit projects the points onto the view plane";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
@@ -49,12 +50,12 @@ namespace RevitCliBridge.Handlers.Annotation
 
             bool close = HandlerUtilities.GetBoolOrNull(parameters, "close") ?? false;
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.DetailCurve, out var view, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.DetailCurve, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             GraphicsStyle? style = null;

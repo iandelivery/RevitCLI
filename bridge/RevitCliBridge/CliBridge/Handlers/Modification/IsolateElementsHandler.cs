@@ -9,6 +9,7 @@ namespace RevitCliBridge.Handlers.Modification
     public class IsolateElementsHandler : DocumentCommandBase
     {
         public override string CommandName => "isolate_elements";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.IsolateTemporary;
         public override string Description => "Temporarily isolates elements in a view (all other elements are hidden)";
         public override string Category => "UI";
         public override bool SupportsDryRun => true;
@@ -31,12 +32,12 @@ namespace RevitCliBridge.Handlers.Modification
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.IsolateTemporary, out var view, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.IsolateTemporary, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             if (!view!.CanUseTemporaryVisibilityModes())

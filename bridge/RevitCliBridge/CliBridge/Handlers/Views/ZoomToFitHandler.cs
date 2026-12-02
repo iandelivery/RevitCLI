@@ -11,6 +11,7 @@ namespace RevitCliBridge.Handlers.Views
     public class ZoomToFitHandler : DocumentCommandBase
     {
         public override string CommandName => "zoom_to_fit";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.ZoomToFit;
         public override string Description => "Zooms the active view to fit all elements";
         public override string Category => "UI";
 
@@ -33,12 +34,12 @@ namespace RevitCliBridge.Handlers.Views
             if (uiDoc is null)
                 return CommandResponse.Error(cmd.TaskId, "No active document.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.ZoomToFit, out var resolvedActive, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var resolvedActive, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, resolvedActive!, ViewPolicy.ZoomToFit, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    resolvedActive!, rejection);
             }
 
             var activeView = resolvedActive!;

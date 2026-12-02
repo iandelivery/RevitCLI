@@ -11,6 +11,7 @@ namespace RevitCliBridge.Handlers.Annotation
     public class CreateFilledRegionHandler : DocumentCommandBase
     {
         public override string CommandName => "create_filled_region";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.FilledRegion;
         public override string Description => "Creates a filled region from closed loops of points in a 2D view; the handler closes each loop";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
@@ -58,12 +59,12 @@ namespace RevitCliBridge.Handlers.Annotation
                     return CommandResponse.Error(cmd.TaskId, "No filled region type exists in the document.").ToJson();
             }
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.FilledRegion, out var view, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.FilledRegion, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             FilledRegion region;

@@ -8,6 +8,7 @@ namespace RevitCliBridge.Handlers.Annotation
     public class CreateSpotElevationHandler : DocumentCommandBase
     {
         public override string CommandName => "create_spot_elevation";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.SpotElevation;
         public override string Description => "Creates a spot elevation bound to the top face of one element; the face is found by a downward ray from above the element";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
@@ -22,7 +23,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            return SpotDimensionSupport.Execute(doc, parameters, cmd, ViewPolicy.SpotElevation,
+            return SpotDimensionSupport.Execute(doc, parameters, cmd, RequiredViewPolicy,
                 "CLI Create Spot Elevation",
                 "[DRY-RUN] Spot elevation validated and rolled back.",
                 "Spot elevation created.",

@@ -11,6 +11,7 @@ namespace RevitCliBridge.Handlers.Views
     public class TagRoomsHandler : DocumentCommandBase
     {
         public override string CommandName => "tag_rooms";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.RoomTag;
         public override string Description => "Tags rooms in a view";
         public override string Category => "Modify";
         public override bool SupportsDryRun => true;
@@ -38,12 +39,12 @@ namespace RevitCliBridge.Handlers.Views
             var roomIds = HandlerUtilities.GetIntArrayOrNull(parameters, "room_ids");
             int? tagTypeId = HandlerUtilities.GetIntOrNull(parameters, "tag_type_id");
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.RoomTag, out var activeView, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var activeView, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, activeView!, ViewPolicy.RoomTag, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    activeView!, rejection);
             }
 
             var rooms = ResolveRooms(doc, roomIds);

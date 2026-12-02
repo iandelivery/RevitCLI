@@ -19,6 +19,7 @@ namespace RevitCliBridge.Handlers.Creation
             };
 
         public override string CommandName => "create_dimensions";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.Dimension;
         public override string Description => "Creates a linear dimension across two or more grid lines in a view (grids only; multi-segment when more than two grids are given)";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
@@ -57,12 +58,12 @@ namespace RevitCliBridge.Handlers.Creation
                 grids.Add(grid);
             }
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Dimension, out var view, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.Dimension, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             double offset = HandlerUtilities.GetDoubleOrNull(parameters, "offset") ?? 0.0;
