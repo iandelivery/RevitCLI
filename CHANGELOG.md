@@ -7,6 +7,23 @@ commits — feat/fix only). Do not edit released sections. Historical
 releases before v1.12.0 live on the
 [GitHub Releases page](https://github.com/iandelivery/RevitCLI/releases).
 
+## v2.2.0 (2026-12-02)
+
+- **`create_text_note`** — places a text note on a view.
+- **`create_detail_lines`** — draws detail lines on a view.
+- **`create_filled_region`** — creates a filled region with nested loops
+  supported in the line-array parameters (lengths are unit-converted).
+- **`create_spot_elevation` and `create_spot_coordinate`** — place spot
+  elevation and spot coordinate markers on a view.
+- **View commands reject ineligible views up front** — sheets and other
+  views that cannot carry view commands are rejected before the
+  transaction; `create_detail_lines` and `create_filled_region` share
+  the same guard.
+- **`create_dimensions` result is built before the dry-run rollback** —
+  dry runs report the created dimensions instead of an empty result.
+- **`ViewPlan.Create` receives the ViewFamilyType before the Level** —
+  fixes argument-order failures and snapshots the created plan.
+
 ## v2.1.0 (2026-11-26)
 
 - **Revit 2023 and 2024** — the bridge builds for both versions (ports
