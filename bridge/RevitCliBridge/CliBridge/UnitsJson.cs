@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 
@@ -87,19 +88,29 @@ namespace RevitCliBridge
 
             if (value is IEnumerable array && value is not string)
             {
-                var list = new List<double>();
+                var list = new List<object>();
                 foreach (var item in array)
-                    list.Add(ToInternal(item, schema.UnitKind!, unitForKind));
-                return list.ToArray();
+                {
+                    if (item is IEnumerable nested && item is not string && item is not JValue)
+                        list.Add(ConvertValue(nested, schema, unitForKind));
+                    else
+                        list.Add(ToInternalOrNull(item, schema.UnitKind!, unitForKind));
+                }
+                return list.All(x => x is double) ? (object)list.Cast<double>().ToArray() : list.ToArray();
             }
 
+            return ToInternalOrNull(value, schema.UnitKind!, unitForKind);
+        }
+
+        private static object ToInternalOrNull(object token, string kind, Func<string, string> unitForKind)
+        {
             try
             {
-                return ToInternal(value, schema.UnitKind!, unitForKind);
+                return ToInternal(token, kind, unitForKind);
             }
             catch (Exception ex) when (ex is FormatException or InvalidCastException or ArgumentException)
             {
-                return value;
+                return token;
             }
         }
 

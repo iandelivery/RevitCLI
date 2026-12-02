@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge;
 using RevitCliBridge.Abstractions;
@@ -117,6 +118,49 @@ namespace RevitCliBridge.Tests
                 var converted = (double[])parameters["boundary"];
                 Assert.Equal(1000.0 / 304.8, converted[0], 9);
                 Assert.Equal(2000.0 / 304.8, converted[1], 9);
+            }
+
+            [Fact]
+            public void NestedArray_AsDeserialized_ConvertsEveryLeaf()
+            {
+                var parameters = JsonConvert.DeserializeObject<Dictionary<string, object>>(
+                    @"{""loops"":[[[0,0,0],[4000,0,0],[4000,3000,0]],[[100,100,0],[200,100,0]]]}")!;
+                var schemas = new[]
+                {
+                    new CommandParamSchema { Name = "loops", Type = "double[][][]", UnitKind = UnitKinds.Length }
+                };
+
+                UnitsJson.ApplyToParameters(parameters, schemas, Canonical);
+
+                var loops = (object[])parameters["loops"];
+                var loop0 = (object[])loops[0];
+                Assert.Equal(2, loops.Length);
+                Assert.Equal(3, loop0.Length);
+                var p0 = (double[])loop0[0];
+                var p1 = (double[])loop0[1];
+                var p2 = (double[])loop0[2];
+                Assert.Equal(0.0, p0[0]);
+                Assert.Equal(4000.0 / 304.8, p1[0], 9);
+                Assert.Equal(3000.0 / 304.8, p2[1], 9);
+                var loop1 = (object[])loops[1];
+                Assert.Equal(100.0 / 304.8, ((double[])loop1[0])[0], 9);
+            }
+
+            [Fact]
+            public void NestedArray_WithNonNumericLeaf_PassesThroughUntouched()
+            {
+                var parameters = new Dictionary<string, object> { ["loops"] = new List<object> { new List<object> { 1.0, "x" } } };
+                var schemas = new[]
+                {
+                    new CommandParamSchema { Name = "loops", Type = "double[][]", UnitKind = UnitKinds.Length }
+                };
+
+                UnitsJson.ApplyToParameters(parameters, schemas, Canonical);
+
+                var loops = (object[])parameters["loops"];
+                var inner = (object[])loops[0];
+                Assert.Equal(1.0 / 304.8, (double)inner[0], 9);
+                Assert.Equal("x", inner[1]);
             }
 
             [Fact]

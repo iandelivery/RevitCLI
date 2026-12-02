@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
-using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Annotation
@@ -20,7 +19,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
         public override CommandParamSchema[] Parameters => new[]
         {
-            new CommandParamSchema { Name = "loops", Type = "object", Required = true, Description = "Array of loops; each loop is an array of [x, y, z] points in model coordinates. Nested arrays are not parsed by the dynamic flags — pass them with raw -j" },
+            new CommandParamSchema { Name = "loops", Type = "double[][][]", Required = true, UnitKind = UnitKinds.Length, Description = "Array of loops; each loop is an array of [x, y, z] points in model coordinates, in the request length unit (default mm). Nested arrays are not parsed by the dynamic flags — pass them with raw -j" },
             new CommandParamSchema { Name = "type_id", Type = "int", Required = false, Description = "FilledRegionType element ID (defaults to the first filled region type)" },
             new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "Target view (defaults to active view)" }
         };
@@ -106,39 +105,21 @@ namespace RevitCliBridge.Handlers.Annotation
         {
             loops = new List<CurveLoop>();
 
-            IEnumerable? outer = raw switch
-            {
-                JArray array => array,
-                List<object> list => list,
-                object[] elements => elements,
-                _ => null
-            };
+            IEnumerable? outer = raw is IEnumerable enumerable && raw is not string ? enumerable : null;
             if (outer is null)
                 return "'loops' must be an array of loops.";
 
             int loopIndex = 0;
             foreach (var loopEntry in outer)
             {
-                IEnumerable? points = loopEntry switch
-                {
-                    JArray array => array,
-                    List<object> list => list,
-                    object[] elements => elements,
-                    _ => null
-                };
+                IEnumerable? points = loopEntry is IEnumerable pointArray && loopEntry is not string ? pointArray : null;
                 if (points is null)
                     return $"Loop {loopIndex} must be an array of [x, y, z] points.";
 
                 var xyz = new List<XYZ>();
                 foreach (var pointEntry in points)
                 {
-                    IEnumerable? coords = pointEntry switch
-                    {
-                        JArray array => array,
-                        List<object> list => list,
-                        object[] elements => elements,
-                        _ => null
-                    };
+                    IEnumerable? coords = pointEntry is IEnumerable coordArray && pointEntry is not string ? coordArray : null;
                     if (coords is null)
                         return $"Loop {loopIndex} holds a point that is not an [x, y, z] array.";
 
