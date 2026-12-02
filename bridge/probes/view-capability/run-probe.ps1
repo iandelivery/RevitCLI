@@ -70,12 +70,14 @@ foreach ($op in $ops) {
 
 $sorted = @($cells | Sort-Object op, view_type, view_name)
 $matrix = [ordered]@{
-    schema_version = 1
+    schema_version = 2
     generated_by   = 'bridge/probes/view-capability/run-probe.ps1'
     revit_version  = $fixture.revit_version
     revit_build    = $fixture.revit_build
+    view_types     = $(if ($fixture.view_types) { @($fixture.view_types) } else { @() })
     fixture        = @($fixture.fixture)
     template       = $fixture.template
+    templates      = $(if ($fixture.templates) { @($fixture.templates) } else { @() })
     cells          = $sorted
 }
 $name = if ($fixture.revit_version) { $fixture.revit_version } else { 'unknown' }

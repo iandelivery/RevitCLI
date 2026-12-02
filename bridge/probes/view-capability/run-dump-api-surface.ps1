@@ -75,5 +75,6 @@ $out = [ordered]@{
     members        = @($index.members)
 }
 $path = Join-Path $PSScriptRoot ("api-surface-{0}.json" -f $Year)
-$out | ConvertTo-Json -Depth 8 | Set-Content -Path $path -Encoding utf8NoBOM
+$text = (($out | ConvertTo-Json -Depth 8) -replace "`r`n", "`n") + "`n"
+[System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding $false))
 Write-Output ("wrote {0} members ({1} mapped to commands) to {2}" -f $out.count, @($out.members | Where-Object { $_.commands.Count -gt 0 }).Count, $path)
