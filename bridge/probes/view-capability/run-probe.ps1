@@ -20,7 +20,7 @@ $cli = Join-Path $repo 'client\skills\revit-cli\revit-cli.exe'
 $exportDir = Join-Path $env:TEMP 'viewcap-export'
 
 $ops = @(
-    'TextNote.Create', 'NewDetailCurve', 'FilledRegion.Create', 'NewDimension', 'NewRoomTag',
+    'TextNote.Create', 'TextNote.AddLeader', 'NewDetailCurve', 'FilledRegion.Create', 'NewDimension', 'NewRoomTag', 'IndependentTag.Create',
     'Viewport.Create', 'get_BoundingBox', 'FilteredElementCollector(viewId)', 'View.Duplicate',
     'ActiveView.set', 'ZoomToFit', 'ExportImage', 'IsolateElementsTemporary', 'HideElements', 'ClearTemporaryHideIsolate',
     'NewSpotCoordinate', 'NewSpotElevation'

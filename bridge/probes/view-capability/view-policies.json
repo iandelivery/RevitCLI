@@ -4,7 +4,7 @@
   "policies": [
     {
       "name": "TextNote",
-      "ops": ["TextNote.Create"],
+      "ops": ["TextNote.Create", "TextNote.AddLeader"],
       "commands": ["create_text_note"]
     },
     {
@@ -34,7 +34,7 @@
     },
     {
       "name": "RoomTag",
-      "ops": ["NewRoomTag"],
+      "ops": ["IndependentTag.Create"],
       "commands": ["tag_rooms"]
     },
     {
@@ -109,7 +109,6 @@
     { "stricter": "ElementSnapshot", "weaker": "ExportImage" },
     { "stricter": "DetailCurve", "weaker": "TextNote" },
     { "stricter": "FilledRegion", "weaker": "TextNote" },
-    { "stricter": "RoomTag", "weaker": "TextNote" },
     { "stricter": "SpotCoordinate", "weaker": "SpotElevation" },
     { "stricter": "SpotElevation", "weaker": "Dimension" },
     { "stricter": "Duplicate", "weaker": "Activate" },
