@@ -139,6 +139,10 @@ func (d *DynamicCommand) buildHelp() string {
 		}
 	}
 
+	if len(d.def.EligibleViewTypes) > 0 {
+		fmt.Fprintf(&sb, "\nEligible view types: %s\n", strings.Join(d.def.EligibleViewTypes, ", "))
+	}
+
 	if d.def.SupportsDryRun {
 		sb.WriteString("\n  --dry-run executes the command and rolls back the transaction\n")
 	}

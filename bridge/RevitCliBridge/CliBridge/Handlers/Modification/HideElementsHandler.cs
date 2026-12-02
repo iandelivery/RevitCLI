@@ -10,6 +10,7 @@ namespace RevitCliBridge.Handlers.Modification
     public class HideElementsHandler : DocumentCommandBase
     {
         public override string CommandName => "hide_elements";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.HideElements;
         public override string Description => "Hides or unhides elements in a view";
         public override string Category => "UI";
         public override bool SupportsDryRun => true;
@@ -35,12 +36,12 @@ namespace RevitCliBridge.Handlers.Modification
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.HideElements, out var view, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.HideElements, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             var ids = elementIds.Select(id => ElementIdCompat.FromValue(id)).ToList();

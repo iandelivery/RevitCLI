@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"revit-cli/internal/abstractions"
@@ -212,5 +213,23 @@ func sectionBoxDef() models.CommandDef {
 			{Name: "min_x", Type: "double"},
 			{Name: "max_x", Type: "double"},
 		},
+	}
+}
+
+func TestBuildHelp_ListsEligibleViewTypes(t *testing.T) {
+	def := models.CommandDef{
+		Name:              "create_text_note",
+		Parameters:        []models.CommandParamSchema{{Name: "view_id", Type: "int"}},
+		EligibleViewTypes: []string{"FloorPlan", "CeilingPlan"},
+	}
+
+	help := NewDynamicCommand(def).buildHelp()
+	if !strings.Contains(help, "Eligible view types: FloorPlan, CeilingPlan\n") {
+		t.Fatalf("expected the eligible view types in the help, got:\n%s", help)
+	}
+
+	plain := NewDynamicCommand(sectionBoxDef()).buildHelp()
+	if strings.Contains(plain, "Eligible view types") {
+		t.Fatalf("expected no eligible view types for a command without a view, got:\n%s", plain)
 	}
 }

@@ -10,6 +10,7 @@ namespace RevitCliBridge.Handlers.Query
     public class GetSymbolInstancesHandler : DocumentCommandBase
     {
         public override string CommandName => "get_symbol_instances";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.ElementCollector;
         public override string Description => "Retrieves all instances of a specific family symbol";
         public override string Category => "Query";
 
@@ -40,12 +41,12 @@ namespace RevitCliBridge.Handlers.Query
             if (symbol is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element {symbolId.Value} is not a FamilySymbol.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.ElementCollector, out var view, out var rejection, out var viewError, optional: true))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError, optional: true))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.ElementCollector, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             var collector = view is null

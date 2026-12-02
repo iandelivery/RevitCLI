@@ -9,6 +9,7 @@ namespace RevitCliBridge.Handlers.Views
     public class DuplicateViewHandler : DocumentCommandBase
     {
         public override string CommandName => "duplicate_view";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.Duplicate;
         public override string Description => "Duplicates a view (optionally with detailing, as dependent, with a new name, template, or activation)";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
@@ -35,12 +36,12 @@ namespace RevitCliBridge.Handlers.Views
             if (!viewId.HasValue)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: view_id.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Duplicate, out var resolved, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var resolved, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, resolved!, ViewPolicy.Duplicate, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    resolved!, rejection);
             }
 
             var sourceView = resolved!;

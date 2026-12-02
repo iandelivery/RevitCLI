@@ -35,6 +35,14 @@ namespace RevitCliBridge.Abstractions
 
         [JsonProperty("examples", NullValueHandling = NullValueHandling.Ignore)]
         public string[]? Examples { get; set; }
+
+        /// <summary>
+        /// The view types the command's view parameter accepts, from the
+        /// measured view capability matrix. Present only on commands that
+        /// take a view.
+        /// </summary>
+        [JsonProperty("eligible_view_types", NullValueHandling = NullValueHandling.Ignore)]
+        public string[]? EligibleViewTypes { get; set; }
     }
 
     /// <summary>

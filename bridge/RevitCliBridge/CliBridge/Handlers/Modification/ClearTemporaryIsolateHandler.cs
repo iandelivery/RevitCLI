@@ -8,6 +8,7 @@ namespace RevitCliBridge.Handlers.Modification
     public class ClearTemporaryIsolateHandler : DocumentCommandBase
     {
         public override string CommandName => "clear_temporary_isolate";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.DisableTemporaryViewMode;
         public override string Description => "Clears the temporary hide/isolate mode in a view";
         public override string Category => "UI";
 
@@ -24,12 +25,12 @@ namespace RevitCliBridge.Handlers.Modification
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.DisableTemporaryViewMode, out var view, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.DisableTemporaryViewMode, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             if (!view!.CanUseTemporaryVisibilityModes())

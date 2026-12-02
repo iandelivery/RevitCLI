@@ -1,9 +1,10 @@
 using Newtonsoft.Json;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Handlers;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
-using System.Text;
 
 namespace RevitCliBridge
 {
@@ -98,7 +99,10 @@ namespace RevitCliBridge
                 Aliases = handler.Aliases.Length > 0 ? handler.Aliases : null,
                 SupportsDryRun = handler.SupportsDryRun,
                 Parameters = handler.Parameters.Length > 0 ? handler.Parameters : null,
-                Examples = handler.Examples.Length > 0 ? handler.Examples : null
+                Examples = handler.Examples.Length > 0 ? handler.Examples : null,
+                EligibleViewTypes = handler is BridgeCommandBase { ViewPolicy: { } policy }
+                    ? ViewEligibility.EligibleViewTypes(policy).ToArray()
+                    : null
             };
         }
 
@@ -110,16 +114,9 @@ namespace RevitCliBridge
         public static string ComputeCommandEtag(CommandDef commandDef)
         {
             var json = JsonConvert.SerializeObject(commandDef, Formatting.None);
-            return $"{BridgeVersion}:{ComputeEtag(json)}";
+            return $"{BridgeVersion}:{SchemaHash.Compute(json)}";
         }
 
-        public static string ComputeEtag(string content)
-        {
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-            {
-                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(content));
-                return Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-            }
-        }
+        public static string ComputeEtag(string content) => SchemaHash.Compute(content);
     }
 }

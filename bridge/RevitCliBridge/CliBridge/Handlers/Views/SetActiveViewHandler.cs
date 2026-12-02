@@ -11,6 +11,7 @@ namespace RevitCliBridge.Handlers.Views
     public class SetActiveViewHandler : DocumentCommandBase
     {
         public override string CommandName => "set_active_view";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.Activate;
         public override string Description => "Sets the active view in Revit";
         public override string Category => "UI";
 
@@ -40,12 +41,12 @@ namespace RevitCliBridge.Handlers.Views
 
             if (viewId is not null)
             {
-                if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Activate, out var resolved, out var rejection, out var viewError))
+                if (!TryResolveView(doc, parameters, out var resolved, out var rejection, out var viewError))
                 {
                     if (viewError is not null)
                         return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                    return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                        CommandName, resolved!, ViewPolicy.Activate, rejection);
+                    return ViewRejectionError(cmd.TaskId,
+                        resolved!, rejection);
                 }
 
                 targetView = resolved;
@@ -71,9 +72,8 @@ namespace RevitCliBridge.Handlers.Views
             if (targetView is null)
                 return CommandResponse.Error(cmd.TaskId, "Target view not found.").ToJson();
 
-            if (!HandlerUtilities.IsViewEligible(ViewPolicy.Activate, targetView, out var nameRejection))
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, targetView, ViewPolicy.Activate, nameRejection);
+            if (!IsViewEligible(targetView, out var nameRejection))
+                return ViewRejectionError(cmd.TaskId, targetView, nameRejection);
 
             try
             {

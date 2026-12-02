@@ -68,6 +68,14 @@ namespace RevitCliBridge.Handlers
         /// </summary>
         public virtual IReadOnlyDictionary<string, string> ResponseFieldKinds => EmptyFieldKinds;
 
+        /// <summary>
+        /// The view policy this command's view parameter is checked
+        /// against, from the measured view capability matrix. Null for
+        /// commands that do not take a view; the schema lists the
+        /// policy's eligible view types.
+        /// </summary>
+        public virtual ViewPolicy? ViewPolicy => null;
+
         private static readonly IReadOnlyDictionary<string, string> EmptyFieldKinds =
             new Dictionary<string, string>();
 
@@ -140,5 +148,39 @@ namespace RevitCliBridge.Handlers
         }
 
         protected abstract string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd);
+
+        /// <summary>
+        /// Resolves the command's view and checks it against the command's
+        /// <see cref="ViewPolicy"/>; see
+        /// <see cref="HandlerUtilities.TryResolveView(Document, Dictionary{string, object}, ViewPolicy, out View?, out ViewRejection, out string?, bool)"/>.
+        /// </summary>
+        protected bool TryResolveView(Document doc, Dictionary<string, object> parameters, out View? view, out ViewRejection rejection, out string? error, bool optional = false)
+        {
+            return HandlerUtilities.TryResolveView(doc, parameters, RequiredViewPolicy, out view, out rejection, out error, optional);
+        }
+
+        /// <summary>
+        /// Checks a view the command resolved itself (by name, say) against
+        /// the command's <see cref="ViewPolicy"/>.
+        /// </summary>
+        protected bool IsViewEligible(View view, out ViewRejection rejection)
+        {
+            return HandlerUtilities.IsViewEligible(RequiredViewPolicy, view, out rejection);
+        }
+
+        /// <summary>
+        /// The error response for a view the policy rejected, carrying the
+        /// rejection kind and the eligible view types.
+        /// </summary>
+        protected string ViewRejectionError(string taskId, View view, ViewRejection rejection)
+        {
+            return HandlerUtilities.ViewRejectionError(taskId, CommandName, view, RequiredViewPolicy, rejection);
+        }
+
+        /// <summary>
+        /// <see cref="ViewPolicy"/> for a command that takes a view.
+        /// </summary>
+        protected ViewPolicy RequiredViewPolicy =>
+            ViewPolicy ?? throw new InvalidOperationException($"{CommandName} resolves a view but declares no {nameof(ViewPolicy)}.");
     }
 }

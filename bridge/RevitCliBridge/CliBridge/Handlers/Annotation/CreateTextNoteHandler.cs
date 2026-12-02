@@ -19,6 +19,7 @@ namespace RevitCliBridge.Handlers.Annotation
             };
 
         public override string CommandName => "create_text_note";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.TextNote;
         public override string Description => "Creates a text note in a view or on a sheet, with optional paper width, text type, alignment, rotation, and leader";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
@@ -61,12 +62,12 @@ namespace RevitCliBridge.Handlers.Annotation
             if (string.IsNullOrWhiteSpace(p.Text))
                 return CommandResponse.Error(cmd.TaskId, "text must be a non-empty string.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.TextNote, out var view, out var rejection, out var viewError))
+            if (!TryResolveView(doc, parameters, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
-                    CommandName, view!, ViewPolicy.TextNote, rejection);
+                return ViewRejectionError(cmd.TaskId,
+                    view!, rejection);
             }
 
             ElementId typeId;

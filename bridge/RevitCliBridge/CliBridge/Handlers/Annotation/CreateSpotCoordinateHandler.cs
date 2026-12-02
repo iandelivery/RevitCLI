@@ -8,6 +8,7 @@ namespace RevitCliBridge.Handlers.Annotation
     public class CreateSpotCoordinateHandler : DocumentCommandBase
     {
         public override string CommandName => "create_spot_coordinate";
+        public override ViewPolicy? ViewPolicy => RevitCliBridge.ViewPolicy.SpotCoordinate;
         public override string Description => "Creates a spot coordinate bound to the top face of one element; the face is found by a downward ray from above the element";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
@@ -22,7 +23,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            return SpotDimensionSupport.Execute(doc, parameters, cmd, ViewPolicy.SpotCoordinate,
+            return SpotDimensionSupport.Execute(doc, parameters, cmd, RequiredViewPolicy,
                 "CLI Create Spot Coordinate",
                 "[DRY-RUN] Spot coordinate validated and rolled back.",
                 "Spot coordinate created.",

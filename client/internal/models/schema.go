@@ -27,14 +27,15 @@ type ServerFeatures struct {
 // CommandDef describes a single command's metadata for schema discovery.
 // Mirrors C# CliBridge.Abstractions.CommandDef.
 type CommandDef struct {
-	Name           string               `json:"name"`
-	Description    string               `json:"description,omitempty"`
-	Category       string               `json:"category,omitempty"`
-	Aliases        []string             `json:"aliases,omitempty"`
-	DomainPath     string               `json:"domain_path,omitempty"`
-	SupportsDryRun bool                 `json:"supports_dry_run"`
-	Parameters     []CommandParamSchema `json:"parameters,omitempty"`
-	Examples       []string             `json:"examples,omitempty"`
+	Name              string               `json:"name"`
+	Description       string               `json:"description,omitempty"`
+	Category          string               `json:"category,omitempty"`
+	Aliases           []string             `json:"aliases,omitempty"`
+	DomainPath        string               `json:"domain_path,omitempty"`
+	SupportsDryRun    bool                 `json:"supports_dry_run"`
+	Parameters        []CommandParamSchema `json:"parameters,omitempty"`
+	Examples          []string             `json:"examples,omitempty"`
+	EligibleViewTypes []string             `json:"eligible_view_types,omitempty"`
 }
 
 // CommandParamSchema describes a single parameter of a bridge command.
