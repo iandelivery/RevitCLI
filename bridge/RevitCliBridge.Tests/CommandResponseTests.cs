@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using RevitCliBridge.Abstractions;
 using Xunit;
 
@@ -48,6 +49,19 @@ namespace RevitCliBridge.Tests
             var json = resp.ToJson();
             Assert.DoesNotContain("\"data\"", json);
             Assert.DoesNotContain("\"error_details\"", json);
+            Assert.DoesNotContain("\"rejection_kind\"", json);
+            Assert.DoesNotContain("\"eligible_view_types\"", json);
+        }
+
+        [Fact]
+        public void Error_WithViewRejection_SerializesKindAndEligibleViewTypes()
+        {
+            var resp = CommandResponse.Error("task-5", "no", rejectionKind: ViewEligibility.RejectionKind(ViewRejection.Throws), eligibleViewTypes: ViewEligibility.EligibleViewTypes(ViewPolicy.TextNote));
+            var json = resp.ToJson();
+            Assert.Contains("\"rejection_kind\":\"throws\"", json);
+            Assert.Contains("\"eligible_view_types\":[\"FloorPlan\",\"CeilingPlan\"", json);
+            Assert.Equal(new[] { "template", "unsupported_view_type", "throws", "crash", "product" },
+                new[] { ViewRejection.Template, ViewRejection.UnsupportedViewType, ViewRejection.Throws, ViewRejection.Crash, ViewRejection.Product }.Select(ViewEligibility.RejectionKind));
         }
 
         [Fact]

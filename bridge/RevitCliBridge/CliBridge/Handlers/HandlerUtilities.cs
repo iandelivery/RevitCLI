@@ -2,6 +2,7 @@ using Autodesk.Revit.DB;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers
 {
@@ -145,16 +146,19 @@ namespace RevitCliBridge.Handlers
         }
 
         /// <summary>
-        /// Renders a view rejection as the command's error message: the
-        /// rejected view, the rejection, and the view types the policy
-        /// accepts so the caller can pick another view.
+        /// Builds the error response for a view the command's policy
+        /// rejects: the rejected view, the rejection kind and the view
+        /// types the policy accepts, so the caller can pick another view.
         /// </summary>
-        public static string DescribeViewRejection(string command, View view, ViewPolicy policy, ViewRejection rejection)
+        public static string ViewRejectionError(string taskId, string command, View view, ViewPolicy policy, ViewRejection rejection)
         {
             var label = view.IsTemplate ? $"{view.ViewType} template" : view.ViewType.ToString();
             if (view is View3D v3 && !view.IsTemplate && v3.IsPerspective)
                 label += ", perspective";
-            return $"{command} cannot use view '{view.Name}' ({label}): {DescribeRejection(rejection)}. Eligible view types: {string.Join(", ", ViewEligibility.EligibleViewTypes(policy))}.";
+            return CommandResponse.Error(taskId,
+                $"{command} cannot use view '{view.Name}' ({label}): {DescribeRejection(rejection)}. Eligible view types: {string.Join(", ", ViewEligibility.EligibleViewTypes(policy))}.",
+                rejectionKind: ViewEligibility.RejectionKind(rejection),
+                eligibleViewTypes: ViewEligibility.EligibleViewTypes(policy)).ToJson();
         }
 
         private static string DescribeRejection(ViewRejection rejection)

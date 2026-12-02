@@ -31,6 +31,21 @@ namespace RevitCliBridge.Abstractions
         [JsonProperty("resolved_failures", NullValueHandling = NullValueHandling.Ignore)]
         public IReadOnlyList<string>? ResolvedFailures { get; set; }
 
+        /// <summary>
+        /// Why a view-taking command refused its view: one of template,
+        /// unsupported_view_type, throws, crash or product, as measured in
+        /// the view capability matrix. Serialized only on view rejections.
+        /// </summary>
+        [JsonProperty("rejection_kind", NullValueHandling = NullValueHandling.Ignore)]
+        public string? RejectionKind { get; set; }
+
+        /// <summary>
+        /// The view types the rejected command accepts, from the same
+        /// decision table as <see cref="RejectionKind"/>.
+        /// </summary>
+        [JsonProperty("eligible_view_types", NullValueHandling = NullValueHandling.Ignore)]
+        public IReadOnlyList<string>? EligibleViewTypes { get; set; }
+
         public static CommandResponse Success(string taskId, object? data, string message = "Success",
             IReadOnlyList<string>? resolvedFailures = null) =>
             new CommandResponse { TaskId = taskId, Status = "success", Message = message, Data = data,
@@ -54,8 +69,10 @@ namespace RevitCliBridge.Abstractions
                 resolvedFailures);
         }
 
-        public static CommandResponse Error(string taskId, string message, string? errorDetails = null) =>
-            new CommandResponse { TaskId = taskId, Status = "error", Message = message, ErrorDetails = errorDetails };
+        public static CommandResponse Error(string taskId, string message, string? errorDetails = null,
+            string? rejectionKind = null, IReadOnlyList<string>? eligibleViewTypes = null) =>
+            new CommandResponse { TaskId = taskId, Status = "error", Message = message, ErrorDetails = errorDetails,
+                RejectionKind = rejectionKind, EligibleViewTypes = eligibleViewTypes };
 
         public string ToJson() => JsonConvert.SerializeObject(this);
     }

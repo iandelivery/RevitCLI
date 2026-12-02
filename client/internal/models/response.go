@@ -5,11 +5,14 @@ import "encoding/json"
 // CommandResponse represents a command response returned to the CLI client.
 // Mirrors C# CliBridge.Abstractions.CommandResponse.
 type CommandResponse struct {
-	TaskID       string      `json:"task_id"`
-	Status       string      `json:"status"`
-	Message      string      `json:"message"`
-	Data         interface{} `json:"data,omitempty"`
-	ErrorDetails string      `json:"error_details,omitempty"`
+	TaskID            string      `json:"task_id"`
+	Status            string      `json:"status"`
+	Message           string      `json:"message"`
+	Data              interface{} `json:"data,omitempty"`
+	ErrorDetails      string      `json:"error_details,omitempty"`
+	ResolvedFailures  []string    `json:"resolved_failures,omitempty"`
+	RejectionKind     string      `json:"rejection_kind,omitempty"`
+	EligibleViewTypes []string    `json:"eligible_view_types,omitempty"`
 }
 
 // Success builds a success CommandResponse.

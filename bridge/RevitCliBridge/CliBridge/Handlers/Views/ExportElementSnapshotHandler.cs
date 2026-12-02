@@ -76,8 +76,8 @@ namespace RevitCliBridge.Handlers.Views
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, resolvedView!, ViewPolicy.ElementSnapshot, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, resolvedView!, ViewPolicy.ElementSnapshot, rejection);
             }
 
             var targetView = resolvedView!;

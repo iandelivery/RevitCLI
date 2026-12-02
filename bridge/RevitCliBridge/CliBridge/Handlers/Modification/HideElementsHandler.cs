@@ -39,8 +39,8 @@ namespace RevitCliBridge.Handlers.Modification
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.HideElements, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, view!, ViewPolicy.HideElements, rejection);
             }
 
             var ids = elementIds.Select(id => ElementIdCompat.FromValue(id)).ToList();

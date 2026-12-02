@@ -42,8 +42,8 @@ namespace RevitCliBridge.Handlers.Views
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, activeView!, ViewPolicy.RoomTag, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, activeView!, ViewPolicy.RoomTag, rejection);
             }
 
             var rooms = ResolveRooms(doc, roomIds);

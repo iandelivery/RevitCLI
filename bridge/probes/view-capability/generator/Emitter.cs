@@ -186,11 +186,32 @@ namespace ViewEligibilityGen
             L("return KnownViewTypes.Where(v => Evaluate(policy, new ViewFacts(v, false, true, false, false)) == ViewRejection.None).ToArray();");
             depth--;
             L("}");
+            L();
+            L("public static string RejectionKind(ViewRejection rejection)");
+            L("{");
+            depth++;
+            L("return rejection switch");
+            L("{");
+            depth++;
+            foreach (var decision in new[] { Decision.Template, Decision.UnsupportedViewType, Decision.Throws, Decision.Crash, Decision.Product })
+            {
+                L("ViewRejection." + decision + " => " + Quote(SnakeCase(decision.ToString())) + ",");
+            }
+            L("_ => \"none\"");
+            depth--;
+            L("};");
+            depth--;
+            L("}");
             depth--;
             L("}");
             depth--;
             L("}");
             return sb.ToString();
+        }
+
+        private static string SnakeCase(string value)
+        {
+            return string.Concat(value.Select((c, i) => i > 0 && char.IsUpper(c) ? "_" + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()).ToArray());
         }
 
         private static string Quote(string value)

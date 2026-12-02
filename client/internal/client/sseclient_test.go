@@ -128,3 +128,21 @@ func TestHandleLegacyResponse_ServerErrorStillExitsCommandFail(t *testing.T) {
 		t.Fatalf("expected exit code %d for a 500, got %d", ExitCommandFail, code)
 	}
 }
+
+func TestHandleLegacyResponse_ViewRejectionPrintsKindAndEligibleTypes(t *testing.T) {
+	resp := newLegacyResponse(t, http.StatusInternalServerError,
+		`{"status":"error","message":"create_text_note cannot use view 'X' (ThreeD template): a view template is never a target.","task_id":"t-2","rejection_kind":"template","eligible_view_types":["FloorPlan","CeilingPlan"]}`)
+
+	c := NewSseClient("http://localhost:5012")
+	var code int
+	stderr := captureStderr(t, func() {
+		code, _ = c.handleLegacyResponse(resp)
+	})
+
+	if code != ExitCommandFail {
+		t.Fatalf("expected exit code %d for a view rejection, got %d", ExitCommandFail, code)
+	}
+	if !strings.Contains(stderr, "View rejected (template). Eligible view types: FloorPlan, CeilingPlan") {
+		t.Fatalf("expected the rejection line on stderr, got %q", stderr)
+	}
+}

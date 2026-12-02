@@ -44,8 +44,8 @@ namespace RevitCliBridge.Handlers.Query
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.ElementCollector, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, view!, ViewPolicy.ElementCollector, rejection);
             }
 
             var collector = view is null

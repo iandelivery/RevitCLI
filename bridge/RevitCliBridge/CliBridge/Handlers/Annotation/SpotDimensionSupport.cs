@@ -56,8 +56,8 @@ namespace RevitCliBridge.Handlers.Annotation
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(cmd.Command, view!, policy, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    cmd.Command, view!, policy, rejection);
             }
 
             if (element.Category is not null)
