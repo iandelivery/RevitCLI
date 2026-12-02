@@ -134,26 +134,27 @@ namespace RevitCliBridge.Handlers.Creation
                     return CommandResponse.Error(cmd.TaskId, $"Failed to create dimension: {ex.Message}").ToJson();
                 }
 
-                t.Commit();
+                var result = t.Commit(() => new
+                {
+                    dimension_id = ElementIdCompat.ValueOf(dimension.Id),
+                    view_id = ElementIdCompat.ValueOf(view!.Id),
+                    line = new
+                    {
+                        start_x = dimLine.GetEndPoint(0).X,
+                        start_y = dimLine.GetEndPoint(0).Y,
+                        end_x = dimLine.GetEndPoint(1).X,
+                        end_y = dimLine.GetEndPoint(1).Y
+                    },
+                    element_ids = elementIds,
+                    dry_run = t.IsDryRun
+                });
 
                 resolvedFailures = t.ResolvedFailures;
+
+                return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
+                    t.Describe("[DRY-RUN] Dimension validated and rolled back.",
+                               "Dimension created successfully."), resolvedFailures).ToJson();
             }
-
-            var result = new
-            {
-                dimension_id = ElementIdCompat.ValueOf(dimension.Id),
-                view_id = ElementIdCompat.ValueOf(view!.Id),
-                line = new
-                {
-                    start_x = dimLine.GetEndPoint(0).X,
-                    start_y = dimLine.GetEndPoint(0).Y,
-                    end_x = dimLine.GetEndPoint(1).X,
-                    end_y = dimLine.GetEndPoint(1).Y
-                },
-                element_ids = elementIds
-            };
-
-            return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Dimension created successfully.", resolvedFailures).ToJson();
         }
     }
 }
