@@ -21,11 +21,13 @@
 - Async mode (`async:true`) — immediate `{task_id,status:"pending",
   message:"Task submitted. Poll GET /api/task/{task_id} for status."}`
   receipt; poll `GET /api/task/{id}` until terminal; the task endpoint
-  returns `{task_id,command,status,progress,request_id,started_at,
-  completed_at,result}` with `result` ONLY when terminal, 404 after
+  returns `{task_id,command,status,progress,progress_message?,request_id,
+  started_at,completed_at,result}` (`progress_message` only when a handler
+  set one, e.g. `batch`; `result` ONLY when terminal), 404 after
   retention (completed 900 s = `task_retention_seconds`, failed/timeout
-  3600 s fixed). `GET /api/task` lists the newest 50
-  `{tasks[{task_id,command,status,progress,created_at}],count}`. Cleanup
+  3600 s fixed); `revit-cli task -ti <unknown>` exits 1 with the 404 body.
+  `GET /api/task` (client `task --json`) lists the newest 50 top-level as
+  `{count,tasks[{task_id,command,status,progress,created_at}]}`. Cleanup
   runs at the end of the next command execution, so a 404 needs a later
   command to trigger it.
 - `--request-id` dedup — a repeated `X-Request-Id` replays the retained
@@ -39,8 +41,9 @@
   while the handler is still running on the Revit thread (a 6 s raw
   sleep with `timeout_seconds:2` produced both `failed` frames inside
   a 4 s capture window). The client's own polling limit is a backstop,
-  not the enforcement point; the client prints only the message (no
-  `event:` lines) on stderr.
+  not the enforcement point; on a failed command the client prints the
+  whole result object (no `event:` lines) to stderr — `task_id:` line,
+  then the result JSON — and exits by status.
 
 ## How to get to it (user POV)
 

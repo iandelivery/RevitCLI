@@ -17,14 +17,21 @@
   A view already on a sheet, a schedule, or a browser row → exit 4
   "View N cannot be placed on sheet A102. A view can sit on one sheet
   only, and schedules are placed as ScheduleSheetInstance, not viewports."
+  A placeholder sheet is refused before that with `Sheet '<number>' is a
+  placeholder and cannot carry views. Assign a title block to it first.`
+  (PR #143, `PlaceOnSheetHandler.cs` — source-verified: no sample ships a
+  placeholder and `create_sheet` always attaches a title block, so the
+  branch is not drivable from the CLI).
 - Check — `check_viewport_overlaps --sheet_id [--viewport_ids]`
-  (`sheet_id` REQUIRED) → `{sheet_number,viewport_count,overlap_count,
-  has_overlaps,overlaps[{viewport_a,viewport_b,view_name_a,view_name_b,
-  overlap{min_x..max_y},overlap_area}]}` (`overlap_area` in area unit).
+  (`sheet_id` REQUIRED) → `{sheet_id,sheet_number,viewport_count,
+  overlap_count,has_overlaps,overlaps[{viewport_a,viewport_b,view_name_a,
+  view_name_b,overlap{min_x..max_y},overlap_area}]}` (`overlap_area` in
+  area unit; `sheet_id`/`sheet_number` echo the request).
   `check_sheet_bounds --sheet_id [--viewport_ids] [--margin*] [--titleblock_id]
   [--include_label]` → `{all_in_bounds,out_of_bounds_count,allowed_region,
-  title_block_id,viewports[{viewport_id,box_in_bounds,label_in_bounds,overflow{left,
-  right,top,bottom}}]}`. **Out of bounds is exit 0** with
+  title_block_id,viewports[{viewport_id,view_id,view_name,center,box,
+  label,box_in_bounds,label_in_bounds,overflow{left,right,top,bottom}}]}`.
+  **Out of bounds is exit 0** with
   `all_in_bounds:false` — it is a report, not a failure. A `--viewport_ids`
   filter naming a viewport that is not on the sheet is exit 4 "Viewport
   N is not on this sheet." on BOTH check commands.
@@ -107,7 +114,14 @@ Run "remove-again" ($U + @("raw","-j",(Get-Content "$SCRATCH\rm.json" -Raw)))
 # place an already-placed view (312) -> exit 4, "cannot be placed" message
 # get_sheet_viewports --sheet_id 99999999 -> exit 4, "Sheet with ID 99999999 not found."
 # check_viewport_overlaps without --sheet_id -> client exit 1 "--sheet_id is required"
+# viewport_ids [1] on either check -> exit 4 "Viewport 1 is not on this sheet."
+# placeholder sheet -> exit 4 "Sheet 'N' is a placeholder ..." — source-verified only (no drivable placeholder)
 ```
+
+Aliases (handler-level, still routed after PR #143 removed the router
+alias table): `viewport_move` → move_viewport, `delete_viewport` →
+remove_view_from_sheet, `list_sheet_viewports` → get_sheet_viewports;
+only the primary names appear in `revit-cli commands`.
 
 ## Gotchas
 

@@ -1,6 +1,6 @@
 ---
 name: verify-revit-cli-bridge
-description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# test suite, then launch a disposable Revit, doctor it, and drive the live HTTP /api/* surface and the 110 registered commands through the revit-cli client with evidence. Use when asked to verify, prove, or regression-test the bridge side of revit-cli.
+description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# test suite, then launch a disposable Revit, doctor it, and drive the live HTTP /api/* surface and the 111 registered commands through the revit-cli client with evidence. Use when asked to verify, prove, or regression-test the bridge side of revit-cli.
 ---
 
 # Verify RevitCliBridge (the bridge)
@@ -10,13 +10,18 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > rewrite, `undo` reads `count` + `steps_posted`, `create_wall` height
 > applied with no schema default); re-synced 2026-12-02 against main
 > `71e5641` (PRs #129-#132: five annotation commands under
-> `Handlers\Annotation`, 110 commands, `ViewEligibility` view guards).
+> `Handlers\Annotation`, 110 commands, `ViewEligibility` view guards);
+> re-synced 2026-12-02 against main `b373bfa` (PRs #140-#143:
+> `create_dimensions --dry-run` returns its result, `create_filled_region
+> loops` is a typed nested length array, `ViewPlan.Create` argument order,
+> up-front view guards, `unhide_elements` as its own command, 111
+> commands, `features/view-commands.md`).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
-**110 commands** (`Handlers\` reflection registry) on the Revit main thread
+**111 commands** (`Handlers\` reflection registry) on the Revit main thread
 and streaming results over SSE. Its users are the revit-cli Go client and
 any HTTP caller.
 
@@ -55,10 +60,10 @@ any HTTP caller.
   `get_units` answers document-less with `project: null`.
 - **Command families** (see `features/`): Documents 7, Creation 10,
   Annotation 5, Query 17, Views 15 (incl. the sheet-viewport six),
-  Piping/Mechanical/Electrical 31, Modification 10, Parameters 3,
-  Structural 4, Batch 2, Architecture 2, MEP 1, General 2 (ping/undo),
-  Raw 1 (execute_raw, gated by `allow_raw_execution` which defaults
-  **true**).
+  Piping/Mechanical/Electrical 31, Modification 11 (incl. hide/unhide/
+  isolate/clear), Parameters 3, Structural 4, Batch 2, Architecture 2,
+  MEP 1, General 2 (ping/undo), Raw 1 (execute_raw, gated by
+  `allow_raw_execution` which defaults **true**).
 - **Versioning**: `{RevitYear}.{Major}.{Minor}.{Patch}` from the latest
   `v*` tag at build (`build.ps1` passes `-p:Major/Minor/Patch`); port per
   version 5000+(v-2018)*10+1, allocated from a 10-port range (2019:
@@ -180,15 +185,25 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    plus `create_dimensions`: create → re-query → ft → dry-run rollback,
    the view-eligibility matrix (plan / sheet / 3D / schedule / browser),
    and the error ladders.
+8. `features/view-commands.md` — the view family: create_view (six types,
+   dry-run), duplicate_view, set_active_view, zoom_to_fit,
+   apply_view_template, section box set/toggle, export_view,
+   export_element_snapshot, hide/unhide/isolate/clear — happy paths on
+   plan / sheet / 3D / schedule and every up-front guard message.
 
 Nested object params (`views`, `moves`, `loops`, batch `operations`) are
-NOT parsed by the client's dynamic flags — pass them with `raw -j`. Flat
-array flags (`--points`, `--element_ids`) take the comma list as ONE
+NOT parsed by the client's dynamic flags — pass them with `raw -j`. The
+Go client binds only the long flag names: a schema `ShortFlag` such as
+`--ids` on `set_section_box` is dropped silently and the bridge answers
+`Provide either element_ids or all six bounds`; always use `--element_ids`.
+Flat array flags (`--points`, `--element_ids`) take the comma list as ONE
 token: in PowerShell `--element_ids 195169,195239` is split into two
 arguments (the client warns `cannot parse "195169 195239" as int,
 skipping` and the bridge sees no ids), so build the argument line
 yourself or quote the list. `--units` is a client flag and must precede
-the builtin command name.
+the builtin command name. Result id keys differ per command
+(`text_note_id`, `dimension_id`, `spot_id`, `filled_region_id`,
+`new_view_id`), so re-query with the key the handler actually returns.
 
 ## Evidence
 

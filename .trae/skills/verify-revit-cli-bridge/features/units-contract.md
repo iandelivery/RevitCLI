@@ -105,8 +105,10 @@ Run "undo"          ($U + @("undo"))
   active document.` — drive it only with a document open.
 - Input conversion applies to schema-declared params only; raw payload
   fields the handler reads itself stay in internal units unless the
-  handler converts. Known bypasses: `create_filled_region.loops` (raw
-  internal feet, see annotation-commands.md) and any handler without
+  handler converts. Nested arrays convert leaf by leaf when the schema
+  types them (`create_filled_region.loops` is `double[][][]` with
+  `unit_kind: length` since PR #141 — 16.404 x 8.202 ft in view becomes a
+  4999.94 x 2499.97 mm region). Known bypass: any handler without
   `ResponseFieldKinds`, e.g. `get_levels.elevation` (raw feet under a mm
   echo, see document-commands.md).
 - Output rounding is 3 decimals (AwayFromZero); tolerance assertions
