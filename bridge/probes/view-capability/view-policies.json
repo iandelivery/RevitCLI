@@ -60,7 +60,12 @@
     {
       "name": "ExportImage",
       "ops": ["ExportImage"],
-      "commands": ["export_view", "export_element_snapshot"]
+      "commands": ["export_view"]
+    },
+    {
+      "name": "ElementSnapshot",
+      "ops": ["ExportImage", "ActiveView.set", "HideElements"],
+      "commands": ["export_element_snapshot"]
     },
     {
       "name": "Activate",
@@ -93,8 +98,15 @@
     "kind": "template",
     "reason": "Every policy reports a template as Template before any API call; the matrix shows templates throw ArgumentException or InvalidOperationException on most operations, are silently accepted by others, and crash with AccessViolationException on NewSpotElevation/NewSpotCoordinate when the template is a 3D view."
   },
-  "product_rejections": [],
+  "product_rejections": [
+    {
+      "policy": "ElementSnapshot",
+      "view_types": ["DrawingSheet"],
+      "reason": "export_element_snapshot never supported sheet views (it hides the sheet's other elements and fits a section box, neither of which is meaningful on a sheet); ExportImage itself accepts a sheet on 2019 (cell ExportImage/DrawingSheet ok, 1861 bytes)"
+    }
+  ],
   "strictness": [
+    { "stricter": "ElementSnapshot", "weaker": "ExportImage" },
     { "stricter": "DetailCurve", "weaker": "TextNote" },
     { "stricter": "FilledRegion", "weaker": "TextNote" },
     { "stricter": "RoomTag", "weaker": "TextNote" },

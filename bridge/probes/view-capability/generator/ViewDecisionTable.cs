@@ -73,7 +73,7 @@ namespace ViewEligibilityGen
                             templateEvidence.Add(Describe(matrix.Version, cell));
                             continue;
                         }
-                        var key = cell.ViewType + "|" + (cell.IsPerspective == true ? "p" : "o");
+                        var key = cell.Op + "|" + cell.ViewType + "|" + (cell.IsPerspective == true ? "p" : "o");
                         if (!byKey.TryGetValue(key, out var perVersion))
                         {
                             perVersion = new Dictionary<string, List<MatrixCell>>();
@@ -98,19 +98,38 @@ namespace ViewEligibilityGen
                 });
 
                 var byType = new Dictionary<string, List<DecisionRow>>();
+                var perOperation = new Dictionary<string, Dictionary<string, KeyValuePair<Decision, List<string>>>>();
                 foreach (var entry in byKey.OrderBy(e => e.Key, StringComparer.Ordinal))
+                {
+                    var parts = entry.Key.Split('|');
+                    var typeKey = parts[1] + "|" + parts[2];
+                    var decision = DecideAcrossVersions(entry.Value, out var evidence);
+                    if (!perOperation.TryGetValue(typeKey, out var operations))
+                    {
+                        operations = new Dictionary<string, KeyValuePair<Decision, List<string>>>();
+                        perOperation[typeKey] = operations;
+                    }
+                    operations[parts[0]] = new KeyValuePair<Decision, List<string>>(decision, evidence);
+                }
+
+                foreach (var entry in perOperation.OrderBy(e => e.Key, StringComparer.Ordinal))
                 {
                     var parts = entry.Key.Split('|');
                     var viewType = parts[0];
                     var perspective = parts[1] == "p";
-                    var decision = DecideAcrossVersions(entry.Value, out var evidence);
+                    var decisions = entry.Value.Values.Select(v => v.Key).ToList();
+                    Decision combined;
+                    if (decisions.Contains(Decision.Crash)) combined = Decision.Crash;
+                    else if (decisions.Contains(Decision.Throws)) combined = Decision.Throws;
+                    else if (decisions.Count == policy.Ops.Length && decisions.All(d => d == Decision.None)) combined = Decision.None;
+                    else combined = Decision.UnsupportedViewType;
                     var row = new DecisionRow
                     {
                         Policy = policy.Name,
                         ViewTypes = new[] { viewType },
                         IsPerspective = perspective,
-                        Decision = decision,
-                        Evidence = evidence
+                        Decision = combined,
+                        Evidence = entry.Value.Values.SelectMany(v => v.Value).ToList()
                     };
                     ApplyProductRejection(policies, row);
                     if (!byType.TryGetValue(viewType, out var list)) { list = new List<DecisionRow>(); byType[viewType] = list; }

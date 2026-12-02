@@ -35,9 +35,15 @@ namespace RevitCliBridge.Handlers.Views
             if (!viewId.HasValue)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: view_id.").ToJson();
 
-            var sourceView = doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as View;
-            if (sourceView is null)
-                return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Duplicate, out var resolved, out var rejection, out var viewError))
+            {
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId,
+                    HandlerUtilities.DescribeViewRejection(CommandName, resolved!, ViewPolicy.Duplicate, rejection)).ToJson();
+            }
+
+            var sourceView = resolved!;
 
             string? modeStr = HandlerUtilities.GetStringOrNull(parameters, "mode") ?? "duplicate";
             var option = modeStr switch

@@ -40,21 +40,17 @@ namespace RevitCliBridge.Handlers.Query
             if (symbol is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element {symbolId.Value} is not a FamilySymbol.").ToJson();
 
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-
-            FilteredElementCollector collector;
-            if (viewId is not null)
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.ElementCollector, out var view, out var rejection, out var viewError, optional: true))
             {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is null || !(viewElem is View))
-                    return CommandResponse.Error(cmd.TaskId, $"View with ID {viewId.Value} not found.").ToJson();
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId,
+                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.ElementCollector, rejection)).ToJson();
+            }
 
-                collector = new FilteredElementCollector(doc, ElementIdCompat.FromValue(viewId.Value));
-            }
-            else
-            {
-                collector = new FilteredElementCollector(doc);
-            }
+            var collector = view is null
+                ? new FilteredElementCollector(doc)
+                : new FilteredElementCollector(doc, view.Id);
 
             var matched = collector
                 .OfClass(typeof(FamilyInstance))

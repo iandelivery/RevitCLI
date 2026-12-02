@@ -78,13 +78,23 @@ namespace RevitCliBridge.Handlers
             return null;
         }
 
+        /// <summary>
+        /// Resolves the view a command acts on, the <c>view_id</c> parameter
+        /// when present and otherwise the active view, and applies the
+        /// command's view policy to it. With <paramref name="optional"/>, a
+        /// request without <c>view_id</c> resolves to no view at all, for
+        /// commands that default to model space. A template resolves like
+        /// any other view and is rejected by the policy, so callers report
+        /// it instead of "not found".
+        /// </summary>
         public static bool TryResolveView(
             Document doc,
             Dictionary<string, object> parameters,
             ViewPolicy policy,
             out View? view,
             out ViewRejection rejection,
-            out string? error)
+            out string? error,
+            bool optional = false)
         {
             view = null;
             rejection = ViewRejection.None;
@@ -101,6 +111,10 @@ namespace RevitCliBridge.Handlers
                 }
                 view = v;
             }
+            else if (optional)
+            {
+                return true;
+            }
             else
             {
                 view = doc.ActiveView;
@@ -111,6 +125,11 @@ namespace RevitCliBridge.Handlers
                 }
             }
 
+            return IsViewEligible(policy, view, out rejection);
+        }
+
+        public static bool IsViewEligible(ViewPolicy policy, View view, out ViewRejection rejection)
+        {
             rejection = ViewEligibility.Evaluate(policy, ViewFactsOf(view));
             return rejection == ViewRejection.None;
         }

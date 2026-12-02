@@ -19,6 +19,7 @@ namespace RevitCliBridge
         ElementCollector,
         Duplicate,
         ExportImage,
+        ElementSnapshot,
         Activate,
         ZoomToFit,
         IsolateTemporary,
@@ -236,6 +237,19 @@ namespace RevitCliBridge
                     "Schedule", "PanelSchedule",
                 }, false, null, ViewRejection.Throws),
             new ViewPolicyRow(ViewPolicy.ExportImage, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.ElementSnapshot, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.ElementSnapshot, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "DraftingView", "EngineeringPlan", "AreaPlan", "Section",
+                    "Detail", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.ElementSnapshot, new[] { "DrawingSheet" }, false, null, ViewRejection.Product),
+            new ViewPolicyRow(ViewPolicy.ElementSnapshot, new[]
+                {
+                    "Schedule", "PanelSchedule",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.ElementSnapshot, null, false, null, ViewRejection.UnsupportedViewType),
             new ViewPolicyRow(ViewPolicy.Activate, null, true, null, ViewRejection.Template),
             new ViewPolicyRow(ViewPolicy.Activate, new[]
                 {
