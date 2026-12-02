@@ -61,8 +61,8 @@ namespace RevitCliBridge.Handlers.Creation
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.Dimension, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, view!, ViewPolicy.Dimension, rejection);
             }
 
             double offset = HandlerUtilities.GetDoubleOrNull(parameters, "offset") ?? 0.0;

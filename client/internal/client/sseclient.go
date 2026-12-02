@@ -189,6 +189,9 @@ func (c *SseClient) handleLegacyResponse(resp *http.Response) (int, error) {
 	case "completed", "failed", "timeout":
 		if result, ok := obj["result"]; ok {
 			fmt.Println(formatJSON(result))
+			if status != "completed" {
+				printViewRejection(result)
+			}
 		} else {
 			fmt.Println(string(body))
 		}
@@ -202,6 +205,7 @@ func (c *SseClient) handleLegacyResponse(resp *http.Response) (int, error) {
 		}
 	case "error":
 		fmt.Println(string(body))
+		printViewRejection(obj)
 		if resultMessage(obj) == bridgeTimeoutMessage {
 			return ExitTimeout, nil
 		}
@@ -323,6 +327,7 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 	case "failed":
 		if result, ok := obj["result"]; ok {
 			fmt.Fprintf(os.Stderr, "\n%s\n", formatJSON(result))
+			printViewRejection(result)
 		}
 		if resultMessage(obj) == bridgeTimeoutMessage {
 			return ExitTimeout, true
@@ -471,4 +476,26 @@ func formatJSON(v interface{}) string {
 		return fmt.Sprintf("%v", v)
 	}
 	return string(b)
+}
+
+// printViewRejection restates a view rejection as one readable line: the
+// rejection kind and the view types the command accepts. The exit code is
+// unaffected; the full result JSON has already been printed.
+func printViewRejection(result interface{}) {
+	m, ok := result.(map[string]interface{})
+	if !ok {
+		return
+	}
+	kind, _ := m["rejection_kind"].(string)
+	if kind == "" {
+		return
+	}
+	raw, _ := m["eligible_view_types"].([]interface{})
+	types := make([]string, 0, len(raw))
+	for _, t := range raw {
+		if s, ok := t.(string); ok {
+			types = append(types, s)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "View rejected (%s). Eligible view types: %s\n", kind, strings.Join(types, ", "))
 }

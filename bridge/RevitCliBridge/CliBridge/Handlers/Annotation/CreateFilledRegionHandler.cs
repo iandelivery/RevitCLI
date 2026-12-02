@@ -62,8 +62,8 @@ namespace RevitCliBridge.Handlers.Annotation
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.FilledRegion, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, view!, ViewPolicy.FilledRegion, rejection);
             }
 
             FilledRegion region;

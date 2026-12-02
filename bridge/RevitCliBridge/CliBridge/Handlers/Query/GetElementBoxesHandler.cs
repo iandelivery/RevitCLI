@@ -46,8 +46,8 @@ namespace RevitCliBridge.Handlers.Query
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.BoundingBox, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, view!, ViewPolicy.BoundingBox, rejection);
             }
 
             string space = view is null ? "model" : "view";

@@ -325,5 +325,18 @@ namespace RevitCliBridge
         {
             return KnownViewTypes.Where(v => Evaluate(policy, new ViewFacts(v, false, true, false, false)) == ViewRejection.None).ToArray();
         }
+
+        public static string RejectionKind(ViewRejection rejection)
+        {
+            return rejection switch
+            {
+                ViewRejection.Template => "template",
+                ViewRejection.UnsupportedViewType => "unsupported_view_type",
+                ViewRejection.Throws => "throws",
+                ViewRejection.Crash => "crash",
+                ViewRejection.Product => "product",
+                _ => "none"
+            };
+        }
     }
 }

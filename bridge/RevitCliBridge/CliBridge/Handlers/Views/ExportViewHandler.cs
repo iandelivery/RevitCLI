@@ -52,16 +52,16 @@ namespace RevitCliBridge.Handlers.Views
                     return CommandResponse.Error(cmd.TaskId,
                         $"View '{viewNameParam}' not found in the document.").ToJson();
                 if (!HandlerUtilities.IsViewEligible(ViewPolicy.ExportImage, matchedView, out var nameRejection))
-                    return CommandResponse.Error(cmd.TaskId,
-                        HandlerUtilities.DescribeViewRejection(CommandName, matchedView, ViewPolicy.ExportImage, nameRejection)).ToJson();
+                    return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                        CommandName, matchedView, ViewPolicy.ExportImage, nameRejection);
                 targetView = matchedView;
             }
             else if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.ExportImage, out var activeTarget, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, activeTarget!, ViewPolicy.ExportImage, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, activeTarget!, ViewPolicy.ExportImage, rejection);
             }
             else
             {

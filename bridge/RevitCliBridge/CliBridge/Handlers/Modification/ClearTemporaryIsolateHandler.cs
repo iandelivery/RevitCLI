@@ -28,8 +28,8 @@ namespace RevitCliBridge.Handlers.Modification
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.DisableTemporaryViewMode, rejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, view!, ViewPolicy.DisableTemporaryViewMode, rejection);
             }
 
             if (!view!.CanUseTemporaryVisibilityModes())

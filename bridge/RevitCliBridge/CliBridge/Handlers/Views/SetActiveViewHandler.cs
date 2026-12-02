@@ -44,8 +44,8 @@ namespace RevitCliBridge.Handlers.Views
                 {
                     if (viewError is not null)
                         return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                    return CommandResponse.Error(cmd.TaskId,
-                        HandlerUtilities.DescribeViewRejection(CommandName, resolved!, ViewPolicy.Activate, rejection)).ToJson();
+                    return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                        CommandName, resolved!, ViewPolicy.Activate, rejection);
                 }
 
                 targetView = resolved;
@@ -72,8 +72,8 @@ namespace RevitCliBridge.Handlers.Views
                 return CommandResponse.Error(cmd.TaskId, "Target view not found.").ToJson();
 
             if (!HandlerUtilities.IsViewEligible(ViewPolicy.Activate, targetView, out var nameRejection))
-                return CommandResponse.Error(cmd.TaskId,
-                    HandlerUtilities.DescribeViewRejection(CommandName, targetView, ViewPolicy.Activate, nameRejection)).ToJson();
+                return HandlerUtilities.ViewRejectionError(cmd.TaskId,
+                    CommandName, targetView, ViewPolicy.Activate, nameRejection);
 
             try
             {
