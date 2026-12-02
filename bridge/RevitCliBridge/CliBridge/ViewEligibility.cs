@@ -3,6 +3,7 @@ namespace RevitCliBridge
     public enum ViewPolicy
     {
         AnyPrintableView,
+        Annotation2D,
         Annotation2DWithSheet,
         SpotDimensionView
     }
@@ -53,6 +54,11 @@ namespace RevitCliBridge
                     return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
 
                 case ViewPolicy.Annotation2DWithSheet:
+                    if (facts.ViewType == "ThreeD") return ViewRejection.ThreeD;
+                    return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
+
+                case ViewPolicy.Annotation2D:
+                    if (facts.IsSheet) return ViewRejection.Sheet;
                     if (facts.ViewType == "ThreeD") return ViewRejection.ThreeD;
                     return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
 

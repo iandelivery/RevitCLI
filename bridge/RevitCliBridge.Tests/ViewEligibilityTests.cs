@@ -20,6 +20,35 @@ namespace RevitCliBridge.Tests
             }
         }
 
+        public class Annotation2D
+        {
+            [Fact]
+            public void Plan_IsEligible()
+            {
+                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts()));
+            }
+
+            [Fact]
+            public void Sheet_IsRejected()
+            {
+                Assert.Equal(ViewRejection.Sheet, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts("DrawingSheet", sheet: true)));
+            }
+
+            [Theory]
+            [InlineData(false)]
+            [InlineData(true)]
+            public void ThreeD_IsRejected_OrthoAndPerspective(bool persp)
+            {
+                Assert.Equal(ViewRejection.ThreeD, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts("ThreeD", persp: persp)));
+            }
+
+            [Fact]
+            public void Schedule_IsRejectedAsNotPrintable()
+            {
+                Assert.Equal(ViewRejection.NotPrintable, ViewEligibility.Evaluate(ViewPolicy.Annotation2D, Facts("Schedule", printable: false)));
+            }
+        }
+
         public class Annotation2DWithSheet
         {
             [Fact]
