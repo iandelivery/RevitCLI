@@ -42,15 +42,12 @@ namespace RevitCliBridge.Handlers.Query
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            Autodesk.Revit.DB.View? view = null;
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId.HasValue)
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.BoundingBox, out var view, out var rejection, out var viewError, optional: true))
             {
-                view = doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as Autodesk.Revit.DB.View;
-                if (view is null)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
-                if (view.IsTemplate)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is a view template and has no bounding box space.").ToJson();
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId,
+                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.BoundingBox, rejection)).ToJson();
             }
 
             string space = view is null ? "model" : "view";
@@ -84,7 +81,7 @@ namespace RevitCliBridge.Handlers.Query
             {
                 count = elements.Count,
                 space,
-                view_id = viewId,
+                view_id = view is null ? (int?)null : (int)ElementIdCompat.ValueOf(view.Id),
                 elements
             };
 

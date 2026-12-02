@@ -72,26 +72,15 @@ namespace RevitCliBridge.Handlers.Views
                     return CommandResponse.Error(cmd.TaskId, "No element_ids provided and the current selection is empty.").ToJson();
             }
 
-            Autodesk.Revit.DB.View targetView;
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId.HasValue)
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.ElementSnapshot, out var resolvedView, out var rejection, out var viewError))
             {
-                targetView = (doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as Autodesk.Revit.DB.View)!;
-                if (targetView is null)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
-                if (targetView.IsTemplate)
-                    return CommandResponse.Error(cmd.TaskId, "The specified view is a view template.").ToJson();
-            }
-            else
-            {
-                targetView = doc.ActiveView;
-                if (targetView is null)
-                    return CommandResponse.Error(cmd.TaskId, "No active view.").ToJson();
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId,
+                    HandlerUtilities.DescribeViewRejection(CommandName, resolvedView!, ViewPolicy.ElementSnapshot, rejection)).ToJson();
             }
 
-            if (!targetView.CanBePrinted)
-                return CommandResponse.Error(cmd.TaskId,
-                    $"View '{targetView.Name}' ({targetView.ViewType}) cannot be exported as an image.").ToJson();
+            var targetView = resolvedView!;
 
             string fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type") ?? "png";
             string dpiStr = HandlerUtilities.GetStringOrNull(parameters, "dpi") ?? "300";
@@ -125,9 +114,6 @@ namespace RevitCliBridge.Handlers.Views
             BoundingBoxXYZ? oldBox = null;
             bool wasActive = false;
             BoundingBoxXYZ? appliedBounds = null;
-
-            if (targetView is ViewSheet)
-                return CommandResponse.Error(cmd.TaskId, "Snapshot export is not supported on sheet views.").ToJson();
 
             if (useSectionBox)
             {

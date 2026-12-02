@@ -40,18 +40,20 @@ namespace RevitCliBridge.Handlers.Views
 
             if (viewId is not null)
             {
-                if (doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) is not View view)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
+                if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Activate, out var resolved, out var rejection, out var viewError))
+                {
+                    if (viewError is not null)
+                        return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                    return CommandResponse.Error(cmd.TaskId,
+                        HandlerUtilities.DescribeViewRejection(CommandName, resolved!, ViewPolicy.Activate, rejection)).ToJson();
+                }
 
-                if (view.IsTemplate)
-                    return CommandResponse.Error(cmd.TaskId, $"View with ID {viewId.Value} is a view template and cannot be activated.").ToJson();
-
-                targetView = view;
+                targetView = resolved;
             }
             else if (!string.IsNullOrEmpty(viewName))
             {
                 var collector = new FilteredElementCollector(doc).OfClass(typeof(View));
-                var views = collector.Cast<View>().Where(v => !v.IsTemplate && v.Name.Equals(viewName, StringComparison.OrdinalIgnoreCase)).ToList();
+                var views = collector.Cast<View>().Where(v => v.Name.Equals(viewName, StringComparison.OrdinalIgnoreCase)).ToList();
 
                 if (views.Count == 0)
                 {
@@ -68,6 +70,10 @@ namespace RevitCliBridge.Handlers.Views
 
             if (targetView is null)
                 return CommandResponse.Error(cmd.TaskId, "Target view not found.").ToJson();
+
+            if (!HandlerUtilities.IsViewEligible(ViewPolicy.Activate, targetView, out var nameRejection))
+                return CommandResponse.Error(cmd.TaskId,
+                    HandlerUtilities.DescribeViewRejection(CommandName, targetView, ViewPolicy.Activate, nameRejection)).ToJson();
 
             try
             {

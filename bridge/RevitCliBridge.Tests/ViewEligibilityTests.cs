@@ -148,6 +148,21 @@ namespace RevitCliBridge.Tests
             }
 
             [Fact]
+            public void MultiOperationPolicy_AcceptsOnlyWhatEveryOperationAccepts()
+            {
+                var snapshot = Policies.Policies.Single(p => p.Name == "ElementSnapshot");
+                var cells = Matrices.SelectMany(p => Matrix.Load(p).Cells).Where(c => snapshot.Ops.Contains(c.Op) && !c.IsTemplate && c.ViewType != "*").ToList();
+                foreach (var group in cells.GroupBy(c => c.ViewType))
+                {
+                    var perOp = group.GroupBy(c => c.Op).ToDictionary(g => g.Key, g => g.Any(c => DecisionTableBuilder.Classify(c) == "ok") && !g.Any(c => c.Outcome == "crash"));
+                    var expected = perOp.Values.All(ok => ok) ? ViewRejection.None : ViewRejection.Throws;
+                    if (group.Key == "DrawingSheet") expected = ViewRejection.Product;
+                    Assert.Equal(expected, ViewEligibility.Evaluate(ViewPolicy.ElementSnapshot, Facts(group.Key)));
+                }
+                Assert.Contains(ViewEligibility.PolicyRows(ViewPolicy.ElementSnapshot), r => r.Rejection == ViewRejection.Product && r.ViewTypes!.SequenceEqual(new[] { "DrawingSheet" }));
+            }
+
+            [Fact]
             public void ExportThatDidNotRenderTheTargetView_IsNeverTreatedAsSuccess()
             {
                 foreach (var cell in Matrices.SelectMany(p => Matrix.Load(p).Cells).Where(c => c.Op == "ExportImage" && c.ViewWasActive == false))
