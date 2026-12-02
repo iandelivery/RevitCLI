@@ -40,15 +40,13 @@ namespace RevitCliBridge.Handlers.Views
 
             if (viewId is not null)
             {
-                var element = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (element is View view)
-                {
-                    targetView = view;
-                }
-                else
-                {
+                if (doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) is not View view)
                     return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
-                }
+
+                if (view.IsTemplate)
+                    return CommandResponse.Error(cmd.TaskId, $"View with ID {viewId.Value} is a view template and cannot be activated.").ToJson();
+
+                targetView = view;
             }
             else if (!string.IsNullOrEmpty(viewName))
             {
@@ -71,7 +69,14 @@ namespace RevitCliBridge.Handlers.Views
             if (targetView is null)
                 return CommandResponse.Error(cmd.TaskId, "Target view not found.").ToJson();
 
-            uiDoc.RequestViewChange(targetView);
+            try
+            {
+                uiDoc.ActiveView = targetView;
+            }
+            catch (Exception ex)
+            {
+                return CommandResponse.Error(cmd.TaskId, $"Could not activate view '{targetView.Name}': {ex.Message}").ToJson();
+            }
 
             var result = new
             {

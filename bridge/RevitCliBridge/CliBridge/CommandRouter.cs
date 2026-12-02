@@ -18,15 +18,6 @@ namespace RevitCliBridge
         private static readonly ConcurrentDictionary<string, IBridgeCommand> _handlers =
             new ConcurrentDictionary<string, IBridgeCommand>();
 
-        /// <summary>
-        /// Command name aliases — maps alternative names to the primary command name.
-        /// </summary>
-        private static readonly Dictionary<string, string> _aliases =
-            new Dictionary<string, string>
-            {
-                { "unhide_elements", "hide_elements" }
-            };
-
         private static bool _initialized;
         private static bool _initializing;
         private static readonly object _initLock = new();
@@ -78,15 +69,6 @@ namespace RevitCliBridge
                         {
                             CliLogger.Warn($"Failed to register command handler {handlerType.Name}: {ex.Message}");
                     }
-                    }
-
-                    foreach (var alias in _aliases)
-                    {
-                        var versionedTarget = $"{alias.Value}@{CommandNameResolver.DefaultVersion}";
-                        if (_handlers.TryGetValue(versionedTarget, out var targetCmd))
-                        {
-                            _handlers[alias.Key] = targetCmd;
-                        }
                     }
 
                     _initialized = true;

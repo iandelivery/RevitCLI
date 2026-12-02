@@ -52,6 +52,10 @@ namespace RevitCliBridge.Handlers.Views
             if (sheet is null)
                 return CommandResponse.Error(cmd.TaskId, $"Sheet with ID {sheetId.Value} not found.").ToJson();
 
+            if (sheet.IsPlaceholder)
+                return CommandResponse.Error(cmd.TaskId,
+                    $"Sheet '{sheet.SheetNumber}' is a placeholder and cannot carry views. Assign a title block to it first.").ToJson();
+
             if (!SheetPlacementParser.TryParse(
                     parameters.TryGetValue("views", out var rawViews) ? rawViews : null,
                     "views", "view_id", false, out var items, out var parseError))
