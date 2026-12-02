@@ -18,7 +18,7 @@ unless `--is_template true` (driven for `create_text_note` and
 | `Annotation2DWithSheet` | `create_text_note`, `tag_rooms` | ThreeD → refuse; else must be printable (sheets pass) | `Text notes cannot be placed in view '{3D}' (ThreeD).` / `Room tags cannot be placed in view '{3D}' (ThreeD).` |
 | `Annotation2D` | `create_detail_lines`, `create_filled_region` | sheet → refuse; ThreeD → refuse; else printable | sheet: `Detail lines cannot be placed in view 'Plans'. Use a 2D view.` (3D: `... in view '{3D}'. ...`; filled regions: `Filled regions cannot be placed in ...`) |
 | `SpotDimensionView` | `create_spot_elevation`, `create_spot_coordinate` | perspective → refuse; sheet → refuse; else printable (3D passes) | sheet: `Spot dimensions cannot be placed on sheet 'Plans'. Pass a model view.` / `Perspective views do not support spot dimensions. View 'Kitchen' is a perspective.` |
-| `AnyPrintableView` | `create_dimensions`, `isolate_elements`, `hide_elements`, `clear_temporary_isolate` | must be printable (sheets AND 3D pass; schedules and browser rows fail) | `View 'Planting Schedule' cannot carry this operation.` / `View 'Project View' cannot carry this operation.` |
+| `AnyPrintableView` | `create_dimensions`, `isolate_elements`, `hide_elements`, `unhide_elements`, `clear_temporary_isolate` | must be printable (sheets AND 3D pass; schedules and browser rows fail) | `View 'Planting Schedule' cannot carry this operation.` / `View 'Project View' cannot carry this operation.` |
 
 `tag_rooms` on a sheet passes the gate; whether rooms can be tagged
 there was not driven.
@@ -43,8 +43,12 @@ there was not driven.
   for 4 points).
 - `create_filled_region --view_id --loops [[x,y,z],...] [--type_id]` →
   `{filled_region_id,boundary_count,is_masking,owner_view_id,view_id,
-  dry_run}`. **`loops` has no `unit_kind`: the handler takes the numbers
-  as internal FEET** (see Gotchas).
+  dry_run}`. `loops` is schema `double[][][]` with `unit_kind: length`
+  (PR #141): every leaf converts from the request unit (a 4000 x 3000 mm
+  loop under mm → a 4000 x 3000 mm region; 13.123 x 9.842 ft under ft →
+  3999.89 x 2999.84 mm). Nested arrays are not parsed by the client's
+  dynamic flags: `--loops 0,0,0` → exit 4 `'loops' must be an array of
+  loops.`; use `raw -j`.
 - `create_spot_elevation --view_id --element_id [--x --y --leader
   --bend_x/y/z --end_x/y/z]` → `{spot_id,element_id,elevation,
   value_string,leader,view_id,x,y,z,dry_run}`; the point is the centre of
@@ -58,11 +62,20 @@ there was not driven.
 - `create_dimensions --element_ids <grid ids> [--view_id --offset
   --line_start_x/y --line_end_x/y]` (element_ids REQUIRED, grids only)
   → `{dimension_id,view_id,element_ids,line{start_x,start_y,end_x,
-  end_y}}` in request units. `view_id` defaults to the ACTIVE view —
-  which after a `doc_open` can be a sheet (live: Title Sheet A001, and
+  end_y},dry_run}` in request units. `view_id` defaults to the ACTIVE view
+  — which after a `doc_open` can be a sheet (live: Title Sheet A001, and
   the dimension was created there); pass a plan id or `set_active_view`
   first. Fewer than two grid ids → `Provide at least two element_ids
-  referencing grid lines.` **`--dry-run` is broken** (see Gotchas).
+  referencing grid lines.` `--dry-run` (PR #140) exits 0 with
+  `dry_run:true`, the rolled-back `dimension_id` echoed and
+  `[DRY-RUN] Dimension validated and rolled back.`; the id is gone on
+  re-query.
+- `hide_elements` / `unhide_elements --view_id --element_ids` (PR #143:
+  two commands, no longer an alias) → `{view_id,view_name,action,count,
+  element_ids}` with "Hidden N element(s) in view 'X'." / "Unhidden N
+  element(s) ..."; no `dry_run` field and the dry-run message carries no
+  marker. The target view itself in `element_ids` → `View 'X' (id) cannot
+  hide itself; remove it from element_ids.` See view-commands.md.
 - Re-guarded older commands — `isolate_elements --view_id <sheet>`
   works ("Isolated 1 element(s) in view 'Plans'."), a schedule is
   refused with the generic `cannot carry this operation` text;
@@ -122,7 +135,7 @@ Run "dl-3d"    ($U + @("create_detail_lines","--view_id","960621","--points","0,
 # filled region: `loops` is a nested array -> raw -j, JSON from a file (see sheet-viewports.md for the quoting rule)
 ('{"command":"create_filled_region","parameters":{"view_id":312,"loops":[[[0,0,0],[4000,0,0],[4000,3000,0],[0,3000,0]]]}}') | Set-Content "$SCRATCH\fr.json" -NoNewline
 Run "fr"       ($U + @("raw","-j",(Get-Content "$SCRATCH\fr.json" -Raw)))   # exit 0 "Filled region created.", boundary_count 0, is_masking false
-Run "fr-boxes" ($U + @("get_element_boxes","--element_ids","<REGION_ID>"))  # 1,219,200 x 914,400 mm — the "4000 x 3000" loop is read as FEET (Gotchas)
+Run "fr-boxes" ($U + @("get_element_boxes","--element_ids","<REGION_ID>"))  # max_x 4000, max_y 3000 — loops convert from the request unit (PR #141); under ft 13.123 x 9.842 -> 3999.89 x 2999.84
 Run "fr-dry"   ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{...},"dry_run":true}'))   # "[DRY-RUN] Filled region validated and rolled back."
 Run "fr-dryq"  ($U + @("get_element_by_id","--element_id","<DRY_REGION_ID>"))                                   # exit 4
 Run "fr-2pts"  ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[[[0,0,0],[1000,0,0]]]}}'))
@@ -155,7 +168,8 @@ Run "dim-browser" ($U + @("create_dimensions","--view_id","230","--element_ids",
 Run "dim-one"    ($U + @("create_dimensions","--element_ids","195169"))                           # "Provide at least two element_ids referencing grid lines."
 Run "dim-noview" ($U + @("create_dimensions","--element_ids","195169,195239"))                   # active view; after a doc_open that can be Title Sheet A001 (959510)
 Run "dim-dry"    ($U + @("create_dimensions","--view_id","312","--element_ids","195169,195239","--dry-run"))
-# exit 4 "Command 'create_dimensions' failed: The referenced object is not valid, ..." — see Gotchas
+# exit 0, dry_run true, "[DRY-RUN] Dimension validated and rolled back." (PR #140)
+Run "dim-dryq"   ($U + @("get_element_by_id","--element_id","<DRY_DIMENSION_ID>"))             # exit 4
 
 # re-guarded older commands:
 Run "iso-sheet" ($U + @("isolate_elements","--view_id","382617","--element_ids","176804"))   # exit 0 "Isolated 1 element(s) in view 'Plans'."
@@ -170,18 +184,15 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 
 ## Gotchas
 
-- **`create_dimensions --dry-run` fails** (exit 4,
-  `Autodesk.Revit.Exceptions.InvalidObjectException ... its creation was
-  undone`, `error_details` with the stack, no `units` echo): the handler
-  reads `dimension.Id` after the rollback although it declares
-  `SupportsDryRun`. The rollback is real (the sample's three
-  pre-existing dimensions are the only ones left); it is a product gap,
-  not a harness problem — record it, do not work around it.
-- **`create_filled_region.loops` are internal feet**, not request units:
-  the "4000 x 3000" loop above creates a 1,219,200 x 914,400 mm region
-  while the `units` echo says mm (the schema declares no `unit_kind` on
-  `loops`). A product gap; until it is fixed pass feet (multiply mm by
-  0.00328084) or expect the huge region.
+- `create_dimensions --dry-run` used to fail (exit 4,
+  `InvalidObjectException ... its creation was undone`) because the
+  handler read `dimension.Id` after the rollback; PR #140 builds the
+  result inside the commit, so the dry-run now exits 0 and the echoed
+  `dimension_id` must be gone on re-query. A 4 here is a regression.
+- `create_filled_region.loops` used to be read as raw internal feet
+  (a "4000 x 3000" loop became a 1,219,200 x 914,400 mm region); PR #141
+  types `loops` as `double[][][]` with `unit_kind: length`. Expect the
+  request unit now; the huge region is a regression.
 - `create_text_note.width` is millimetres on input in every unit mode and
   converted on output; the other text-note lengths convert both ways.
 - Text notes are the only one of the five that accepts a sheet; spot

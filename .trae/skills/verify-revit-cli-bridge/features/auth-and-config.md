@@ -32,10 +32,14 @@
   key. The config is a singleton: edits need a Revit restart.
 - Deploy key preservation — `build.ps1 -Deploy` (and `configure setup`)
   read the deployed `api_key` before overwriting the config and re-add
-  it; **every other key resets to the template defaults** (six keys +
-  `api_key`), so a verification deploy loses custom
+  it; **every other key resets to the template defaults** (`build.ps1`
+  writes six keys + `api_key`, `configure setup` writes eight incl.
+  `max_request_body_size_bytes`), so a verification deploy loses custom
   `timeout_seconds`/`allow_raw_execution` edits. A manual
-  `robocopy /MIR /XF cli_bridge_setting.json` keeps the whole file.
+  `robocopy /MIR /XF cli_bridge_setting.json` keeps the whole file (live:
+  eight keys — `allow_raw_execution, api_key, auto_port, enabled,
+  max_command_queue_size, max_request_body_size_bytes, port,
+  timeout_seconds`).
 - HTTP shapes — `GET /api/auth/status` → `{auth_enabled,scheme:"Bearer",
   message}` (public); `GET /api/raw-mode` → `{allow_raw_execution}`
   (Bearer); `POST /api/raw-mode` with `{"enabled":bool}` → 200
@@ -49,7 +53,10 @@
   `port` (there is no `configure set/get`; anything else → exit 1
   "Unknown configure sub-command"). `configure check` is read-only:
   running instances, installed add-ins per Revit version, a Connectivity
-  block (health per instance), and the data/schema-cache/registry paths;
+  block (health per instance — it says "(no document)" even with a model
+  open; it does not read documents), the data/schema-cache/registry paths
+  and a `Client binary` line (path + version, "stale, run 'revit-cli.exe
+  skill update'" when the installed copy lags the build);
   `configure port [--json]` prints `5000+(year-2018)*10+1` per version
   with the live port/pid when one is running.
 

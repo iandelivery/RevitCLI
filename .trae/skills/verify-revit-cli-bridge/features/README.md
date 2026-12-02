@@ -19,6 +19,7 @@ Harness setup (Launch/Doctor/Evidence/Cleanup, safety rules) is defined in
 | Sheet viewport commands (place/move/remove/check/query) | [sheet-viewports.md](sheet-viewports.md) | yes |
 | Auth, raw-mode, and config | [auth-and-config.md](auth-and-config.md) | yes |
 | Annotation commands (text note, detail lines, filled region, spot dimensions, dimensions) | [annotation-commands.md](annotation-commands.md) | yes |
+| View commands (create/duplicate/activate/zoom, template, section box, exports, hide/isolate) | [view-commands.md](view-commands.md) | yes |
 
 Rule: a proof that drives one convenient entry point is incomplete when
 this map lists others — cover the mapped journeys, and record failures
