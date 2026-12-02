@@ -59,12 +59,12 @@ namespace RevitCliBridge.Handlers.Annotation
                     return CommandResponse.Error(cmd.TaskId, "No filled region type exists in the document.").ToJson();
             }
 
-            var view = ResolveView(doc, parameters);
-            if (view is null || view is View3D || view.IsTemplate || !view.CanBePrinted)
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2DWithSheet, out var view, out _, out var viewError))
             {
-                var name = view is null ? "(not found)" : view.Name;
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
                 return CommandResponse.Error(cmd.TaskId,
-                    $"Filled regions cannot be placed in view '{name}'. Use a 2D view.").ToJson();
+                    $"Filled regions cannot be placed in view '{view!.Name}'. Use a 2D view.").ToJson();
             }
 
             FilledRegion region;
@@ -77,7 +77,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
                 try
                 {
-                    region = FilledRegion.Create(doc, typeId, view.Id, loops);
+                    region = FilledRegion.Create(doc, typeId, view!.Id, loops);
                 }
                 catch (Exception ex)
                 {
@@ -178,20 +178,6 @@ namespace RevitCliBridge.Handlers.Annotation
         {
             try { result = Convert.ToDouble(value); return true; }
             catch { result = 0; return false; }
-        }
-
-        private static View? ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null;
-            }
-
-            return doc.ActiveView;
         }
     }
 }

@@ -33,9 +33,12 @@ namespace RevitCliBridge.Handlers.Modification
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            var view = ResolveView(doc, parameters);
-            if (view is null)
-                return CommandResponse.Error(cmd.TaskId, "No active view or specified view not found.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            {
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry this operation.").ToJson();
+            }
 
             var ids = elementIds.Select(id => ElementIdCompat.FromValue(id)).ToList();
 
@@ -61,9 +64,9 @@ namespace RevitCliBridge.Handlers.Modification
                 try
                 {
                     if (cmd.Command == "unhide_elements")
-                        view.UnhideElements(validIds);
+                        view!.UnhideElements(validIds);
                     else
-                        view.HideElements(validIds);
+                        view!.HideElements(validIds);
                 }
                 catch (Exception ex)
                 {
@@ -86,20 +89,6 @@ namespace RevitCliBridge.Handlers.Modification
 
             return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
                 $"{action}d {validIds.Count} element(s) in view '{view.Name}'.", resolvedFailures).ToJson();
-        }
-
-        private View? ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null;
-            }
-
-            return doc.ActiveView;
         }
     }
 }

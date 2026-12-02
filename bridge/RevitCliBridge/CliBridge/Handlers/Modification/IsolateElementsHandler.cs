@@ -31,9 +31,16 @@ namespace RevitCliBridge.Handlers.Modification
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            var view = ResolveView(doc, parameters);
-            if (view is null)
-                return CommandResponse.Error(cmd.TaskId, "No active view or specified view not found.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            {
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry this operation.").ToJson();
+            }
+
+            if (!view!.CanUseTemporaryVisibilityModes())
+                return CommandResponse.Error(cmd.TaskId,
+                    $"View '{view.Name}' does not support temporary visibility modes.").ToJson();
 
             var validIds = new List<ElementId>();
             foreach (var id in elementIds)
@@ -51,7 +58,14 @@ namespace RevitCliBridge.Handlers.Modification
             using (var t = new DryRunTransaction(doc, "CLI Isolate Elements", cmd.DryRun))
             {
                 t.ConfigureFailureHandling();
-                view.IsolateElementsTemporary(validIds);
+                try
+                {
+                    view.IsolateElementsTemporary(validIds);
+                }
+                catch (Autodesk.Revit.Exceptions.ArgumentException ex)
+                {
+                    return CommandResponse.Error(cmd.TaskId, $"Cannot isolate elements in view '{view.Name}': {ex.Message}").ToJson();
+                }
                 t.Commit();
 
                 resolvedFailures = t.ResolvedFailures;
@@ -67,20 +81,6 @@ namespace RevitCliBridge.Handlers.Modification
 
             return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
                 $"Isolated {validIds.Count} element(s) in view '{view.Name}'.", resolvedFailures).ToJson();
-        }
-
-        private View? ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null;
-            }
-
-            return doc.ActiveView;
         }
     }
 }

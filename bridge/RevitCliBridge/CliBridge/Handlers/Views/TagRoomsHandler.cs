@@ -35,16 +35,16 @@ namespace RevitCliBridge.Handlers.Views
             if (uiDoc is null)
                 return CommandResponse.Error(cmd.TaskId, "No active UI document.").ToJson();
 
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
             var roomIds = HandlerUtilities.GetIntArrayOrNull(parameters, "room_ids");
             int? tagTypeId = HandlerUtilities.GetIntOrNull(parameters, "tag_type_id");
 
-            var activeView = viewId.HasValue
-                ? doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as View
-                : doc.ActiveView;
-
-            if (activeView is null)
-                return CommandResponse.Error(cmd.TaskId, "No active view or specified view not found.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2DWithSheet, out var activeView, out _, out var viewError))
+            {
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId,
+                    $"Room tags cannot be placed in view '{activeView!.Name}' ({activeView.ViewType}).").ToJson();
+            }
 
             var rooms = ResolveRooms(doc, roomIds);
             if (rooms.Count == 0)
@@ -93,7 +93,7 @@ namespace RevitCliBridge.Handlers.Views
                             continue;
                         }
 
-                        var tag = IndependentTag.Create(doc, tagType.Id, activeView.Id,
+                        var tag = IndependentTag.Create(doc, tagType.Id, activeView!.Id,
                             new Reference(room), false, TagOrientation.Horizontal, location.Point);
 
                         results.Add(new { room_id = ElementIdCompat.ValueOf(room.Id), tag_id = ElementIdCompat.ValueOf(tag.Id), success = true });
@@ -113,7 +113,7 @@ namespace RevitCliBridge.Handlers.Views
 
             var result = new
             {
-                view_id = ElementIdCompat.ValueOf(activeView.Id),
+                view_id = ElementIdCompat.ValueOf(activeView!.Id),
                 tag_type_id = ElementIdCompat.ValueOf(tagType.Id),
                 total = rooms.Count,
                 success_count = successCount,

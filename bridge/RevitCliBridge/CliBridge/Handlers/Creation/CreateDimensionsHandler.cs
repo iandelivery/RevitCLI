@@ -57,9 +57,12 @@ namespace RevitCliBridge.Handlers.Creation
                 grids.Add(grid);
             }
 
-            var view = ResolveView(doc, parameters);
-            if (view is null)
-                return CommandResponse.Error(cmd.TaskId, "No active view or specified view not found.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            {
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry this operation.").ToJson();
+            }
 
             double offset = HandlerUtilities.GetDoubleOrNull(parameters, "offset") ?? 0.0;
             double? startX = HandlerUtilities.GetDoubleOrNull(parameters, "line_start_x");
@@ -139,7 +142,7 @@ namespace RevitCliBridge.Handlers.Creation
             var result = new
             {
                 dimension_id = ElementIdCompat.ValueOf(dimension.Id),
-                view_id = ElementIdCompat.ValueOf(view.Id),
+                view_id = ElementIdCompat.ValueOf(view!.Id),
                 line = new
                 {
                     start_x = dimLine.GetEndPoint(0).X,
@@ -151,20 +154,6 @@ namespace RevitCliBridge.Handlers.Creation
             };
 
             return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Dimension created successfully.", resolvedFailures).ToJson();
-        }
-
-        private View? ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null;
-            }
-
-            return doc.ActiveView;
         }
     }
 }

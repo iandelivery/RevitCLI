@@ -49,12 +49,12 @@ namespace RevitCliBridge.Handlers.Annotation
 
             bool close = HandlerUtilities.GetBoolOrNull(parameters, "close") ?? false;
 
-            var view = ResolveView(doc, parameters);
-            if (view is null || view is View3D || view.IsTemplate || !view.CanBePrinted)
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2DWithSheet, out var view, out _, out var viewError))
             {
-                var name = view is null ? "(not found)" : view.Name;
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
                 return CommandResponse.Error(cmd.TaskId,
-                    $"Detail lines cannot be placed in view '{name}'. Use a 2D view.").ToJson();
+                    $"Detail lines cannot be placed in view '{view!.Name}'. Use a 2D view.").ToJson();
             }
 
             GraphicsStyle? style = null;
@@ -102,7 +102,7 @@ namespace RevitCliBridge.Handlers.Annotation
                     curve_ids = curves.Select(c => ElementIdCompat.ValueOf(c.Id)).ToArray(),
                     count = curves.Count,
                     closed = close,
-                    view_id = ElementIdCompat.ValueOf(view.Id),
+                    view_id = ElementIdCompat.ValueOf(view!.Id),
                     owner_view_id = ElementIdCompat.ValueOf(curves[0].OwnerViewId),
                     segments = curves.Select(c =>
                     {
@@ -152,20 +152,6 @@ namespace RevitCliBridge.Handlers.Annotation
             for (int i = 0; i < flat.Count; i += 3)
                 points.Add(new XYZ(flat[i], flat[i + 1], flat[i + 2]));
             return points;
-        }
-
-        private static View? ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null;
-            }
-
-            return doc.ActiveView;
         }
     }
 }

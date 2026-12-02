@@ -49,6 +49,8 @@ namespace RevitCliBridge.Handlers.Query
                 view = doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as Autodesk.Revit.DB.View;
                 if (view is null)
                     return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
+                if (view.IsTemplate)
+                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is a view template and has no bounding box space.").ToJson();
             }
 
             string space = view is null ? "model" : "view";

@@ -24,11 +24,14 @@ namespace RevitCliBridge.Handlers.Modification
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            var view = ResolveView(doc, parameters);
-            if (view is null)
-                return CommandResponse.Error(cmd.TaskId, "No active view or specified view not found.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            {
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry this operation.").ToJson();
+            }
 
-            if (!view.CanUseTemporaryVisibilityModes())
+            if (!view!.CanUseTemporaryVisibilityModes())
                 return CommandResponse.Error(cmd.TaskId,
                     $"View '{view.Name}' does not support temporary visibility modes.").ToJson();
 
@@ -51,20 +54,6 @@ namespace RevitCliBridge.Handlers.Modification
 
             return CommandResponse.Success(cmd.TaskId, result,
                 $"Temporary hide/isolate cleared in view '{view.Name}'.").ToJson();
-        }
-
-        private View? ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null;
-            }
-
-            return doc.ActiveView;
         }
     }
 }
