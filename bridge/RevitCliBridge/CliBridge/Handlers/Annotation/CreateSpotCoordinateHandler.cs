@@ -22,7 +22,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            return SpotDimensionSupport.Execute(doc, parameters, cmd,
+            return SpotDimensionSupport.Execute(doc, parameters, cmd, ViewPolicy.SpotCoordinate,
                 "CLI Create Spot Coordinate",
                 "[DRY-RUN] Spot coordinate validated and rolled back.",
                 "Spot coordinate created.",

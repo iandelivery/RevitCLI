@@ -57,11 +57,12 @@ namespace RevitCliBridge.Handlers.Creation
                 grids.Add(grid);
             }
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Dimension, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry this operation.").ToJson();
+                return CommandResponse.Error(cmd.TaskId,
+                    HandlerUtilities.DescribeViewRejection(CommandName, view!, ViewPolicy.Dimension, rejection)).ToJson();
             }
 
             double offset = HandlerUtilities.GetDoubleOrNull(parameters, "offset") ?? 0.0;

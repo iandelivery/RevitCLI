@@ -1,21 +1,40 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 namespace RevitCliBridge
 {
+    [System.CodeDom.Compiler.GeneratedCodeAttribute("ViewEligibilityGen", "1")]
     public enum ViewPolicy
     {
-        AnyPrintableView,
-        Annotation2D,
-        Annotation2DWithSheet,
-        SpotDimensionView
+        TextNote,
+        DetailCurve,
+        FilledRegion,
+        Dimension,
+        SpotElevation,
+        SpotCoordinate,
+        RoomTag,
+        Viewport,
+        BoundingBox,
+        ElementCollector,
+        Duplicate,
+        ExportImage,
+        Activate,
+        ZoomToFit,
+        IsolateTemporary,
+        HideElements,
+        DisableTemporaryViewMode,
     }
 
+    [System.CodeDom.Compiler.GeneratedCodeAttribute("ViewEligibilityGen", "1")]
     public enum ViewRejection
     {
         None,
         Template,
-        NotPrintable,
-        Sheet,
-        ThreeD,
-        Perspective
+        UnsupportedViewType,
+        Throws,
+        Crash,
+        Product
     }
 
     public sealed class ViewFacts
@@ -36,35 +55,261 @@ namespace RevitCliBridge
         }
     }
 
+    public sealed class ViewPolicyRow
+    {
+        public ViewPolicy Policy { get; }
+        public IReadOnlyList<string>? ViewTypes { get; }
+        public bool IsTemplate { get; }
+        public bool? IsPerspective { get; }
+        public ViewRejection Rejection { get; }
+
+        public ViewPolicyRow(ViewPolicy policy, string[]? viewTypes, bool isTemplate, bool? isPerspective, ViewRejection rejection)
+        {
+            Policy = policy;
+            ViewTypes = viewTypes;
+            IsTemplate = isTemplate;
+            IsPerspective = isPerspective;
+            Rejection = rejection;
+        }
+
+        public bool Matches(ViewFacts facts)
+        {
+            if (IsTemplate != facts.IsTemplate) return false;
+            if (IsPerspective.HasValue && IsPerspective.Value != facts.IsPerspective) return false;
+            if (ViewTypes is null) return true;
+            return ViewTypes.Contains(facts.ViewType);
+        }
+    }
+
+    [System.CodeDom.Compiler.GeneratedCodeAttribute("ViewEligibilityGen", "1")]
     public static class ViewEligibility
     {
+        public const string HitPolicy = "first row in declaration order whose policy and facts match decides; every policy opens with a template row and closes with a catch-all row";
+
+        public static readonly string[] MeasuredVersions = { "2019" };
+
+        public static readonly string[] KnownViewTypes =
+        {
+            "Undefined", "FloorPlan", "CeilingPlan", "Elevation",
+            "ThreeD", "Schedule", "DrawingSheet", "ProjectBrowser",
+            "Report", "DraftingView", "Legend", "SystemBrowser",
+            "EngineeringPlan", "AreaPlan", "Section", "Detail",
+            "CostReport", "LoadsReport", "PresureLossReport", "ColumnSchedule",
+            "PanelSchedule", "Walkthrough", "Rendering", "Internal",
+        };
+
+        private static readonly ViewPolicyRow[] Rows =
+        {
+            new ViewPolicyRow(ViewPolicy.TextNote, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.TextNote, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "DrawingSheet", "DraftingView", "EngineeringPlan", "AreaPlan",
+                    "Section", "Detail", "PanelSchedule", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.TextNote, new[] { "Schedule" }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.TextNote, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.DetailCurve, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.DetailCurve, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "DrawingSheet",
+                    "DraftingView", "EngineeringPlan", "AreaPlan", "Section",
+                    "Detail", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.DetailCurve, new[]
+                {
+                    "ThreeD", "Schedule", "PanelSchedule",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.DetailCurve, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.FilledRegion, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.FilledRegion, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "DrawingSheet",
+                    "DraftingView", "EngineeringPlan", "AreaPlan", "Section",
+                    "Detail", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.FilledRegion, new[]
+                {
+                    "ThreeD", "Schedule", "PanelSchedule",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.FilledRegion, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.Dimension, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.Dimension, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "Schedule", "DrawingSheet", "DraftingView", "EngineeringPlan",
+                    "AreaPlan", "Section", "Detail", "PanelSchedule",
+                    "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.Dimension, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.SpotElevation, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.SpotElevation, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "EngineeringPlan", "AreaPlan",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.SpotElevation, new[]
+                {
+                    "Schedule", "DrawingSheet", "DraftingView", "Section",
+                    "Detail", "PanelSchedule", "Rendering",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.SpotElevation, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.SpotCoordinate, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.SpotCoordinate, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "ThreeD", "EngineeringPlan",
+                    "AreaPlan",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.SpotCoordinate, new[]
+                {
+                    "Elevation", "Schedule", "DrawingSheet", "DraftingView",
+                    "Section", "Detail", "PanelSchedule", "Rendering",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.SpotCoordinate, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.RoomTag, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.RoomTag, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "EngineeringPlan",
+                    "AreaPlan", "Section", "Detail",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.RoomTag, new[]
+                {
+                    "ThreeD", "Schedule", "DrawingSheet", "DraftingView",
+                    "PanelSchedule", "Rendering",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.RoomTag, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.Viewport, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.Viewport, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "DraftingView", "EngineeringPlan", "AreaPlan", "Section",
+                    "Detail",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.Viewport, new[]
+                {
+                    "Schedule", "PanelSchedule", "Rendering",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.Viewport, new[]
+                {
+                    "DrawingSheet",
+                }, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.Viewport, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.BoundingBox, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.BoundingBox, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "Schedule", "DrawingSheet", "DraftingView", "EngineeringPlan",
+                    "AreaPlan", "Section", "Detail", "PanelSchedule",
+                    "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.BoundingBox, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.ElementCollector, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.ElementCollector, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "Schedule", "DrawingSheet", "DraftingView", "EngineeringPlan",
+                    "AreaPlan", "Section", "Detail", "PanelSchedule",
+                    "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.ElementCollector, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.Duplicate, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.Duplicate, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "Schedule", "DraftingView", "EngineeringPlan", "AreaPlan",
+                    "Section", "Detail", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.Duplicate, new[]
+                {
+                    "DrawingSheet", "PanelSchedule",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.Duplicate, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.ExportImage, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.ExportImage, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "DrawingSheet", "DraftingView", "EngineeringPlan", "AreaPlan",
+                    "Section", "Detail", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.ExportImage, new[]
+                {
+                    "Schedule", "PanelSchedule",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.ExportImage, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.Activate, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.Activate, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "Schedule", "DrawingSheet", "DraftingView", "EngineeringPlan",
+                    "AreaPlan", "Section", "Detail", "PanelSchedule",
+                    "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.Activate, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.ZoomToFit, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.ZoomToFit, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "DrawingSheet", "DraftingView", "EngineeringPlan", "AreaPlan",
+                    "Section", "Detail", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.ZoomToFit, new[]
+                {
+                    "Schedule", "PanelSchedule",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.ZoomToFit, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.IsolateTemporary, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.IsolateTemporary, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "Schedule", "DrawingSheet", "DraftingView", "EngineeringPlan",
+                    "AreaPlan", "Section", "Detail", "PanelSchedule",
+                    "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.IsolateTemporary, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.HideElements, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.HideElements, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "Schedule", "DrawingSheet", "DraftingView", "EngineeringPlan",
+                    "AreaPlan", "Section", "Detail", "PanelSchedule",
+                    "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.HideElements, null, false, null, ViewRejection.UnsupportedViewType),
+            new ViewPolicyRow(ViewPolicy.DisableTemporaryViewMode, null, true, null, ViewRejection.Template),
+            new ViewPolicyRow(ViewPolicy.DisableTemporaryViewMode, new[]
+                {
+                    "FloorPlan", "CeilingPlan", "Elevation", "ThreeD",
+                    "DrawingSheet", "DraftingView", "EngineeringPlan", "AreaPlan",
+                    "Section", "Detail", "Rendering",
+                }, false, null, ViewRejection.None),
+            new ViewPolicyRow(ViewPolicy.DisableTemporaryViewMode, new[]
+                {
+                    "Schedule", "PanelSchedule",
+                }, false, null, ViewRejection.Throws),
+            new ViewPolicyRow(ViewPolicy.DisableTemporaryViewMode, null, false, null, ViewRejection.UnsupportedViewType),
+        };
+
         public static ViewRejection Evaluate(ViewPolicy policy, ViewFacts facts)
         {
-            if (facts.IsTemplate)
-                return ViewRejection.Template;
-
-            switch (policy)
+            if (facts is null) throw new ArgumentNullException(nameof(facts));
+            if (Array.IndexOf(KnownViewTypes, facts.ViewType) < 0) return ViewRejection.UnsupportedViewType;
+            if (!Enum.IsDefined(typeof(ViewPolicy), policy)) throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown view policy.");
+            foreach (var row in Rows)
             {
-                case ViewPolicy.AnyPrintableView:
-                    return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
-
-                case ViewPolicy.SpotDimensionView:
-                    if (facts.IsPerspective) return ViewRejection.Perspective;
-                    if (facts.IsSheet) return ViewRejection.Sheet;
-                    return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
-
-                case ViewPolicy.Annotation2DWithSheet:
-                    if (facts.ViewType == "ThreeD") return ViewRejection.ThreeD;
-                    return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
-
-                case ViewPolicy.Annotation2D:
-                    if (facts.IsSheet) return ViewRejection.Sheet;
-                    if (facts.ViewType == "ThreeD") return ViewRejection.ThreeD;
-                    return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
-
-                default:
-                    return ViewRejection.None;
+                if (row.Policy != policy || !row.Matches(facts)) continue;
+                return row.Rejection;
             }
+            return ViewRejection.UnsupportedViewType;
+        }
+
+        public static IReadOnlyList<ViewPolicyRow> PolicyRows(ViewPolicy policy)
+        {
+            return Rows.Where(r => r.Policy == policy).ToArray();
+        }
+
+        public static IReadOnlyList<string> EligibleViewTypes(ViewPolicy policy)
+        {
+            return KnownViewTypes.Where(v => Evaluate(policy, new ViewFacts(v, false, true, false, false)) == ViewRejection.None).ToArray();
         }
     }
 }
