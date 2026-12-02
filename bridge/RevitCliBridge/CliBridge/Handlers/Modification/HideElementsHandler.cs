@@ -14,6 +14,8 @@ namespace RevitCliBridge.Handlers.Modification
         public override string Category => "UI";
         public override bool SupportsDryRun => true;
 
+        protected virtual bool Unhide => false;
+
         public override CommandParamSchema[] Parameters => new[]
         {
             new CommandParamSchema { Name = "element_ids", Type = "int[]", Required = true, Description = "Element IDs to hide/unhide" },
@@ -53,7 +55,13 @@ namespace RevitCliBridge.Handlers.Modification
             if (validIds.Count == 0)
                 return CommandResponse.Error(cmd.TaskId, "No valid elements found.").ToJson();
 
-            string action = cmd.Command == "unhide_elements" ? "Unhide" : "Hide";
+            string verb = Unhide ? "unhide" : "hide";
+            string action = Unhide ? "Unhide" : "Hide";
+            string done = Unhide ? "Unhidden" : "Hidden";
+
+            if (validIds.Contains(view!.Id))
+                return CommandResponse.Error(cmd.TaskId,
+                    $"View '{view.Name}' ({ElementIdCompat.ValueOf(view.Id)}) cannot {verb} itself; remove it from element_ids.").ToJson();
 
             List<string> resolvedFailures;
 
@@ -63,14 +71,14 @@ namespace RevitCliBridge.Handlers.Modification
 
                 try
                 {
-                    if (cmd.Command == "unhide_elements")
+                    if (Unhide)
                         view!.UnhideElements(validIds);
                     else
                         view!.HideElements(validIds);
                 }
                 catch (Exception ex)
                 {
-                    return CommandResponse.Error(cmd.TaskId, $"Failed to {action.ToLower()} elements: {ex.Message}").ToJson();
+                    return CommandResponse.Error(cmd.TaskId, $"Failed to {verb} elements: {ex.Message}").ToJson();
                 }
 
                 t.Commit();
@@ -82,13 +90,13 @@ namespace RevitCliBridge.Handlers.Modification
             {
                 view_id = ElementIdCompat.ValueOf(view.Id),
                 view_name = view.Name,
-                action = action.ToLower(),
+                action = verb,
                 count = validIds.Count,
                 element_ids = validIds.Select(id => ElementIdCompat.ValueOf(id)).ToArray()
             };
 
             return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
-                $"{action}d {validIds.Count} element(s) in view '{view.Name}'.", resolvedFailures).ToJson();
+                $"{done} {validIds.Count} element(s) in view '{view.Name}'.", resolvedFailures).ToJson();
         }
     }
 }

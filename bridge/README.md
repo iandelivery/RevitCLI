@@ -243,7 +243,7 @@ The bridge auto-discovers all `IBridgeCommand` implementations — 105 built-in 
 
 ### UI
 - `select_elements` — Get or set the current selection
-- `hide_elements` — Hide or unhide elements in a view (alias: `unhide_elements`)
+- `hide_elements` / `unhide_elements` — Hide or unhide elements in a view
 - `isolate_elements` — Temporarily isolate elements
 - `clear_temporary_isolate` — Exit temporary hide/isolate mode
 - `set_active_view` — Set the active view

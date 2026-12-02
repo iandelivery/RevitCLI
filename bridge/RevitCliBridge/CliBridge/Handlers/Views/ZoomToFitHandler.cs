@@ -33,12 +33,19 @@ namespace RevitCliBridge.Handlers.Views
             if (uiDoc is null)
                 return CommandResponse.Error(cmd.TaskId, "No active document.").ToJson();
 
+            var activeView = doc.ActiveView;
+            if (activeView is null)
+                return CommandResponse.Error(cmd.TaskId, "No active view.").ToJson();
+
+            if (!activeView.CanBePrinted)
+                return CommandResponse.Error(cmd.TaskId,
+                    $"View '{activeView.Name}' ({activeView.ViewType}) is not a graphical view; there is nothing to zoom.").ToJson();
+
             int? elementId = HandlerUtilities.GetIntOrNull(parameters, "element_id");
             var elementIds = HandlerUtilities.GetIntArrayOrNull(parameters, "element_ids");
 
             if (elementId is null && (elementIds is null || elementIds.Length == 0))
             {
-                var activeView = doc.ActiveView;
                 var uiView = uiDoc.GetOpenUIViews()
                     .FirstOrDefault(v => v.ViewId == activeView.Id);
                 if (uiView is null)

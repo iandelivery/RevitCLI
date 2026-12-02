@@ -75,9 +75,7 @@ namespace RevitCliBridge.Handlers.Views
                     newView = (View)doc.GetElement(newViewId);
 
                     if (!string.IsNullOrEmpty(newName))
-                    {
-                        try { newView.Name = newName; } catch { }
-                    }
+                        newView.Name = newName;
 
                     if (templateId.HasValue && templateId.Value > 0)
                     {
@@ -97,9 +95,15 @@ namespace RevitCliBridge.Handlers.Views
 
             if (activate)
             {
-                var uiDoc = app.ActiveUIDocument;
-                if (uiDoc is not null)
-                    uiDoc.ActiveView = newView;
+                try
+                {
+                    app.ActiveUIDocument!.ActiveView = newView;
+                }
+                catch (Exception ex)
+                {
+                    return CommandResponse.Error(cmd.TaskId,
+                        $"View duplicated as '{newView.Name}' (id {ElementIdCompat.ValueOf(newView.Id)}) but could not be activated: {ex.Message}").ToJson();
+                }
             }
 
             var result = new

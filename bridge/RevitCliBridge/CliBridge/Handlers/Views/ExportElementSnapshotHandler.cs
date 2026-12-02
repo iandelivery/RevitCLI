@@ -89,6 +89,10 @@ namespace RevitCliBridge.Handlers.Views
                     return CommandResponse.Error(cmd.TaskId, "No active view.").ToJson();
             }
 
+            if (!targetView.CanBePrinted)
+                return CommandResponse.Error(cmd.TaskId,
+                    $"View '{targetView.Name}' ({targetView.ViewType}) cannot be exported as an image.").ToJson();
+
             string fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type") ?? "png";
             string dpiStr = HandlerUtilities.GetStringOrNull(parameters, "dpi") ?? "300";
             int? resolution = HandlerUtilities.GetIntOrNull(parameters, "resolution") ?? 2000;
