@@ -52,13 +52,22 @@ namespace RevitCliBridge.Handlers.Annotation
             if (element is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element with ID {p.ElementId} not found.").ToJson();
 
-            var view = ResolveView(doc, parameters);
-            if (view is null)
-                return CommandResponse.Error(cmd.TaskId, "No active view or specified view not found.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.SpotDimensionView, out var view, out var rejection, out var viewError))
+            {
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
+                if (rejection == ViewRejection.Perspective)
+                    return CommandResponse.Error(cmd.TaskId,
+                        $"Perspective views do not support spot dimensions. View '{view!.Name}' is a perspective.").ToJson();
+                if (rejection == ViewRejection.Sheet)
+                    return CommandResponse.Error(cmd.TaskId,
+                        $"Spot dimensions cannot be placed on sheet '{view!.Name}'. Pass a model view.").ToJson();
+                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry spot dimensions.").ToJson();
+            }
 
             if (element.Category is not null)
             {
-                var visible = new FilteredElementCollector(doc, view.Id)
+                var visible = new FilteredElementCollector(doc, view!.Id)
                     .OfCategoryId(element.Category.Id)
                     .Any(e => ElementIdCompat.ValueOf(e.Id) == p.ElementId);
                 if (!visible)
@@ -98,7 +107,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
                 try
                 {
-                    spot = create(view, reference, hitPoint, bend, end, hasLeader);
+                    spot = create(view!, reference, hitPoint, bend, end, hasLeader);
                     doc.Regenerate();
                 }
                 catch (Exception ex)
@@ -113,20 +122,6 @@ namespace RevitCliBridge.Handlers.Annotation
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
                     t.Describe(dryRunMessage, successMessage), resolvedFailures).ToJson();
             }
-        }
-
-        private static View ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null!;
-            }
-
-            return doc.ActiveView;
         }
     }
 

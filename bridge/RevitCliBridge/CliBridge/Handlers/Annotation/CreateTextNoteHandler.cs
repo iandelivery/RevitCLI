@@ -61,13 +61,12 @@ namespace RevitCliBridge.Handlers.Annotation
             if (string.IsNullOrWhiteSpace(p.Text))
                 return CommandResponse.Error(cmd.TaskId, "text must be a non-empty string.").ToJson();
 
-            var view = ResolveView(doc, parameters);
-            if (view is null || view is View3D || view.IsTemplate || !view.CanBePrinted)
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2DWithSheet, out var view, out var rejection, out var viewError))
             {
-                var name = view is null ? "(not found)" : view.Name;
-                var kind = view is null ? "unknown" : view.ViewType.ToString();
+                if (viewError is not null)
+                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
                 return CommandResponse.Error(cmd.TaskId,
-                    $"Text notes cannot be placed in view '{name}' ({kind}).").ToJson();
+                    $"Text notes cannot be placed in view '{view!.Name}' ({view.ViewType}).").ToJson();
             }
 
             ElementId typeId;
@@ -123,8 +122,8 @@ namespace RevitCliBridge.Handlers.Annotation
                 try
                 {
                     note = widthFt.HasValue
-                        ? TextNote.Create(doc, view.Id, origin, widthFt.Value, p.Text, options)
-                        : TextNote.Create(doc, view.Id, origin, p.Text, options);
+                        ? TextNote.Create(doc, view!.Id, origin, widthFt.Value, p.Text, options)
+                        : TextNote.Create(doc, view!.Id, origin, p.Text, options);
 
                     if (hasLeader)
                     {
@@ -188,20 +187,6 @@ namespace RevitCliBridge.Handlers.Annotation
             if (string.Equals(leader, "arc", StringComparison.OrdinalIgnoreCase))
                 return left ? TextNoteLeaderTypes.TNLT_ARC_L : TextNoteLeaderTypes.TNLT_ARC_R;
             return left ? TextNoteLeaderTypes.TNLT_STRAIGHT_L : TextNoteLeaderTypes.TNLT_STRAIGHT_R;
-        }
-
-        private View? ResolveView(Document doc, Dictionary<string, object> parameters)
-        {
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId is not null)
-            {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is View v && !v.IsTemplate)
-                    return v;
-                return null;
-            }
-
-            return doc.ActiveView;
         }
     }
 

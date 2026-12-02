@@ -78,6 +78,53 @@ namespace RevitCliBridge.Handlers
             return null;
         }
 
+        public static bool TryResolveView(
+            Document doc,
+            Dictionary<string, object> parameters,
+            ViewPolicy policy,
+            out View? view,
+            out ViewRejection rejection,
+            out string? error)
+        {
+            view = null;
+            rejection = ViewRejection.None;
+            error = null;
+
+            int? viewId = GetIntOrNull(parameters, "view_id");
+            if (viewId is not null)
+            {
+                var element = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
+                if (!(element is View v) || v.IsTemplate)
+                {
+                    error = $"View with ID {viewId.Value} not found.";
+                    return false;
+                }
+                view = v;
+            }
+            else
+            {
+                view = doc.ActiveView;
+                if (view is null)
+                {
+                    error = "No active view.";
+                    return false;
+                }
+            }
+
+            rejection = ViewEligibility.Evaluate(policy, ViewFactsOf(view));
+            return rejection == ViewRejection.None;
+        }
+
+        public static ViewFacts ViewFactsOf(View view)
+        {
+            return new ViewFacts(
+                view.ViewType.ToString(),
+                view.IsTemplate,
+                view.CanBePrinted,
+                view is ViewSheet,
+                view is View3D v3 && v3.IsPerspective);
+        }
+
         public static int[]? GetIntArrayOrNull(Dictionary<string, object> parameters, string key)
         {
             if (parameters.TryGetValue(key, out var val) && val is not null)
