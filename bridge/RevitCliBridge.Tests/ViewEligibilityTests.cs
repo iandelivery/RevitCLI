@@ -19,15 +19,15 @@ namespace RevitCliBridge.Tests
 
         public static IEnumerable<object[]> AllPoliciesData() => Enum.GetValues(typeof(ViewPolicy)).Cast<ViewPolicy>().Select(p => new object[] { p });
 
-        private static ViewFacts Facts(string type, bool template = false, bool perspective = false, bool sheet = false, bool printable = true) =>
-            new ViewFacts(type, template, printable, sheet, perspective);
+        private static ViewFacts Facts(string type, bool template = false, bool perspective = false, bool sheet = false, bool printable = true, bool locked = false) =>
+            new ViewFacts(type, template, printable, sheet, perspective, locked);
 
         private static CommandDef SchemaEntryFor(DecisionTable table, string policy)
         {
             return new CommandDef
             {
                 Name = Policies.Policies.Single(p => p.Name == policy).Commands[0],
-                EligibleViewTypes = table.ViewTypes.Where(v => table.Decide(policy, v, false, false) == Decision.None).ToArray()
+                EligibleViewTypes = table.ViewTypes.Where(v => table.Decide(policy, v, false, false, false) == Decision.None).ToArray()
             };
         }
 
@@ -64,8 +64,8 @@ namespace RevitCliBridge.Tests
                 }
                 var flipped = DecisionTableBuilder.Build(new[] { flippedMatrix }, Policies);
 
-                Assert.Equal(Decision.None, Table.Decide("TextNote", "ThreeD", false, false));
-                Assert.Equal(Decision.Throws, flipped.Decide("TextNote", "ThreeD", false, false));
+                Assert.Equal(Decision.None, Table.Decide("TextNote", "ThreeD", false, false, false));
+                Assert.Equal(Decision.Throws, flipped.Decide("TextNote", "ThreeD", false, false, false));
 
                 var before = SchemaHash.Compute(JsonConvert.SerializeObject(SchemaEntryFor(Table, "TextNote")));
                 var after = SchemaHash.Compute(JsonConvert.SerializeObject(SchemaEntryFor(flipped, "TextNote")));
@@ -82,17 +82,19 @@ namespace RevitCliBridge.Tests
                     foreach (var type in Table.ViewTypes)
                         foreach (var template in new[] { false, true })
                             foreach (var perspective in new[] { false, true })
-                                foreach (var sheet in new[] { false, true })
-                                    foreach (var printable in new[] { false, true })
-                                        yield return new object[] { policy, type, template, perspective, sheet, printable };
+                                foreach (var locked in new[] { false, true })
+                                    foreach (var sheet in new[] { false, true })
+                                        foreach (var printable in new[] { false, true })
+                                            yield return new object[] { policy, type, template, perspective, locked, sheet, printable };
             }
 
             [Theory]
             [MemberData(nameof(AllFacts))]
-            public void EveryCombination_DecidesWithinTheKnownKinds(ViewPolicy policy, string type, bool template, bool perspective, bool sheet, bool printable)
+            public void EveryCombination_DecidesWithinTheKnownKinds(ViewPolicy policy, string type, bool template, bool perspective, bool locked, bool sheet, bool printable)
             {
-                var result = ViewEligibility.Evaluate(policy, Facts(type, template, perspective, sheet, printable));
+                var result = ViewEligibility.Evaluate(policy, Facts(type, template, perspective, sheet, printable, locked));
                 Assert.True(Enum.IsDefined(typeof(ViewRejection), result));
+                Assert.Equal(Table.Decide(policy.ToString(), type, template, perspective, locked), (Decision)result);
             }
 
             [Theory]
@@ -133,10 +135,18 @@ namespace RevitCliBridge.Tests
 
             [Theory]
             [MemberData(nameof(AllPoliciesData), MemberType = typeof(ViewEligibilityTests))]
-            public void ViewTypes_AreListedOncePerPolicy_SoTheFirstHitIsTheOnlyHit(ViewPolicy policy)
+            public void ViewTypes_AreListedOncePerModifierCombination_SoTheFirstHitIsTheOnlyHit(ViewPolicy policy)
             {
-                var listed = ViewEligibility.PolicyRows(policy).Where(r => !r.IsTemplate && r.ViewTypes is not null).SelectMany(r => r.ViewTypes!).ToList();
-                Assert.Equal(listed.Count, listed.Distinct().Count());
+                var rows = ViewEligibility.PolicyRows(policy).Where(r => !r.IsTemplate).ToList();
+                foreach (var type in Table.ViewTypes)
+                    foreach (var perspective in new[] { false, true })
+                        foreach (var locked in new[] { false, true })
+                        {
+                            var matching = rows.Count(r => r.ViewTypes is not null && r.ViewTypes.Contains(type)
+                                && (!r.IsPerspective.HasValue || r.IsPerspective.Value == perspective)
+                                && (!r.IsLocked.HasValue || r.IsLocked.Value == locked));
+                            Assert.InRange(matching, 0, 1);
+                        }
             }
         }
 
@@ -158,24 +168,28 @@ namespace RevitCliBridge.Tests
 
             [Theory]
             [MemberData(nameof(MeasuredCells))]
-            public void AcceptedCell_IsAccepted_RejectedCell_IsNotSilentlyAccepted(string path, MatrixCell cell, ViewPolicy policy)
+            public void AcceptedVariant_IsAccepted_RejectedVariant_IsNotSilentlyAccepted(string path, MatrixCell cell, ViewPolicy policy)
             {
+                var matrix = Matrix.Load(path);
                 var perspective = cell.ViewType == "ThreeD" && cell.IsPerspective == true;
-                var result = ViewEligibility.Evaluate(policy, Facts(cell.ViewType, cell.IsTemplate, perspective, cell.ViewType == "DrawingSheet"));
+                var locked = cell.ViewType == "ThreeD" && cell.IsLocked == true;
+                var result = ViewEligibility.Evaluate(policy, Facts(cell.ViewType, cell.IsTemplate, perspective, cell.ViewType == "DrawingSheet", locked: locked));
                 if (cell.IsTemplate)
                 {
                     Assert.Equal(ViewRejection.Template, result);
                     return;
                 }
-                var accepted = DecisionTableBuilder.Classify(cell) == "ok";
-                if (accepted)
+
+                bool SameVariant(MatrixCell c) =>
+                    c.ViewType == cell.ViewType && !c.IsTemplate
+                    && (c.ViewType != "ThreeD" || ((c.IsPerspective == true) == perspective && (c.IsLocked == true) == locked));
+
+                var operations = Policies.Policies.Single(p => p.Name == policy.ToString()).Ops;
+                var everyOperationAccepts = operations.All(op => matrix.Cells.Any(c => c.Op == op && SameVariant(c) && DecisionTableBuilder.Classify(c) == "ok"));
+                if (everyOperationAccepts)
                     Assert.True(result == ViewRejection.None, $"{policy} {cell.ViewType} {cell.ViewName} was accepted by Revit but the table says {result}");
-                else if (cell.Outcome is "throws" or "crash")
-                {
-                    var siblings = Matrix.Load(path).Cells.Where(c => c.Op == cell.Op && c.ViewType == cell.ViewType && !c.IsTemplate).ToList();
-                    if (!siblings.Any(c => DecisionTableBuilder.Classify(c) == "ok"))
-                        Assert.True(result != ViewRejection.None, $"{policy} {cell.ViewType} {cell.ViewName} threw {cell.ExceptionType} but the table accepts it");
-                }
+                else if (cell.Outcome is "throws" or "crash" && !matrix.Cells.Any(c => c.Op == cell.Op && SameVariant(c) && DecisionTableBuilder.Classify(c) == "ok"))
+                    Assert.True(result != ViewRejection.None, $"{policy} {cell.ViewType} {cell.ViewName} threw {cell.ExceptionType} but the table accepts it");
             }
 
             [Fact]
@@ -199,8 +213,9 @@ namespace RevitCliBridge.Tests
                 foreach (var cell in Matrices.SelectMany(p => Matrix.Load(p).Cells).Where(c => c.Op == "ExportImage" && c.ViewWasActive == false))
                 {
                     var policy = ViewPolicy.ExportImage;
-                    var perspective = cell.ViewType == "ThreeD";
-                    Assert.NotEqual(ViewRejection.None, ViewEligibility.Evaluate(policy, Facts(cell.ViewType, cell.IsTemplate, perspective)));
+                    var perspective = cell.ViewType == "ThreeD" && cell.IsPerspective == true;
+                    var locked = cell.ViewType == "ThreeD" && cell.IsLocked == true;
+                    Assert.NotEqual(ViewRejection.None, ViewEligibility.Evaluate(policy, Facts(cell.ViewType, cell.IsTemplate, perspective, locked: locked)));
                 }
             }
 
@@ -240,9 +255,10 @@ namespace RevitCliBridge.Tests
                 foreach (var type in Table.ViewTypes)
                     foreach (var template in new[] { false, true })
                         foreach (var perspective in new[] { false, true })
-                        {
-                            var s = ViewEligibility.Evaluate(stricter, Facts(type, template, perspective));
-                            var w = ViewEligibility.Evaluate(weaker, Facts(type, template, perspective));
+                            foreach (var locked in new[] { false, true })
+                            {
+                                var s = ViewEligibility.Evaluate(stricter, Facts(type, template, perspective, locked: locked));
+                                var w = ViewEligibility.Evaluate(weaker, Facts(type, template, perspective, locked: locked));
                             if (s == ViewRejection.None)
                                 Assert.Equal(ViewRejection.None, w);
                         }
@@ -256,9 +272,14 @@ namespace RevitCliBridge.Tests
             }
 
             [Fact]
-            public void Perspective3D_IsMeasuredSeparatelyFromOrthographic_AndMatchesOn2019()
+            public void ModifierRows_AreDerivedFromTheMatrix_NotHandWritten()
             {
-                foreach (var policy in Enum.GetValues(typeof(ViewPolicy)).Cast<ViewPolicy>())
+                Assert.Equal(ViewRejection.Throws, ViewEligibility.Evaluate(ViewPolicy.TextNote, Facts("ThreeD", perspective: true)));
+                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.TextNote, Facts("ThreeD")));
+                Assert.Equal(ViewRejection.Throws, ViewEligibility.Evaluate(ViewPolicy.RoomTag, Facts("ThreeD")));
+                Assert.Equal(ViewRejection.None, ViewEligibility.Evaluate(ViewPolicy.RoomTag, Facts("ThreeD", locked: true)));
+                Assert.Equal(ViewRejection.UnsupportedViewType, ViewEligibility.Evaluate(ViewPolicy.RoomTag, Facts("ThreeD", perspective: true, locked: true)));
+                foreach (var policy in Enum.GetValues(typeof(ViewPolicy)).Cast<ViewPolicy>().Where(p => p != ViewPolicy.TextNote && p != ViewPolicy.RoomTag))
                     Assert.Equal(ViewEligibility.Evaluate(policy, Facts("ThreeD")), ViewEligibility.Evaluate(policy, Facts("ThreeD", perspective: true)));
             }
         }

@@ -137,12 +137,14 @@ namespace RevitCliBridge.Handlers
 
         public static ViewFacts ViewFactsOf(View view)
         {
+            var v3 = view.IsTemplate ? null : view as View3D;
             return new ViewFacts(
                 view.ViewType.ToString(),
                 view.IsTemplate,
                 view.CanBePrinted,
                 view is ViewSheet,
-                view is View3D v3 && !view.IsTemplate && v3.IsPerspective);
+                v3 != null && v3.IsPerspective,
+                v3 != null && v3.IsLocked);
         }
 
         /// <summary>
