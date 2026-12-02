@@ -207,6 +207,14 @@ try
                 case "TextNote.Create":
                     cells.Add(attach(run(v, "", () => TextNote.Create(doc, v.Id, at(v, 1, 1), 2.0, "VIEWCAP", new TextNoteOptions(doc.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType))))));
                     break;
+                case "TextNote.AddLeader":
+                    cells.Add(attach(run(v, "", () =>
+                    {
+                        var note = TextNote.Create(doc, v.Id, at(v, 1, 1), 2.0, "VIEWCAP", new TextNoteOptions(doc.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType)));
+                        var leader = note.AddLeader(TextNoteLeaderTypes.TNLT_STRAIGHT_R);
+                        leader.End = at(v, 3, 2);
+                    })));
+                    break;
                 case "NewDetailCurve":
                     cells.Add(attach(run(v, "", () => doc.Create.NewDetailCurve(v, seg(v, 1, 1, 3, 2)))));
                     break;
@@ -297,6 +305,17 @@ try
                     {
                         var p = ((LocationPoint)room.Location).Point;
                         doc.Create.NewRoomTag(new LinkElementId(room.Id), new UV(p.X, p.Y), v.Id);
+                    })));
+                    break;
+                case "IndependentTag.Create":
+                    if (room == null) { var c10 = facts(v); c10["outcome"] = "no_reference"; cells.Add(c10); break; }
+                    var roomTagType = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_RoomTags).WhereElementIsElementType().Cast<FamilySymbol>().FirstOrDefault();
+                    if (roomTagType == null) { var c11 = facts(v); c11["outcome"] = "no_type"; cells.Add(c11); break; }
+                    cells.Add(attach(run(v, "room tag type " + roomTagType.Name, () =>
+                    {
+                        if (!roomTagType.IsActive) roomTagType.Activate();
+                        var p = ((LocationPoint)room.Location).Point;
+                        IndependentTag.Create(doc, roomTagType.Id, v.Id, new Reference(room), false, TagOrientation.Horizontal, p);
                     })));
                     break;
                 case "Viewport.Create":

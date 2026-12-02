@@ -30,6 +30,7 @@ System.Action<string, string, System.Func<View>> attempt = (viewType, via, creat
         var v = create();
         if (v == null) { results.Add(new Dictionary<string, object> { { "view_type", viewType }, { "via", via }, { "error", "create returned null" } }); return; }
         try { v.Name = "VIEWCAP " + viewType; } catch (Exception) { }
+        doc.Regenerate();
         results.Add(new Dictionary<string, object> { { "view_type", v.ViewType.ToString() }, { "via", via }, { "name", v.Name }, { "requested", viewType } });
     }
     catch (Exception ex)
@@ -42,6 +43,13 @@ using (var t = new Transaction(doc, "viewcap fixture"))
 {
     t.Start();
     var markers = new FilteredElementCollector(doc).OfClass(typeof(ElevationMarker)).Cast<ElevationMarker>().ToList();
+    var parkView = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+        .Where(v => !v.IsTemplate && !v.Name.StartsWith("VIEWCAP ") && v.ViewType != ViewType.ProjectBrowser && v.ViewType != ViewType.SystemBrowser)
+        .OrderBy(v => v.Name).FirstOrDefault();
+    if (parkView != null && uiDoc.ActiveView != null && uiDoc.ActiveView.Name.StartsWith("VIEWCAP "))
+    {
+        try { uiDoc.ActiveView = parkView; } catch (Exception) { }
+    }
     System.Func<ElementId, ElevationMarker> ownerOf = viewId =>
     {
         foreach (var m in markers)

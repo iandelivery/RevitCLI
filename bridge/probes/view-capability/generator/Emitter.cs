@@ -55,8 +55,9 @@ namespace ViewEligibilityGen
             L("public bool CanBePrinted { get; }");
             L("public bool IsSheet { get; }");
             L("public bool IsPerspective { get; }");
+            L("public bool IsLocked { get; }");
             L();
-            L("public ViewFacts(string viewType, bool isTemplate, bool canBePrinted, bool isSheet, bool isPerspective)");
+            L("public ViewFacts(string viewType, bool isTemplate, bool canBePrinted, bool isSheet, bool isPerspective, bool isLocked)");
             L("{");
             depth++;
             L("ViewType = viewType;");
@@ -64,6 +65,7 @@ namespace ViewEligibilityGen
             L("CanBePrinted = canBePrinted;");
             L("IsSheet = isSheet;");
             L("IsPerspective = isPerspective;");
+            L("IsLocked = isLocked;");
             depth--;
             L("}");
             depth--;
@@ -76,15 +78,17 @@ namespace ViewEligibilityGen
             L("public IReadOnlyList<string>? ViewTypes { get; }");
             L("public bool IsTemplate { get; }");
             L("public bool? IsPerspective { get; }");
+            L("public bool? IsLocked { get; }");
             L("public ViewRejection Rejection { get; }");
             L();
-            L("public ViewPolicyRow(ViewPolicy policy, string[]? viewTypes, bool isTemplate, bool? isPerspective, ViewRejection rejection)");
+            L("public ViewPolicyRow(ViewPolicy policy, string[]? viewTypes, bool isTemplate, bool? isPerspective, bool? isLocked, ViewRejection rejection)");
             L("{");
             depth++;
             L("Policy = policy;");
             L("ViewTypes = viewTypes;");
             L("IsTemplate = isTemplate;");
             L("IsPerspective = isPerspective;");
+            L("IsLocked = isLocked;");
             L("Rejection = rejection;");
             depth--;
             L("}");
@@ -94,6 +98,7 @@ namespace ViewEligibilityGen
             depth++;
             L("if (IsTemplate != facts.IsTemplate) return false;");
             L("if (IsPerspective.HasValue && IsPerspective.Value != facts.IsPerspective) return false;");
+            L("if (IsLocked.HasValue && IsLocked.Value != facts.IsLocked) return false;");
             L("if (ViewTypes is null) return true;");
             L("return ViewTypes.Contains(facts.ViewType);");
             depth--;
@@ -126,7 +131,7 @@ namespace ViewEligibilityGen
             {
                 foreach (var row in table.Rows[policy.Name])
                 {
-                    var tail = ", " + (row.IsTemplate ? "true" : "false") + ", " + Nullable(row.IsPerspective) + ", ViewRejection." + row.Decision + "),";
+                    var tail = ", " + (row.IsTemplate ? "true" : "false") + ", " + Nullable(row.IsPerspective) + ", " + Nullable(row.IsLocked) + ", ViewRejection." + row.Decision + "),";
                     var head = "new ViewPolicyRow(ViewPolicy." + policy.Name + ", ";
                     if (row.ViewTypes is null)
                     {
@@ -183,7 +188,7 @@ namespace ViewEligibilityGen
             L("public static IReadOnlyList<string> EligibleViewTypes(ViewPolicy policy)");
             L("{");
             depth++;
-            L("return KnownViewTypes.Where(v => Evaluate(policy, new ViewFacts(v, false, true, false, false)) == ViewRejection.None).ToArray();");
+            L("return KnownViewTypes.Where(v => Evaluate(policy, new ViewFacts(v, false, true, false, false, false)) == ViewRejection.None).ToArray();");
             depth--;
             L("}");
             L();

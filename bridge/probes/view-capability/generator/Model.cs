@@ -14,6 +14,7 @@ namespace ViewEligibilityGen
         public string ViewName = "";
         public bool IsTemplate;
         public bool? IsPerspective;
+        public bool? IsLocked;
         public string Outcome = "";
         public string? ExceptionType;
         public string? Message;
@@ -57,6 +58,7 @@ namespace ViewEligibilityGen
                 };
                 var persp = c["is_perspective"];
                 cell.IsPerspective = persp == null || persp.Type != JTokenType.Boolean ? null : (bool?)persp;
+                cell.IsLocked = ReadBool(c["is_locked"]);
                 cell.PredicateCanAdd = ReadBool(c["predicate_can_add"]);
                 cell.PredicateCanDuplicate = ReadBool(c["predicate_can_duplicate"]);
                 matrix.Cells.Add(cell);
@@ -88,6 +90,7 @@ namespace ViewEligibilityGen
         public string Policy = "";
         public string[] ViewTypes = Array.Empty<string>();
         public bool? IsPerspective;
+        public bool? IsLocked;
         public string Reason = "";
     }
 
@@ -122,6 +125,7 @@ namespace ViewEligibilityGen
                     Policy = (string)r["policy"]!,
                     ViewTypes = r["view_types"]!.Select(o => (string)o!).ToArray(),
                     IsPerspective = (bool?)r["is_perspective"],
+                    IsLocked = (bool?)r["is_locked"],
                     Reason = (string?)r["reason"] ?? ""
                 });
             }
