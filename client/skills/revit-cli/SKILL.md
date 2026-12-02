@@ -76,6 +76,7 @@ revit-cli.exe elements -c OST_Walls                 # query elements by category
 revit-cli.exe create_wall --start-x 0 --start-y 0 --end-x 5000 --end-y 0 -l 3001   # mm
 revit-cli.exe create_text_note --text "Kitchen note" --x 3000 --y 2000             # mm, active view
 revit-cli.exe create_text_note --text "Tagged" --x 3000 --y 5000 --leader straight --leader-end-x 2500 --leader-end-y 4500
+revit-cli.exe create_spot_elevation --element-id 176804 --view-id 312      # top-face spot on one element
 revit-cli.exe execute_raw --lang csharp --code "return doc.Title;"
 Get-Content script.cs -Raw | revit-cli.exe execute_raw --stdin   # pipe a script
 revit-cli.exe raw -j '{"command":"ping"}'           # raw JSON command
