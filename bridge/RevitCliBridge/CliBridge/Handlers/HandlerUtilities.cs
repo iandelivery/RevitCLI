@@ -52,6 +52,20 @@ namespace RevitCliBridge.Handlers
             return null;
         }
 
+        public static bool? GetBoolOrNull(Dictionary<string, object>? parameters, string key)
+        {
+            if (parameters is null)
+                return null;
+
+            if (parameters.TryGetValue(key, out var val) && val is not null)
+            {
+                if (val is bool b) return b;
+                try { return Convert.ToBoolean(val); }
+                catch { return null; }
+            }
+            return null;
+        }
+
         public static string? GetStringOrNull(Dictionary<string, object>? parameters, string key)
         {
             if (parameters is null)
