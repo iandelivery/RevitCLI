@@ -6,29 +6,41 @@
   `GET /api/identity` `{version,pid,port,hostname,commands_count}`,
   `GET /api/auth/status` `{auth_enabled,scheme:"Bearer",message}` — all
   answer 200 **without** a Bearer header.
-- Protected surface — every other `/api/*` route returns 401 +
+- Protected surface — every other `/api/*` route (including
+  `/api/health/` with a trailing slash) returns 401 +
   `WWW-Authenticate: Bearer` + `{error,auth_enabled}` without a valid key.
+  The scheme prefix is optional and case-insensitive: `Bearer <key>`,
+  `bearer <key>` and the bare key all pass; a case-flipped key is 401.
   **Auth runs before routing**: an unknown `/api/*` path WITHOUT a key
   answers 401, not 404 (live 2026-11-26).
 - Schema + ETag — `GET /api/commands` and `/api/catalog` share one ETag
   (`"{bridgeVersion}:{count}:{hash}"`, so a commands ETag 304s the
   catalog); `/api/commands/{name}` carries `"{bridgeVersion}:{hash}"`.
   A matching `If-None-Match` gets 304 with an empty body; a 404 has no
-  ETag.
+  ETag. The hash covers command definitions only — a `raw-mode` flip of
+  `features.execute_raw` leaves the ETag unchanged, so a 304-cached
+  client never learns the gate moved.
 - 404s — unknown `/api/task/{id}` (with retention hint), unknown
   `/api/commands/{name}`, unknown path `{error:"Not found"}` (with a key,
   or any non-`/api` path), and a method mismatch such as
-  `POST /api/commands` (404, never 405).
+  `POST /api/commands` (404 `{"error":"Not found"}`, never 405).
 - 400 / 413 — `POST /api/execute` with `{}` → 400
   `{task_id:"unknown",status:"error",message:"Invalid request: missing
   'command' field."}`; a body over 10 MiB (`max_request_body_size_bytes`)
   → 413 `{error:"Request body too large."}` (drive it with a 10 MiB + 1
-  byte file; no load needed).
-- Read-only shapes — `/api/status` `{server_running,total_tasks,...}`,
-  `/api/metrics` `{uptime_seconds,by_command,...}`, `/api/documents`
+  byte file; no load needed); exactly 10 MiB passes the gate and fails
+  the JSON parse instead.
+- Read-only shapes — `/api/status`
+  `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
+  `/api/metrics` `{uptime_seconds,total_commands,total_errors,
+  avg_duration_ms,active_tasks,by_command{<name>:{count,errors,
+  avg_duration_ms}}}`, `/api/documents`
   `{documents[{title,path,is_active}],active_path}`, `/api/llms.txt`
-  plain text, `/api/catalog` `{catalog_version,command_count,commands[]}`,
-  `/api/commands` `{version,server_info{bridge_version,port,features},commands[]}`.
+  plain text (Bearer, like every non-probe route), `/api/catalog`
+  `{catalog_version,command_count,commands[]}`,
+  `/api/commands` `{version:"2.0.0",server_info{bridge_version,port,
+  features{dry_run,execute_raw}},commands[]}` — `version` here is the
+  SCHEMA version, the bridge build is `server_info.bridge_version`.
 
 ## How to get to it (user POV)
 
@@ -45,7 +57,7 @@ $B   = "http://127.0.0.1:$PORT"
 
 # public trio, no auth:
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/health"        # 200 {"status":"ok"}
-Invoke-WebRequest "http://127.0.0.1:$PORT/api/identity"      # 200 pid/port/commands_count=105
+Invoke-WebRequest "http://127.0.0.1:$PORT/api/identity"      # 200 pid/port/commands_count=110 (live 2026-12-02)
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/auth/status"   # 200 auth_enabled:true
 
 # protected without header -> 401 + WWW-Authenticate: Bearer:
@@ -57,10 +69,10 @@ $etag = $r1.Headers.ETag
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" -Headers ($hdr + @{ 'If-None-Match' = $etag })   # 304
 
 # client-side index:
-Run "commands" ($U + @("commands"))        # bridge version + 105 lines
-Run "catalog"  ($U + @("catalog"))         # count matches
+Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 110 command lines
+Run "catalog"  ($U + @("catalog"))         # "Bridge version: 2019.2.1" (catalog_version) + 110 lines
 Run "schema404" ($U + @("schema","definitely_not_a_command"))   # exit 1
-Run "llms"      ($U + @("llms"))           # exit 0 (document optional)
+Run "llms"      ($U + @("llms"))           # exit 0, "# Revit CLI Bridge - API Reference" + category table (document optional)
 Run "documents" ($U + @("raw","-j",'{"command":"doc_list"}'))  # or GET /api/documents
 
 # status-code matrix (curl.exe, one line each; the registry file carries the key):
@@ -69,7 +81,7 @@ $A = @("-H","Authorization: Bearer $key")
 & curl.exe -s -o NUL -w "%{http_code}`n" "$B/api/nope"                  # 401 (no key, unknown path)
 & curl.exe -s -o NUL -w "%{http_code}`n" @A "$B/api/nope"               # 404
 & curl.exe -s -o NUL -w "%{http_code}`n" "$B/"                           # 404 (non-/api, no auth gate)
-& curl.exe -s -o NUL -w "%{http_code}`n" -X POST @A "$B/api/commands"   # 404 (method mismatch)
+& curl.exe -s -o NUL -w "%{http_code}`n" -X POST @A -d '' "$B/api/commands"   # 404 (method mismatch; -d '' sends Content-Length: 0)
 & curl.exe -s -X POST @A "$B/api/execute" -d '{}'                        # 400 task_id "unknown"
 [IO.File]::WriteAllBytes("$env:TEMP\big.bin",[byte[]]::new(10485761))
 & curl.exe -s -o NUL -w "%{http_code}`n" -X POST @A -H "Content-Type: application/json" --data-binary "@$env:TEMP\big.bin" "$B/api/execute"   # 413
@@ -77,6 +89,9 @@ $A = @("-H","Authorization: Bearer $key")
 
 ## Gotchas
 
+- A `curl -X POST` with NO body (`-d` absent) gets **411 Length Required**
+  from http.sys before any bridge route runs — that is a curl artifact,
+  not a route answer. Always pass `-d ''` on method-mismatch probes.
 - 429 (queue full) needs `max_command_queue_size` concurrent tasks —
   drive it only with a targeted script, else record as not-driven. The
   sync and `async:true` paths return it; the SSE path never does.
