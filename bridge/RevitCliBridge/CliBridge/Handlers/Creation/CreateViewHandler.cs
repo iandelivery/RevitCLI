@@ -112,120 +112,92 @@ namespace RevitCliBridge.Handlers.Creation
                     }
                 }
 
-                t.Commit();
+                var result = t.Commit(() => new
+                {
+                    element_id = ElementIdCompat.ValueOf(newView.Id),
+                    name = newView.Name,
+                    view_type = newView.ViewType.ToString(),
+                    dry_run = t.IsDryRun
+                });
 
                 resolvedFailures = t.ResolvedFailures;
+
+                return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
+                    t.Describe("[DRY-RUN] View validated and rolled back.",
+                               "View created successfully."), resolvedFailures).ToJson();
             }
+        }
 
-            var result = new
-            {
-                element_id = ElementIdCompat.ValueOf(newView.Id),
-                name = newView.Name,
-                view_type = newView.ViewType.ToString()
-            };
+        private static ViewFamilyType? FindViewFamilyType(Document doc, ViewFamily family)
+        {
+            return new FilteredElementCollector(doc)
+                .OfClass(typeof(ViewFamilyType))
+                .Cast<ViewFamilyType>()
+                .FirstOrDefault(x => x.ViewFamily == family);
+        }
 
-            return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "View created successfully.", resolvedFailures).ToJson();
+        private static Level? RequireLevel(Document doc, Dictionary<string, object> parameters)
+        {
+            int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
+            if (!levelId.HasValue)
+                return null;
+
+            return doc.GetElement(ElementIdCompat.FromValue(levelId.Value)) as Level;
         }
 
         private View? CreateFloorPlanView(Document doc, Dictionary<string, object> parameters)
         {
-            int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
-            if (!levelId.HasValue)
+            var level = RequireLevel(doc, parameters);
+            var viewType = FindViewFamilyType(doc, ViewFamily.FloorPlan);
+            if (level is null || viewType is null)
                 return null;
 
-            var level = doc.GetElement(ElementIdCompat.FromValue(levelId.Value)) as Level;
-            if (level is null)
-                return null;
-
-            return ViewPlan.Create(doc, level.Id, doc.ActiveView?.Id ?? ElementId.InvalidElementId);
+            return ViewPlan.Create(doc, viewType.Id, level.Id);
         }
 
         private View? CreateCeilingPlanView(Document doc, Dictionary<string, object> parameters)
         {
-            int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
-            if (!levelId.HasValue)
+            var level = RequireLevel(doc, parameters);
+            var viewType = FindViewFamilyType(doc, ViewFamily.CeilingPlan);
+            if (level is null || viewType is null)
                 return null;
 
-            var level = doc.GetElement(ElementIdCompat.FromValue(levelId.Value)) as Level;
-            if (level is null)
-                return null;
-
-            var viewFamilyTypes = new FilteredElementCollector(doc)
-                .OfClass(typeof(ViewFamilyType))
-                .Cast<ViewFamilyType>()
-                .Where(x => x.ViewFamily == ViewFamily.CeilingPlan);
-
-            var viewType = viewFamilyTypes.FirstOrDefault();
-            if (viewType is null)
-                return null;
-
-            return ViewPlan.Create(doc, level.Id, viewType.Id);
+            return ViewPlan.Create(doc, viewType.Id, level.Id);
         }
 
         private View? CreateStructuralPlanView(Document doc, Dictionary<string, object> parameters)
         {
-            int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
-            if (!levelId.HasValue)
+            var level = RequireLevel(doc, parameters);
+            var viewType = FindViewFamilyType(doc, ViewFamily.StructuralPlan);
+            if (level is null || viewType is null)
                 return null;
 
-            var level = doc.GetElement(ElementIdCompat.FromValue(levelId.Value)) as Level;
-            if (level is null)
-                return null;
-
-            var viewFamilyTypes = new FilteredElementCollector(doc)
-                .OfClass(typeof(ViewFamilyType))
-                .Cast<ViewFamilyType>()
-                .Where(x => x.ViewFamily == ViewFamily.StructuralPlan);
-
-            var viewType = viewFamilyTypes.FirstOrDefault();
-            if (viewType is null)
-                return null;
-
-            return ViewPlan.Create(doc, level.Id, viewType.Id);
+            return ViewPlan.Create(doc, viewType.Id, level.Id);
         }
 
         private View? CreateAreaPlanView(Document doc, Dictionary<string, object> parameters)
         {
-            int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
-            if (!levelId.HasValue)
+            var level = RequireLevel(doc, parameters);
+            var viewType = FindViewFamilyType(doc, ViewFamily.AreaPlan);
+            if (level is null || viewType is null)
                 return null;
 
-            var level = doc.GetElement(ElementIdCompat.FromValue(levelId.Value)) as Level;
-            if (level is null)
-                return null;
-
-            var viewFamilyTypes = new FilteredElementCollector(doc)
-                .OfClass(typeof(ViewFamilyType))
-                .Cast<ViewFamilyType>()
-                .Where(x => x.ViewFamily == ViewFamily.AreaPlan);
-
-            var viewType = viewFamilyTypes.FirstOrDefault();
-            if (viewType is null)
-                return null;
-
-            return ViewPlan.Create(doc, level.Id, viewType.Id);
+            return ViewPlan.Create(doc, viewType.Id, level.Id);
         }
 
         private View? CreateSectionView(Document doc, Dictionary<string, object> parameters)
         {
-            int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
-            if (!levelId.HasValue)
-                return null;
-
-            var level = doc.GetElement(ElementIdCompat.FromValue(levelId.Value)) as Level;
-            if (level is null)
+            var level = RequireLevel(doc, parameters);
+            var viewType = FindViewFamilyType(doc, ViewFamily.Section);
+            if (level is null || viewType is null)
                 return null;
 
             double elevation = level.Elevation;
-            var bb = doc.ActiveView?.get_BoundingBox(null);
+            var bb = doc.ActiveView?.get_BoundingBox(null) ?? ComputeModelBounds(doc);
             double minX = bb is not null ? bb.Min.X : 0;
             double maxX = bb is not null ? bb.Max.X : 100;
             double minY = bb is not null ? bb.Min.Y : 0;
             double maxY = bb is not null ? bb.Max.Y : 100;
-
-            var line = Line.CreateBound(
-                new XYZ(minX, minY, elevation),
-                new XYZ(maxX, maxY, elevation));
 
             var box = new BoundingBoxXYZ
             {
@@ -233,26 +205,31 @@ namespace RevitCliBridge.Handlers.Creation
                 Max = new XYZ(maxX, maxY, elevation + 30)
             };
 
-            var viewFamilyTypes = new FilteredElementCollector(doc)
-                .OfClass(typeof(ViewFamilyType))
-                .Cast<ViewFamilyType>()
-                .Where(x => x.ViewFamily == ViewFamily.Section);
-
-            var viewType = viewFamilyTypes.FirstOrDefault();
-            if (viewType is null)
-                return null;
-
             return ViewSection.CreateSection(doc, viewType.Id, box);
+        }
+
+        private static BoundingBoxXYZ? ComputeModelBounds(Document doc)
+        {
+            XYZ? min = null;
+            XYZ? max = null;
+            foreach (Element element in new FilteredElementCollector(doc)
+                         .WhereElementIsNotElementType()
+                         .WhereElementIsViewIndependent())
+            {
+                var box = element.get_BoundingBox(null);
+                if (box is null)
+                    continue;
+
+                min = min is null ? box.Min : new XYZ(Math.Min(min.X, box.Min.X), Math.Min(min.Y, box.Min.Y), Math.Min(min.Z, box.Min.Z));
+                max = max is null ? box.Max : new XYZ(Math.Max(max.X, box.Max.X), Math.Max(max.Y, box.Max.Y), Math.Max(max.Z, box.Max.Z));
+            }
+
+            return min is null || max is null ? null : new BoundingBoxXYZ { Min = min, Max = max };
         }
 
         private View Create3DView(Document doc)
         {
-            var viewFamilyTypes = new FilteredElementCollector(doc)
-                .OfClass(typeof(ViewFamilyType))
-                .Cast<ViewFamilyType>()
-                .Where(x => x.ViewFamily == ViewFamily.ThreeDimensional);
-
-            var viewType = viewFamilyTypes.FirstOrDefault();
+            var viewType = FindViewFamilyType(doc, ViewFamily.ThreeDimensional);
             if (viewType is null)
                 throw new InvalidOperationException("No 3D view family type found.");
 
