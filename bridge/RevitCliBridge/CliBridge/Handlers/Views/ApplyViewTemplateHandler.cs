@@ -16,15 +16,20 @@ namespace RevitCliBridge.Handlers.Views
 
         public override CommandParamSchema[] Parameters => new[]
         {
-            new CommandParamSchema { Name = "template_id", Type = "int", Required = true, Description = "View template element ID" },
+            new CommandParamSchema { Name = "template_id", Type = "int", Required = false, Description = "View template element ID (one of template_id or template_name)" },
+            new CommandParamSchema { Name = "template_name", Type = "string", Required = false, Description = "View template name (one of template_id or template_name)" },
             new CommandParamSchema { Name = "view_ids", Type = "int[]", Required = false, Description = "View element IDs to apply template to" },
+            new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "Single view element ID to apply template to (takes precedence over view_ids)" },
+            new CommandParamSchema { Name = "view_type", Type = "string", Required = false, Description = "Apply to every non-template view of this ViewType, e.g. FloorPlan (up to 500)" },
+            new CommandParamSchema { Name = "all_views", Type = "bool", Required = false, Description = "Apply to every non-template view (up to 500)" },
             new CommandParamSchema { Name = "all_non_template", Type = "bool", Required = false, Description = "Apply to all non-template views" }
         };
 
         public override string[] Examples => new[]
         {
             "{ \"command\": \"apply_view_template\", \"parameters\": { \"template_id\": 12345, \"view_ids\": [678, 789] } }",
-            "{ \"command\": \"apply_view_template\", \"parameters\": { \"template_id\": 12345, \"all_non_template\": true } }"
+            "{ \"command\": \"apply_view_template\", \"parameters\": { \"template_id\": 12345, \"all_non_template\": true } }",
+            "{ \"command\": \"apply_view_template\", \"parameters\": { \"template_name\": \"Architectural Elevation\", \"view_type\": \"Elevation\" } }"
         };
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
@@ -151,6 +156,8 @@ namespace RevitCliBridge.Handlers.Views
             bool allViews = false;
             if (parameters.TryGetValue("all_views", out var allVal) && allVal is not null)
                 allViews = Convert.ToBoolean(allVal);
+            if (!allViews && parameters.TryGetValue("all_non_template", out var allNonTemplateVal) && allNonTemplateVal is not null)
+                allViews = Convert.ToBoolean(allNonTemplateVal);
 
             if (allViews)
             {
