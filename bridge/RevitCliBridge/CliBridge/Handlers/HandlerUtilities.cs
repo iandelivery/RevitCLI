@@ -138,6 +138,28 @@ namespace RevitCliBridge.Handlers
                 view is View3D v3 && v3.IsPerspective);
         }
 
+        /// <summary>
+        /// The error response for a refused view. <paramref name="prose"/> builds
+        /// the handler's message and is only invoked when a view was resolved,
+        /// so it may dereference the view. The structured <c>rejection</c> field
+        /// carries the kind, the policy, the refused view (when one was resolved)
+        /// and the policy's eligible view types.
+        /// </summary>
+        public static CommandResponse ViewRejected(
+            QueuedCommand cmd, ViewPolicy policy, ViewRejection rejection, View? view, string? viewError, Func<string> prose)
+        {
+            var eligible = ViewEligibility.EligibleViewTypes(policy, ViewTypeNames);
+            if (viewError is not null)
+            {
+                var kind = view is null ? ViewRejectionKind.NoActiveView : ViewRejectionKind.NotFound;
+                return CommandResponse.ViewRejected(cmd.TaskId, viewError,
+                    new ViewRejectionInfo(kind, rejection, policy, eligible));
+            }
+            return CommandResponse.ViewRejected(cmd.TaskId, prose(),
+                new ViewRejectionInfo(ViewEligibility.KindOf(policy, rejection), rejection, policy, eligible,
+                    view!.ViewType.ToString(), ElementIdCompat.ValueOf(view.Id)));
+        }
+
         public static int[]? GetIntArrayOrNull(Dictionary<string, object> parameters, string key)
         {
             if (parameters.TryGetValue(key, out var val) && val is not null)

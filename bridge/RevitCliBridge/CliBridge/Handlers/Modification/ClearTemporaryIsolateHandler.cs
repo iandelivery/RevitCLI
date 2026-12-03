@@ -25,12 +25,9 @@ namespace RevitCliBridge.Handlers.Modification
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
-            {
-                if (viewError is not null)
-                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry this operation.").ToJson();
-            }
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var viewError))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, view, viewError,
+                    () => $"View '{view!.Name}' cannot carry this operation.").ToJson();
 
             if (!view!.CanUseTemporaryVisibilityModes())
                 return CommandResponse.Error(cmd.TaskId,
