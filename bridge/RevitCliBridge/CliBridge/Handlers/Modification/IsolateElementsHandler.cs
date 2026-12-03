@@ -32,12 +32,9 @@ namespace RevitCliBridge.Handlers.Modification
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
-            {
-                if (viewError is not null)
-                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry this operation.").ToJson();
-            }
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, view, failure,
+                    () => $"View '{view!.Name}' cannot carry this operation.").ToJson();
 
             if (!view!.CanUseTemporaryVisibilityModes())
                 return CommandResponse.Error(cmd.TaskId,

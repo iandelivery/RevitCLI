@@ -136,6 +136,47 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void CommandResponse_PlainError_HasNoRejectionField()
+        {
+            var json = JsonConvert.SerializeObject(CommandResponse.Error("t", "boom"));
+            Assert.DoesNotContain("\"rejection\"", json);
+        }
+
+        [Fact]
+        public void CommandResponse_ViewRejected_SerializesRejectionWithEligibleTypes()
+        {
+            var info = new ViewRejectionInfo(ViewRejectionKind.Crash, ViewRejection.Perspective,
+                ViewPolicy.SpotDimensionView, new[] { "FloorPlan", "ThreeD" }, "ThreeD", 699851);
+            var raw = CommandResponse.ViewRejected("t", "no", info).ToJson();
+
+            Assert.Contains("\"kind\":\"Crash\"", raw);
+            Assert.Contains("\"reason\":\"Perspective\"", raw);
+            Assert.Contains("\"policy\":\"SpotDimensionView\"", raw);
+            Assert.Contains("\"view_type\":\"ThreeD\"", raw);
+            Assert.Contains("\"view_id\":699851", raw);
+
+            var json = JObject.Parse(raw);
+            Assert.Equal("error", json["status"]);
+            Assert.Equal("no", json["message"]);
+            var r = json["rejection"];
+            Assert.NotNull(r);
+            Assert.Equal(new JArray("FloorPlan", "ThreeD"), r["eligible_view_types"]);
+        }
+
+        [Fact]
+        public void CommandResponse_ViewRejected_OmitsViewFactsWhenUnknown()
+        {
+            var info = new ViewRejectionInfo(ViewRejectionKind.NoActiveView, ViewRejection.None,
+                ViewPolicy.AnyPrintableView, new[] { "FloorPlan" });
+            var json = JObject.Parse(CommandResponse.ViewRejected("t", "no", info).ToJson());
+
+            var r = json["rejection"];
+            Assert.NotNull(r);
+            Assert.Null(r["view_type"]);
+            Assert.Null(r["view_id"]);
+        }
+
+        [Fact]
         public void CommandSchema_DefaultVersion_IsTwoZeroZeroZero()
         {
             var s = new CommandSchema();

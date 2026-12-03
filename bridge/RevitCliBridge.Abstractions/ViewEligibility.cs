@@ -1,3 +1,5 @@
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -19,6 +21,62 @@ namespace RevitCliBridge.Abstractions
         Sheet,
         ThreeD,
         Perspective
+    }
+
+    /// <summary>
+    /// Why a <see cref="ViewPolicy"/> refused a view. <c>Crash</c>: the Revit API
+    /// faults the process for this view (spot dimensions in a perspective).
+    /// <c>Throws</c>: the Revit API throws for this view. <c>Product</c>: the API
+    /// would accept the view; the bridge refuses it by policy or because the view
+    /// instance cannot be printed. <c>NotFound</c>: no such view, or a template.
+    /// <c>NoActiveView</c>: no view was given and none is active.
+    /// </summary>
+    public enum ViewRejectionKind
+    {
+        Crash,
+        Throws,
+        Product,
+        NotFound,
+        NoActiveView
+    }
+
+    /// <summary>
+    /// The structured half of a view-guard error: enough for an agent to pick
+    /// another view without parsing <c>message</c>.
+    /// </summary>
+    public sealed class ViewRejectionInfo
+    {
+        [JsonProperty("kind")]
+        [JsonConverter(typeof(StringEnumConverter))]
+        public ViewRejectionKind Kind { get; }
+
+        [JsonProperty("reason")]
+        [JsonConverter(typeof(StringEnumConverter))]
+        public ViewRejection Reason { get; }
+
+        [JsonProperty("policy")]
+        [JsonConverter(typeof(StringEnumConverter))]
+        public ViewPolicy Policy { get; }
+
+        [JsonProperty("view_type", NullValueHandling = NullValueHandling.Ignore)]
+        public string? ViewType { get; }
+
+        [JsonProperty("view_id", NullValueHandling = NullValueHandling.Ignore)]
+        public long? ViewId { get; }
+
+        [JsonProperty("eligible_view_types")]
+        public string[] EligibleViewTypes { get; }
+
+        public ViewRejectionInfo(ViewRejectionKind kind, ViewRejection reason, ViewPolicy policy,
+            string[] eligibleViewTypes, string? viewType = null, long? viewId = null)
+        {
+            Kind = kind;
+            Reason = reason;
+            Policy = policy;
+            EligibleViewTypes = eligibleViewTypes;
+            ViewType = viewType;
+            ViewId = viewId;
+        }
     }
 
     public sealed class ViewFacts
@@ -89,6 +147,22 @@ namespace RevitCliBridge.Abstractions
         private static ViewFacts IdealFacts(string viewType)
         {
             return new ViewFacts(viewType, false, true, viewType == SheetViewType, false);
+        }
+
+        /// <summary>
+        /// The <see cref="ViewRejectionKind"/> of a non-None verdict from
+        /// <see cref="Evaluate"/>. Only SpotDimensionView refuses sheets and
+        /// perspectives: NewSpotElevation faults on a perspective and throws on a
+        /// sheet, so those two are API limits rather than product choices.
+        /// </summary>
+        public static ViewRejectionKind KindOf(ViewPolicy policy, ViewRejection rejection)
+        {
+            if (policy == ViewPolicy.SpotDimensionView)
+            {
+                if (rejection == ViewRejection.Perspective) return ViewRejectionKind.Crash;
+                if (rejection == ViewRejection.Sheet) return ViewRejectionKind.Throws;
+            }
+            return ViewRejectionKind.Product;
         }
     }
 }

@@ -19,7 +19,10 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > main `c0e5bf8` (PR #158: `ViewEligibility` moved to
 > `RevitCliBridge.Abstractions`, `IViewPolicyCommand`, and
 > `eligible_view_types` in the schema — driven live on a disposable
-> Revit 2019).
+> Revit 2019); re-synced 2026-12-03 on `fix/view-rejection-kind` (issue
+> #146: a structured `rejection` with `kind` Crash/Throws/Product/
+> NotFound/NoActiveView on every view-guard refusal, enums as strings —
+> driven live on a disposable Revit 2019).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -188,7 +191,8 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    (text note, detail lines, filled region, spot elevation/coordinate)
    plus `create_dimensions`: create → re-query → ft → dry-run rollback,
    the view-eligibility matrix (plan / sheet / 3D / schedule / browser),
-   and the error ladders.
+   the `rejection` object on each refusal (`kind` Crash / Throws /
+   Product / NotFound / NoActiveView), and the error ladders.
 8. `features/view-commands.md` — the view family: create_view (six types,
    dry-run), duplicate_view, set_active_view, zoom_to_fit,
    apply_view_template, section box set/toggle, export_view,

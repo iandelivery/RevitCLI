@@ -54,17 +54,15 @@ namespace RevitCliBridge.Handlers.Annotation
             if (element is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element with ID {p.ElementId} not found.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var failure))
             {
-                if (viewError is not null)
-                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                if (rejection == ViewRejection.Perspective)
-                    return CommandResponse.Error(cmd.TaskId,
-                        $"Perspective views do not support spot dimensions. View '{view!.Name}' is a perspective.").ToJson();
-                if (rejection == ViewRejection.Sheet)
-                    return CommandResponse.Error(cmd.TaskId,
-                        $"Spot dimensions cannot be placed on sheet '{view!.Name}'. Pass a model view.").ToJson();
-                return CommandResponse.Error(cmd.TaskId, $"View '{view!.Name}' cannot carry spot dimensions.").ToJson();
+                Func<string> prose = rejection switch
+                {
+                    ViewRejection.Perspective => () => $"Perspective views do not support spot dimensions. View '{view!.Name}' is a perspective.",
+                    ViewRejection.Sheet => () => $"Spot dimensions cannot be placed on sheet '{view!.Name}'. Pass a model view.",
+                    _ => () => $"View '{view!.Name}' cannot carry spot dimensions."
+                };
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, view, failure, prose).ToJson();
             }
 
             if (element.Category is not null)

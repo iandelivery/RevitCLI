@@ -26,6 +26,28 @@ unless `--is_template true` (driven for `create_text_note` and
 | `SpotDimensionView` | `create_spot_elevation`, `create_spot_coordinate` | perspective → refuse; sheet → refuse; else printable (3D passes) | sheet: `Spot dimensions cannot be placed on sheet 'Plans'. Pass a model view.` / `Perspective views do not support spot dimensions. View 'Kitchen' is a perspective.` |
 | `AnyPrintableView` | `create_dimensions`, `isolate_elements`, `hide_elements`, `unhide_elements`, `clear_temporary_isolate` | must be printable (sheets AND 3D pass; schedules and browser rows fail) | `View 'Planting Schedule' cannot carry this operation.` / `View 'Project View' cannot carry this operation.` |
 
+Every refusal in this table, and both resolution failures (unknown or
+template id, no active view), carries a `rejection` object next to
+`message` (issue #146): `{kind, reason, policy, view_type?, view_id?,
+eligible_view_types[]}`, enums as strings, exit code 4 for every kind.
+`kind` says what to do next. `Crash`: the API faults the process for
+this view (spot dimension on a perspective). `Throws`: the API throws
+(spot dimension on a sheet). `Product`: the API would accept the view;
+the bridge refuses it by policy or because the view cannot be printed.
+`NotFound`: no view with that id, or a template. `NoActiveView`: no
+`view_id` and no active view. `reason` is the guard's verdict (`ThreeD`,
+`Sheet`, `Perspective`, `NotPrintable`; `None` on the two resolution
+failures, which also omit `view_type` and `view_id`). `policy` is the
+command's `ViewPolicy`. Live on 2019: spot persp 699851 →
+`Crash/Perspective/SpotDimensionView`, `view_type ThreeD`; spot sheet
+382617 → `Throws/Sheet/SpotDimensionView`, `DrawingSheet`; text note 3D
+960621 → `Product/ThreeD/Annotation2DWithSheet`; detail lines sheet →
+`Product/Sheet/Annotation2D`; hide on browser row 230 →
+`Product/NotPrintable/AnyPrintableView`, `view_type ProjectBrowser`;
+template 9599 and id 99999999 → `NotFound/None` with no view facts. The
+`units` echo survives on each one (`length: ft` when requested).
+`NoActiveView` is unit-tested only: `doc_open` always activates a view.
+
 `tag_rooms` on a sheet passes the gate; whether rooms can be tagged
 there was not driven.
 
@@ -123,9 +145,9 @@ Run "tn-badtype"  ($U + @("create_text_note","--view_id","312","--text","x","--x
 #   "Element <id> is not a text type."
 # view matrix:
 Run "tn-sheet"   ($U + @("create_text_note","--view_id","382617","--text","S","--x","152.4","--y","152.4"))   # exit 0, owner_view_id 382617
-Run "tn-3d"      ($U + @("create_text_note","--view_id","960621","--text","x","--x","0","--y","0"))         # exit 4 "(ThreeD)"
-Run "tn-tpl"     ($U + @("create_text_note","--view_id","9599","--text","x","--x","0","--y","0"))           # exit 4 "View with ID 9599 not found." (a view template)
-Run "tn-badview" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0"))        # exit 4 "View with ID 999999 not found."
+Run "tn-3d"      ($U + @("create_text_note","--view_id","960621","--text","x","--x","0","--y","0"))         # exit 4 "(ThreeD)"; rejection.kind "Product", reason "ThreeD"
+Run "tn-tpl"     ($U + @("create_text_note","--view_id","9599","--text","x","--x","0","--y","0"))           # exit 4 "View with ID 9599 not found." (a view template); rejection.kind "NotFound"
+Run "tn-badview" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0"))        # exit 4 "View with ID 999999 not found."; rejection.kind "NotFound"
 
 Run "dl"      ($U + @("create_detail_lines","--view_id","312","--points","0,0,0,3000,0,0,3000,2000,0,0,0,0"))
 # exit 0 "Detail lines created."; count 3, closed true, curve_ids[3]
@@ -155,8 +177,8 @@ Run "spot-q"   ($U + @("get_element_by_id","--element_id","<SPOT_ID>"))
 Run "spot-dry" ($U + @("create_spot_elevation","--view_id","312","--element_id","176804","--dry-run"))   # "[DRY-RUN] Spot elevation validated and rolled back."
 Run "spot-leader" ($U + @("create_spot_elevation","--view_id","312","--element_id","176804","--leader","true"))   # leader true
 Run "spot-3d"  ($U + @("create_spot_elevation","--view_id","960621","--element_id","176804"))              # exit 0 — 3D IS allowed
-Run "spot-sheet" ($U + @("create_spot_elevation","--view_id","382617","--element_id","176804"))            # "Spot dimensions cannot be placed on sheet 'Plans'. Pass a model view."
-Run "spot-persp" ($U + @("create_spot_elevation","--view_id","699851","--element_id","176804"))            # "Perspective views do not support spot dimensions. View 'Kitchen' is a perspective."
+Run "spot-sheet" ($U + @("create_spot_elevation","--view_id","382617","--element_id","176804"))            # "Spot dimensions cannot be placed on sheet 'Plans'. Pass a model view."; rejection.kind "Throws"
+Run "spot-persp" ($U + @("create_spot_elevation","--view_id","699851","--element_id","176804"))            # "Perspective views do not support spot dimensions. View 'Kitchen' is a perspective."; rejection.kind "Crash"
 Run "spot-noelem" ($U + @("create_spot_elevation","--view_id","312","--element_id","999999"))              # "Element with ID 999999 not found."
 Run "spot-noparam" ($U + @("create_spot_elevation","--view_id","312"))                                      # "element_id is required and must be an integer."
 Run "coord"    ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804"))   # value_string "" / lower_value_string ""
@@ -207,7 +229,13 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 - A view template never reaches a policy: the resolver answers
   `View with ID 9599 not found.` first, the same text as a missing id —
   distinguish the two with `get_views --is_template true`, and do not
-  expect a dedicated "is a template" message.
+  expect a dedicated "is a template" message. Both report
+  `rejection.kind "NotFound"`; a `NoActiveView` on a given id is a
+  regression (the first #146 build inferred the kind from a null view,
+  which holds on both failure paths).
+- Enums must stay strings. The first #146 build serialized `kind`,
+  `reason` and `policy` as integers (`"kind": 0`); an xUnit assertion on
+  a deserialized value passed anyway, so assert on the raw JSON.
 - The pass leaves many elements in the scratch model (notes, lines,
   spots, tags). Undo depth is not one per call once dry-runs and
   re-opens intervened: prove removal element by element, and rely on

@@ -62,13 +62,9 @@ namespace RevitCliBridge.Handlers.Annotation
             if (string.IsNullOrWhiteSpace(p.Text))
                 return CommandResponse.Error(cmd.TaskId, "text must be a non-empty string.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var viewError))
-            {
-                if (viewError is not null)
-                    return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
-                return CommandResponse.Error(cmd.TaskId,
-                    $"Text notes cannot be placed in view '{view!.Name}' ({view.ViewType}).").ToJson();
-            }
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, view, failure,
+                    () => $"Text notes cannot be placed in view '{view!.Name}' ({view.ViewType}).").ToJson();
 
             ElementId typeId;
             if (p.TypeId is int typeIdValue)
