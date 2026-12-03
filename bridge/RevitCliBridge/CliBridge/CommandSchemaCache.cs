@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Handlers;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -89,6 +90,10 @@ namespace RevitCliBridge
 
         public static CommandDef BuildDef(IBridgeCommand handler)
         {
+            var eligibleViewTypes = handler is IViewPolicyCommand scoped
+                ? ViewEligibility.EligibleViewTypes(scoped.ViewPolicy, HandlerUtilities.ViewTypeNames)
+                : null;
+
             return new CommandDef
             {
                 Name = handler.CommandName,
@@ -98,7 +103,8 @@ namespace RevitCliBridge
                 Aliases = handler.Aliases.Length > 0 ? handler.Aliases : null,
                 SupportsDryRun = handler.SupportsDryRun,
                 Parameters = handler.Parameters.Length > 0 ? handler.Parameters : null,
-                Examples = handler.Examples.Length > 0 ? handler.Examples : null
+                Examples = handler.Examples.Length > 0 ? handler.Examples : null,
+                EligibleViewTypes = eligibleViewTypes
             };
         }
 

@@ -5,12 +5,13 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Annotation
 {
-    public class CreateSpotCoordinateHandler : DocumentCommandBase
+    public class CreateSpotCoordinateHandler : DocumentCommandBase, IViewPolicyCommand
     {
         public override string CommandName => "create_spot_coordinate";
         public override string Description => "Creates a spot coordinate bound to the top face of one element; the face is found by a downward ray from above the element";
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
+        public ViewPolicy ViewPolicy => SpotDimensionSupport.ViewPolicy;
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => SpotDimensionSupport.FieldKinds;
         public override CommandParamSchema[] Parameters => SpotDimensionSupport.Parameters;
 

@@ -107,6 +107,7 @@ namespace RevitCliBridge.Tests
             Assert.Null(d.DomainPath);
             Assert.Null(d.Parameters);
             Assert.Null(d.Examples);
+            Assert.Null(d.EligibleViewTypes);
         }
 
         [Fact]
@@ -123,6 +124,15 @@ namespace RevitCliBridge.Tests
             Assert.DoesNotContain("\"domain_path\"", json);
             Assert.DoesNotContain("\"parameters\"", json);
             Assert.DoesNotContain("\"examples\"", json);
+            Assert.DoesNotContain("\"eligible_view_types\"", json);
+        }
+
+        [Fact]
+        public void CommandDef_EligibleViewTypes_SerializedAsArray()
+        {
+            var d = new CommandDef { Name = "create_text_note", EligibleViewTypes = new[] { "FloorPlan", "DrawingSheet" } };
+            var json = JObject.Parse(JsonConvert.SerializeObject(d));
+            Assert.Equal(new JArray("FloorPlan", "DrawingSheet"), json["eligible_view_types"]);
         }
 
         [Fact]

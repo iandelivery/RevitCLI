@@ -7,7 +7,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Creation
 {
-    public class CreateDimensionsHandler : DocumentCommandBase
+    public class CreateDimensionsHandler : DocumentCommandBase, IViewPolicyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
@@ -23,6 +23,7 @@ namespace RevitCliBridge.Handlers.Creation
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -57,7 +58,7 @@ namespace RevitCliBridge.Handlers.Creation
                 grids.Add(grid);
             }
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();

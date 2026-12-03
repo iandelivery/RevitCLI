@@ -6,12 +6,13 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Modification
 {
-    public class IsolateElementsHandler : DocumentCommandBase
+    public class IsolateElementsHandler : DocumentCommandBase, IViewPolicyCommand
     {
         public override string CommandName => "isolate_elements";
         public override string Description => "Temporarily isolates elements in a view (all other elements are hidden)";
         public override string Category => "UI";
         public override bool SupportsDryRun => true;
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -31,7 +32,7 @@ namespace RevitCliBridge.Handlers.Modification
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();

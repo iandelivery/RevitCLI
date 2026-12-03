@@ -11,6 +11,8 @@ Plugin SDK for [RevitCliBridge](https://github.com/iandelivery/RevitCLI) — imp
 | `CommandResponse` | Response model with `Success`/`Error` factories and `ToJson()`. |
 | `CommandParamSchema` | Parameter metadata (type, required, default, enum values, deprecation, sensitive, unit kind) published via the schema endpoint. |
 | `CommandDef` / `CommandSchema` | Models of the `GET /api/commands` schema response. |
+| `IViewPolicyCommand` | Optional capability: declares the `ViewPolicy` a command's view parameter is gated by. The bridge publishes it as `eligible_view_types` in the schema. |
+| `ViewPolicy` / `ViewEligibility` | Revit-free view guard. `ViewEligibility.Evaluate(policy, ViewFacts)` is the check; `EligibleViewTypes` derives the schema list from it. |
 | `ParamAttribute` + `ParameterBinder` | Typed binding from the raw parameters dictionary to a POCO (`Bind<T>`); throws `MissingParameterException` / `ParameterTypeException`. |
 | `PagedResult<T>` + `PagedResultBuilder` | Paging helper (`limit`/`offset` parsing, clamping, `has_more`). |
 | `CommandNameResolver` | Command-name resolution: `@version` splitting, domain paths, underscore reversal. |

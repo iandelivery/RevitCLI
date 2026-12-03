@@ -8,7 +8,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Annotation
 {
-    public class CreateDetailLinesHandler : DocumentCommandBase
+    public class CreateDetailLinesHandler : DocumentCommandBase, IViewPolicyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
@@ -26,6 +26,7 @@ namespace RevitCliBridge.Handlers.Annotation
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
+        public ViewPolicy ViewPolicy => ViewPolicy.Annotation2D;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -49,7 +50,7 @@ namespace RevitCliBridge.Handlers.Annotation
 
             bool close = HandlerUtilities.GetBoolOrNull(parameters, "close") ?? false;
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2D, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();

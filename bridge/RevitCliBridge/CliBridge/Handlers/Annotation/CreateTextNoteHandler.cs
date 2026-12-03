@@ -6,7 +6,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Annotation
 {
-    public class CreateTextNoteHandler : DocumentCommandBase
+    public class CreateTextNoteHandler : DocumentCommandBase, IViewPolicyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
@@ -23,6 +23,7 @@ namespace RevitCliBridge.Handlers.Annotation
         public override string Category => "Create";
         public override bool SupportsDryRun => true;
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
+        public ViewPolicy ViewPolicy => ViewPolicy.Annotation2DWithSheet;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -61,7 +62,7 @@ namespace RevitCliBridge.Handlers.Annotation
             if (string.IsNullOrWhiteSpace(p.Text))
                 return CommandResponse.Error(cmd.TaskId, "text must be a non-empty string.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2DWithSheet, out var view, out var rejection, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();

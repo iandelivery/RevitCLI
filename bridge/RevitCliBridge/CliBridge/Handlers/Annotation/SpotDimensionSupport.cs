@@ -8,6 +8,8 @@ namespace RevitCliBridge.Handlers.Annotation
 {
     internal static class SpotDimensionSupport
     {
+        internal static ViewPolicy ViewPolicy => ViewPolicy.SpotDimensionView;
+
         internal static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
             {
@@ -52,7 +54,7 @@ namespace RevitCliBridge.Handlers.Annotation
             if (element is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element with ID {p.ElementId} not found.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.SpotDimensionView, out var view, out var rejection, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
