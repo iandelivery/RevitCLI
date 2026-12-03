@@ -35,8 +35,10 @@
   --offset]` → `{category,param_name,param_operator,count,has_more,
   limit,offset,elements[]}`; `param_value` is required for every
   operator except `empty` (exit 4 "Missing 'param_value' parameter."),
-  and an unknown operator is NOT rejected — it matches nothing (exit 0,
-  count 0).
+  and an unknown operator is NOT rejected — it silently behaves as eq
+  (live 2026-12-03: `greater_than` with `Base Offset` 0 returned the same
+  31 walls as `eq`; an earlier "matches nothing" note misread a count-0
+  result).
 - Mutate — `create_wall` (`start_x/start_y/end_x/end_y/level_id`, optional
   `height`, unit-converted and applied to `WALL_USER_HEIGHT_PARAM` inside
   the transaction). Omitted `height` → the wall type height (4000 in the

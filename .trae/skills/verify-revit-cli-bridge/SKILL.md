@@ -15,7 +15,11 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > `create_dimensions --dry-run` returns its result, `create_filled_region
 > loops` is a typed nested length array, `ViewPlan.Create` argument order,
 > up-front view guards, `unhide_elements` as its own command, 111
-> commands, `features/view-commands.md`).
+> commands, `features/view-commands.md`); re-synced 2026-12-03 against
+> main `c0e5bf8` (PR #158: `ViewEligibility` moved to
+> `RevitCliBridge.Abstractions`, `IViewPolicyCommand`, and
+> `eligible_view_types` in the schema — driven live on a disposable
+> Revit 2019).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 

@@ -6,7 +6,13 @@ All five live in `bridge\RevitCliBridge\CliBridge\Handlers\Annotation\`,
 support `--dry-run` (`"[DRY-RUN] <thing> validated and rolled back."`,
 the response carries `dry_run:true` and an id that must NOT exist
 afterwards), and share one view gate (`HandlerUtilities.TryResolveView`
-→ `ViewEligibility.Evaluate`, `CliBridge\ViewEligibility.cs`). A
+→ `ViewEligibility.Evaluate`, `RevitCliBridge.Abstractions\ViewEligibility.cs`
+— moved from CliBridge by PR #158, which also added `IViewPolicyCommand`:
+every guarded handler declares a `ViewPolicy` property and passes it to
+the gate, and the schema publishes that same policy as
+`eligible_view_types` per command, derived by
+`ViewEligibility.EligibleViewTypes` over `HandlerUtilities.ViewTypeNames`).
+A
 view-TEMPLATE id is refused before any policy runs, with the generic
 `View with ID 9599 not found.` — 9599 "Architectural Reflected Ceiling
 Plan" is one of the rac sample's nine templates, hidden from `get_views`
