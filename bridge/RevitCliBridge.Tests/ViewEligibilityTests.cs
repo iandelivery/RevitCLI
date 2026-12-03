@@ -183,5 +183,31 @@ namespace RevitCliBridge.Tests
                 Assert.Equal(admitted, eligible);
             }
         }
+
+        public class RejectionKind
+        {
+            [Fact]
+            public void Spot_Perspective_IsCrash()
+            {
+                Assert.Equal(ViewRejectionKind.Crash, ViewEligibility.KindOf(ViewPolicy.SpotDimensionView, ViewRejection.Perspective));
+            }
+
+            [Fact]
+            public void Spot_Sheet_IsThrows()
+            {
+                Assert.Equal(ViewRejectionKind.Throws, ViewEligibility.KindOf(ViewPolicy.SpotDimensionView, ViewRejection.Sheet));
+            }
+
+            [Theory]
+            [InlineData(ViewPolicy.SpotDimensionView, ViewRejection.NotPrintable)]
+            [InlineData(ViewPolicy.Annotation2D, ViewRejection.Sheet)]
+            [InlineData(ViewPolicy.Annotation2D, ViewRejection.ThreeD)]
+            [InlineData(ViewPolicy.Annotation2DWithSheet, ViewRejection.ThreeD)]
+            [InlineData(ViewPolicy.AnyPrintableView, ViewRejection.NotPrintable)]
+            public void EverythingElse_IsProduct(ViewPolicy policy, ViewRejection rejection)
+            {
+                Assert.Equal(ViewRejectionKind.Product, ViewEligibility.KindOf(policy, rejection));
+            }
+        }
     }
 }

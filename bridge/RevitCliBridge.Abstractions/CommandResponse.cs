@@ -31,6 +31,14 @@ namespace RevitCliBridge.Abstractions
         [JsonProperty("resolved_failures", NullValueHandling = NullValueHandling.Ignore)]
         public IReadOnlyList<string>? ResolvedFailures { get; set; }
 
+        /// <summary>
+        /// Present only when a view guard refused the command's view; carries
+        /// the rejection kind, the policy, the refused view, and the view types
+        /// the command does accept.
+        /// </summary>
+        [JsonProperty("rejection", NullValueHandling = NullValueHandling.Ignore)]
+        public ViewRejectionInfo? Rejection { get; set; }
+
         public static CommandResponse Success(string taskId, object? data, string message = "Success",
             IReadOnlyList<string>? resolvedFailures = null) =>
             new CommandResponse { TaskId = taskId, Status = "success", Message = message, Data = data,
@@ -56,6 +64,9 @@ namespace RevitCliBridge.Abstractions
 
         public static CommandResponse Error(string taskId, string message, string? errorDetails = null) =>
             new CommandResponse { TaskId = taskId, Status = "error", Message = message, ErrorDetails = errorDetails };
+
+        public static CommandResponse ViewRejected(string taskId, string message, ViewRejectionInfo rejection) =>
+            new CommandResponse { TaskId = taskId, Status = "error", Message = message, Rejection = rejection };
 
         public string ToJson() => JsonConvert.SerializeObject(this);
     }
