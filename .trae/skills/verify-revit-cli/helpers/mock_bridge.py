@@ -29,7 +29,7 @@ UNITS = {
     "allowed": {
         "length": ["mm", "cm", "m", "ft", "in"],
         "area": ["m2", "mm2", "ft2"],
-        "volume": ["m3", "mm3", "ft3", "l"],
+        "volume": ["m3", "cm3", "mm3", "ft3", "in3", "l"],
         "angle": ["deg", "rad"],
     },
 }

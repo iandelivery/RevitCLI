@@ -276,7 +276,7 @@ revit-cli.exe llms
 
 ### 单位契约
 
-命令遵循**单位契约（units contract）**：Agent 永远不会接触到 Revit 内部单位。命令接收和返回的每一个带量纲的数值，都以请求所指定单位的种类（kind）表达；每个响应都携带 `units` 回显字段，标明所用的单位。规范默认值：`length=mm`、`area=m2`、`volume=m3`、`angle=deg`；各 kind 允许的单位：长度 `mm cm m ft in`、面积 `m2 mm2 ft2`、体积 `m3 mm3 ft3 l`、角度 `deg rad`。
+命令遵循**单位契约（units contract）**：Agent 永远不会接触到 Revit 内部单位。命令接收和返回的每一个带量纲的数值，都以请求所指定单位的种类（kind）表达；每个响应都携带 `units` 回显字段，标明所用的单位。规范默认值：`length=mm`、`area=m2`、`volume=m3`、`angle=deg`；各 kind 允许的单位：长度 `mm cm m ft in`、面积 `m2 mm2 ft2`、体积 `m3 cm3 mm3 ft3 in3 l`、角度 `deg rad`。
 
 通过 `--units` 按次调用选择单位：可重复的 kind=unit 键值对（`--units length=ft --units angle=rad`），或 `--units project` 跟随当前文档的十进制显示单位（用 `get_units` 查询）。输出四舍五入到 3 位小数；输入永不取整。命令 schema 为每个带量纲的参数声明 `unit_kind`，`get_parameters` 逐参数报告其 `unit_kind`（契约暂不换算的 spec 报告为 `raw`，例如流量、压力）。`execute_raw` 脚本不经过契约，直接以内部英尺与 Revit API 交互。
 

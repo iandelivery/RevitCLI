@@ -100,7 +100,7 @@ revit-cli.exe create_wall --start-x 0 --start-y 0 --end-x 5000 --end-y 0 -l 3001
 
 ## Units
 
-Commands speak the **units contract**: an agent never sees a Revit internal unit. Every dimensional argument and response value is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`; allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 mm3 ft3 l`, angle `deg rad`.
+Commands speak the **units contract**: an agent never sees a Revit internal unit. Every dimensional argument and response value is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`; allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 cm3 mm3 ft3 in3 l`, angle `deg rad`.
 
 Choose units per invocation with the `--units` flag — repeatable `kind=unit` pairs, or `project` to follow the active document's decimal display units (`get_units` reports them):
 
