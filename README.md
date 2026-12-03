@@ -303,7 +303,7 @@ stdout carries the result JSON only. Progress lines, `task_id`, and error payloa
 
 ### Units
 
-Commands speak the **units contract**: an agent never sees a Revit internal unit. Every dimensional value a command takes or returns is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`; allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 mm3 ft3 l`, angle `deg rad`.
+Commands speak the **units contract**: an agent never sees a Revit internal unit. Every dimensional value a command takes or returns is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`; allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 cm3 mm3 ft3 in3 l`, angle `deg rad`.
 
 Choose per invocation with `--units`: repeatable kind=unit pairs (`--units length=ft --units angle=rad`) or `--units project` to follow the active document's decimal display units (query them with `get_units`). Outputs round to 3 decimals; inputs are never rounded. Command schemas declare `unit_kind` per dimensional parameter, and `get_parameters` reports each parameter's `unit_kind` (`raw` when the contract does not convert that spec yet, e.g. flow or pressure). `execute_raw` scripts bypass the contract and talk to the Revit API directly in internal feet.
 

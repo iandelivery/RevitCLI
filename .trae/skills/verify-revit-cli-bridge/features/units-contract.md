@@ -3,9 +3,9 @@
 ## Sub-features
 
 - Vocabulary — kinds `length/area/volume/angle`; canonical `mm/m2/m3/deg`;
-  allowed: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 mm3 ft3 l`,
-  angle `deg rad`. (`raw` is a `unit_kind` label on unconverted parameter
-  specs, NOT a valid `units`-map kind — `{"raw": "x"}` is rejected.)
+  allowed: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 cm3 mm3
+  ft3 in3 l`, angle `deg rad`. (`raw` is a `unit_kind` label on unconverted
+  parameter specs, NOT a valid `units`-map kind — `{"raw": "x"}` is rejected.)
 - Request side — top-level `units` = map (per-kind overrides) or the
   string `"project"` (needs an active document; the echo then carries
   the RESOLVED project kinds, which on the mm-based sample models equal

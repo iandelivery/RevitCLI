@@ -23,8 +23,8 @@ request unit of its kind, and every response echoes the effective units in
 its `units` envelope field.
 
 - Canonical units: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`.
-  Allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume
-  `m3 mm3 ft3 l`, angle `deg rad`.
+  Allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`,
+  volume `m3 cm3 mm3 ft3 in3 l`, angle `deg rad`.
 - A request chooses units with the top-level `units` field: a kind-to-unit
   map, or the string `project` to follow the active document's decimal
   display units (`get_units` reports them).

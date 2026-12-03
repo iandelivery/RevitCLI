@@ -36,7 +36,7 @@ Beyond these, the bridge exposes **70+ high-level commands** (walls/doors/window
 
 ## Units
 
-The units contract: an agent never sees a Revit internal unit. Every dimensional argument and response value of a high-level command is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`; allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 mm3 ft3 l`, angle `deg rad`.
+The units contract: an agent never sees a Revit internal unit. Every dimensional argument and response value of a high-level command is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`; allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 cm3 mm3 ft3 in3 l`, angle `deg rad`.
 
 Choose units per invocation with the `--units` global flag: repeatable `kind=unit` pairs (`--units length=ft --units angle=rad`) or `--units project` to follow the active document's decimal display units (query them with `get_units`). Without the flag, canonical units apply. Outputs round to 3 decimals; inputs are never rounded. Command schemas declare `unit_kind` per dimensional parameter, and `get_parameters` reports each parameter's `unit_kind` (`raw` when the contract does not convert that spec yet).
 

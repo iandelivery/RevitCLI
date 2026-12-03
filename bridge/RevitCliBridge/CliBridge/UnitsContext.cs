@@ -175,9 +175,9 @@ namespace RevitCliBridge
                 DisplayUnitType.DUT_SQUARE_MILLIMETERS => "mm2",
                 DisplayUnitType.DUT_SQUARE_FEET => "ft2",
                 DisplayUnitType.DUT_CUBIC_METERS => "m3",
-                DisplayUnitType.DUT_CUBIC_CENTIMETERS => "mm3",
+                DisplayUnitType.DUT_CUBIC_CENTIMETERS => "cm3",
                 DisplayUnitType.DUT_CUBIC_FEET => "ft3",
-                DisplayUnitType.DUT_CUBIC_INCHES => "l",
+                DisplayUnitType.DUT_CUBIC_INCHES => "in3",
                 DisplayUnitType.DUT_DECIMAL_DEGREES => "deg",
                 DisplayUnitType.DUT_RADIANS => "rad",
                 _ => canonical
@@ -209,9 +209,9 @@ namespace RevitCliBridge
             if (unit == UnitTypeId.SquareMillimeters) return "mm2";
             if (unit == UnitTypeId.SquareFeet) return "ft2";
             if (unit == UnitTypeId.CubicMeters) return "m3";
-            if (unit == UnitTypeId.CubicCentimeters) return "mm3";
+            if (unit == UnitTypeId.CubicCentimeters) return "cm3";
             if (unit == UnitTypeId.CubicFeet) return "ft3";
-            if (unit == UnitTypeId.CubicInches) return "l";
+            if (unit == UnitTypeId.CubicInches) return "in3";
             if (unit == UnitTypeId.Degrees) return "deg";
             if (unit == UnitTypeId.Radians) return "rad";
             return canonical;

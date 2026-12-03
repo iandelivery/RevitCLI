@@ -89,6 +89,31 @@ namespace RevitCliBridge.Tests
             }
 
             [Fact]
+            public void Volume_OneCm3IsOneThousandMm3()
+            {
+                Assert.True(UnitContracts.IsAllowedUnit(UnitKinds.Volume, "cm3"));
+                var cm3 = UnitContracts.ToInternal(UnitKinds.Volume, "cm3", 1.0);
+                var mm3 = UnitContracts.ToInternal(UnitKinds.Volume, "mm3", 1000.0);
+                Assert.Equal(mm3, cm3, 12);
+            }
+
+            [Fact]
+            public void Volume_OneIn3IsOneTwelfthCubedFt3()
+            {
+                Assert.True(UnitContracts.IsAllowedUnit(UnitKinds.Volume, "in3"));
+                var in3 = UnitContracts.ToInternal(UnitKinds.Volume, "in3", 1728.0);
+                var ft3 = UnitContracts.ToInternal(UnitKinds.Volume, "ft3", 1.0);
+                Assert.Equal(ft3, in3, 12);
+            }
+
+            [Fact]
+            public void Volume_OneLiterIsSixtyOneIn3()
+            {
+                var l = UnitContracts.ToInternal(UnitKinds.Volume, "l", 1.0);
+                Assert.Equal(61.024, UnitContracts.FromInternal(UnitKinds.Volume, "in3", l), 3);
+            }
+
+            [Fact]
             public void Area_OneSquareMeterInSquareFeet()
             {
                 Assert.Equal(1.0 / (0.3048 * 0.3048), UnitContracts.ToInternal(UnitKinds.Area, "m2", 1.0), 9);

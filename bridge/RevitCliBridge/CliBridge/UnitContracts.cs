@@ -44,6 +44,8 @@ namespace RevitCliBridge
         private const double SquareFeetPerSquareMeter = FeetPerMeter * FeetPerMeter;
         private const double CubicFeetPerCubicMeter = FeetPerMeter * FeetPerMeter * FeetPerMeter;
         private const double CubicFeetPerLiter = 0.001 * CubicFeetPerCubicMeter;
+        private const double CubicFeetPerCubicCentimeter = CubicFeetPerCubicMeter / 1_000_000.0;
+        private const double CubicFeetPerCubicInch = 1.0 / (12.0 * 12.0 * 12.0);
 
         private static readonly Dictionary<string, string> Canonical =
             new Dictionary<string, string>(StringComparer.Ordinal)
@@ -74,8 +76,10 @@ namespace RevitCliBridge
                 [UnitKinds.Volume] = new Dictionary<string, double>(StringComparer.Ordinal)
                 {
                     ["m3"] = CubicFeetPerCubicMeter,
+                    ["cm3"] = CubicFeetPerCubicCentimeter,
                     ["mm3"] = 1.0 / (304.8 * 304.8 * 304.8),
                     ["ft3"] = 1.0,
+                    ["in3"] = CubicFeetPerCubicInch,
                     ["l"] = CubicFeetPerLiter
                 },
                 [UnitKinds.Angle] = new Dictionary<string, double>(StringComparer.Ordinal)
