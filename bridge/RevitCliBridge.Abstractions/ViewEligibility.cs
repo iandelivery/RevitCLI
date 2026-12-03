@@ -1,4 +1,4 @@
-namespace RevitCliBridge
+namespace RevitCliBridge.Abstractions
 {
     public enum ViewPolicy
     {
