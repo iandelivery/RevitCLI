@@ -7,9 +7,9 @@ dimension in a perspective view, faults the process. Before the guard,
 each handler found out at the call site, and the error that reached the
 caller was whatever Revit said.
 
-This page explains how the guard works today, where it falls short, and
-the rework that closes the three open issues about it. It is a design
-document. The code it describes does not exist yet.
+This page explains how the guard works, where it fell short, and the
+rework that closed the three open issues about it. The rework is
+implemented. The page describes the shipped design.
 
 ## How the guard works today
 
@@ -99,7 +99,7 @@ inherits it. `Annotation2D` publishes eighteen eligible view types when
 the matrix supports a handful of plan-like kinds and, for some calls,
 orthographic 3D.
 
-## Where the guard falls short
+## Where the guard fell short
 
 Three open issues describe the gaps. Each one traces to a decision that
 was reasonable when it was made and no longer holds.
@@ -182,65 +182,65 @@ moves the command onto the shared resolver so that the refusal carries a
 
 ## The rework
 
-The rework makes three changes. Each one closes one issue and makes the
+The rework made three changes. Each one closes one issue and makes the
 guard smaller or stricter, never larger.
 
 ### Fail closed on an unknown policy
 
 `Evaluate` throws `ArgumentOutOfRangeException` for a policy it does not
-name. The `default` branch goes away. A fifth policy that forgets a case
+name. The `default` branch is gone. A fifth policy that forgets a case
 fails at the first call in a test, not in a user's Revit session.
 
-`EligibleViewTypes` stops deriving the list from `IdealFacts`. Each
-policy names the view types it admits as a table, and the table holds
-only measured types. The list shrinks from eighteen entries to the
-handful the matrix supports, and `Schedule` leaves the `Annotation2D`
-list. The table is the same artifact for every policy, so a reviewer
-compares it to the matrix row by row.
+`EligibleViewTypes` stopped deriving the list from `IdealFacts` for the
+three constrained policies. Each reads a table of the view types the
+matrix measured. The `Annotation2D` list dropped from eighteen entries
+to eight, and `Schedule` left every constrained list.
+`AnyPrintableView` keeps the derived list, because its run-time rule is
+`CanBePrinted` alone and that fact is real for any view. A measured
+table there would make the schema lie about views the guard admits.
 
 ### Let the policy answer for templates
 
-`TryResolveView` stops checking `IsTemplate`. It passes the template into
-`ViewFacts` and lets `Evaluate` return `ViewRejection.Template`, which it
-already does. `ViewRejected` then builds the message from the verdict.
-The handler loses a check and the caller gains a real answer.
-`ViewRejectionKind` gains no value. `Template` travels in `reason`, and
-`kind` stays `Product`. The bridge refuses a template by its own choice
-before any Revit call. Revit is not consistent about templates, so
-`Throws` would be a claim the matrix does not support. The #148 run
-shows a template exported by `export_view` and refused by
-`export_element_snapshot`.
+`TryResolveView` no longer checks `IsTemplate`. It passes the template
+into `ViewFacts` and `Evaluate` returns `ViewRejection.Template`.
+`ViewRejected` answers a Template verdict with a shared message that
+names the id, so no handler repeats the wording. `ViewRejectionKind`
+gained no value. `Template` travels in `reason`, and `kind` stays
+`Product`. The bridge refuses a template by its own choice before any
+Revit call. Revit is not consistent about templates, so `Throws` would
+be a claim the matrix does not support. The #148 run shows a template
+exported by `export_view` and refused by `export_element_snapshot`.
 
-This is the smallest change that closes #149. The alternative, a new
-`ViewRejectionKind.Template`, changes the enum that the client already
-parses and buys nothing that `reason` does not carry.
+The alternative, a new `ViewRejectionKind.Template`, would change the
+enum that the client already parses and buy nothing that `reason` does
+not carry.
 
 ### One resolver for every view-taking command
 
-The seven commands above move to `TryResolveView`. Each one declares the
-policy it needs, and `AnyPrintableView` fits all seven. The #148 run
-shows Revit refusing a template for each command that reached the API,
-including `duplicate_view`, so none of them needs a policy that admits a
-template. A template is not a printable view, and `Evaluate` returns
-`Template` before any policy runs.
+Five commands moved onto `TryResolveView` and implement
+`IViewPolicyCommand` with `AnyPrintableView`, so their schemas publish
+`eligible_view_types`. Two of them needed a second resolver shape.
+`get_element_boxes` and `get_symbol_instances` treat a missing
+`view_id` as meaningful, model space or whole document, while the
+resolver's missing case falls back to the active view. They use
+`HandlerUtilities.TryResolveOptionalView`, which keeps the view null
+when no id is given and judges an explicit id under the policy.
 
-`get_symbol_instances` and `set_active_view` stop leaking `Parameter
-name:` text without a second fix. The guard refuses the template before
-the Revit call that throws.
-
-`export_view` and `zoom_to_fit` read the active view. The resolver already
-handles a null `view_id` by reading `doc.ActiveView`, so they fit the
-same path.
+`set_active_view` and `export_view` resolve by name as well as id, so
+they keep their lookups and route refusals through `ViewRejected`. A
+template active view is refused for `export_view`. Neither implements
+`IViewPolicyCommand`, because its name path bypasses the policy and an
+advertised `eligible_view_types` list would overclaim.
 
 ## What the rework does not do
 
-The unmeasured view types stay unmeasured. The policy still admits a
-Legend or a DraftingView at run time through `CanBePrinted`, because the
-guard has no other fact to use. What changes is that the schema stops
-advertising them. Closing the run-time gap needs a second probe over the
-seventeen unprobed view types, and that probe is a separate piece of work
-with its own matrix. When it lands, its rows go into the per-policy
-tables and the lists grow again, one measured type at a time.
+The unmeasured view types stay unmeasured. A constrained policy refuses
+an unmeasured type at run time, because it is off the table, and
+`AnyPrintableView` still admits one through `CanBePrinted`, because that
+fact is real. Closing the remaining gap needs a second probe over the
+seventeen unprobed view types. When it lands, its rows go into the
+per-policy tables and the constrained lists grow again, one measured
+type at a time.
 
 The geometry-dependent throws stay where they are. A detail line off the
 section plane is still a Revit error after the guard passes. The guard
@@ -250,7 +250,7 @@ cannot see geometry and should not try.
 
 The unit suite covers the policy. `ViewEligibilityTests` in
 `RevitCliBridge.Tests` asserts every verdict for every policy. The
-rework adds one test per change.
+rework added one test per change.
 
 1. `Evaluate` with a policy value outside the enum throws
    `ArgumentOutOfRangeException`.

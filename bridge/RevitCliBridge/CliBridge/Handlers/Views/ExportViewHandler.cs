@@ -43,6 +43,9 @@ namespace RevitCliBridge.Handlers.Views
             var activeView = doc.ActiveView;
             if (activeView is null)
                 return CommandResponse.Error(cmd.TaskId, "No active view.").ToJson();
+            if (activeView.IsTemplate)
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, ViewRejection.Template, activeView, null,
+                    () => $"View '{activeView.Name}' cannot be exported.").ToJson();
 
             string? viewNameParam = HandlerUtilities.GetStringOrNull(parameters, "view_name");
             Autodesk.Revit.DB.View targetView = activeView;

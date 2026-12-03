@@ -8,8 +8,10 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class ZoomToFitHandler : DocumentCommandBase
+    public class ZoomToFitHandler : DocumentCommandBase, IViewPolicyCommand
     {
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
+
         public override string CommandName => "zoom_to_fit";
         public override string Description => "Zooms the active view to fit all elements";
         public override string Category => "UI";
@@ -33,13 +35,11 @@ namespace RevitCliBridge.Handlers.Views
             if (uiDoc is null)
                 return CommandResponse.Error(cmd.TaskId, "No active document.").ToJson();
 
-            var activeView = doc.ActiveView;
-            if (activeView is null)
-                return CommandResponse.Error(cmd.TaskId, "No active view.").ToJson();
-
-            if (!activeView.CanBePrinted)
-                return CommandResponse.Error(cmd.TaskId,
-                    $"View '{activeView.Name}' ({activeView.ViewType}) is not a graphical view; there is nothing to zoom.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView,
+                    out var activeView, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, activeView, failure,
+                    () => $"View '{activeView!.Name}' ({activeView!.ViewType}) is not a graphical view; there is nothing to zoom.").ToJson();
+            var view = activeView!;
 
             int? elementId = HandlerUtilities.GetIntOrNull(parameters, "element_id");
             var elementIds = HandlerUtilities.GetIntArrayOrNull(parameters, "element_ids");
@@ -47,7 +47,7 @@ namespace RevitCliBridge.Handlers.Views
             if (elementId is null && (elementIds is null || elementIds.Length == 0))
             {
                 var uiView = uiDoc.GetOpenUIViews()
-                    .FirstOrDefault(v => v.ViewId == activeView.Id);
+                    .FirstOrDefault(v => v.ViewId == view.Id);
                 if (uiView is null)
                     return CommandResponse.Error(cmd.TaskId, "Active view is not open in the UI.").ToJson();
 

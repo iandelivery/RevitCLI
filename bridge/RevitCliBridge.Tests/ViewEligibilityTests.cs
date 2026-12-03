@@ -1,4 +1,5 @@
 using RevitCliBridge.Abstractions;
+using System;
 using System.Linq;
 using Xunit;
 
@@ -26,6 +27,15 @@ namespace RevitCliBridge.Tests
             public void EveryPolicy_RejectsTemplates(ViewPolicy policy)
             {
                 Assert.Equal(ViewRejection.Template, ViewEligibility.Evaluate(policy, Facts(template: true, printable: false)));
+            }
+
+            [Fact]
+            public void TemplateMessage_NamesTheTemplate()
+            {
+                var msg = ViewEligibility.TemplateMessage(9599);
+                Assert.Contains("9599", msg);
+                Assert.Contains("template", msg);
+                Assert.DoesNotContain("not found", msg);
             }
         }
 
@@ -170,22 +180,46 @@ namespace RevitCliBridge.Tests
                 Assert.DoesNotContain("DrawingSheet", eligible);
             }
 
+            [Fact]
+            public void AnyPrintableView_AdmitsEveryPrintableType()
+            {
+                Assert.Equal(RevitViewTypes, ViewEligibility.EligibleViewTypes(ViewPolicy.AnyPrintableView, RevitViewTypes));
+            }
+
             [Theory]
-            [InlineData(ViewPolicy.AnyPrintableView)]
             [InlineData(ViewPolicy.Annotation2D)]
             [InlineData(ViewPolicy.Annotation2DWithSheet)]
             [InlineData(ViewPolicy.SpotDimensionView)]
-            public void EveryPolicy_ListsExactlyTheTypesTheGuardAdmits(ViewPolicy policy)
+            public void ConstrainedPolicies_ListOnlyMeasuredTypes(ViewPolicy policy)
             {
                 var eligible = ViewEligibility.EligibleViewTypes(policy, RevitViewTypes);
-                var admitted = RevitViewTypes.Where(name =>
-                    ViewEligibility.Evaluate(policy, Facts(name, sheet: name == "DrawingSheet")) == ViewRejection.None);
-                Assert.Equal(admitted, eligible);
+                Assert.DoesNotContain("Schedule", eligible);
+                Assert.DoesNotContain("Legend", eligible);
+                Assert.DoesNotContain("Rendering", eligible);
+                Assert.DoesNotContain("Walkthrough", eligible);
+                Assert.DoesNotContain("Report", eligible);
+            }
+
+            [Theory]
+            [InlineData(ViewPolicy.Annotation2D, new[] { "FloorPlan", "Section", "Detail" })]
+            [InlineData(ViewPolicy.Annotation2DWithSheet, new[] { "FloorPlan", "DrawingSheet" })]
+            [InlineData(ViewPolicy.SpotDimensionView, new[] { "FloorPlan", "ThreeD" })]
+            public void ConstrainedPolicies_KeepMeasuredTypes(ViewPolicy policy, string[] keep)
+            {
+                var eligible = ViewEligibility.EligibleViewTypes(policy, RevitViewTypes);
+                Assert.Equal(keep, keep.Where(k => eligible.Contains(k)).ToArray());
             }
         }
 
         public class RejectionKind
         {
+            [Fact]
+            public void UnknownPolicy_Throws()
+            {
+                Assert.ThrowsAny<ArgumentOutOfRangeException>(() =>
+                    ViewEligibility.Evaluate((ViewPolicy)99, Facts()));
+            }
+
             [Fact]
             public void Spot_Perspective_IsCrash()
             {

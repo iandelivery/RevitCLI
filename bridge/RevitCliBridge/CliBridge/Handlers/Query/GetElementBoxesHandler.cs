@@ -6,8 +6,10 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetElementBoxesHandler : DocumentCommandBase
+    public class GetElementBoxesHandler : DocumentCommandBase, IViewPolicyCommand
     {
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
+
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
             {
@@ -42,18 +44,13 @@ namespace RevitCliBridge.Handlers.Query
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            Autodesk.Revit.DB.View? view = null;
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId.HasValue)
-            {
-                view = doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as Autodesk.Revit.DB.View;
-                if (view is null)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
-                if (view.IsTemplate)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is a view template and has no bounding box space.").ToJson();
-            }
+            if (!HandlerUtilities.TryResolveOptionalView(doc, parameters, ViewPolicy.AnyPrintableView,
+                    out var view, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, view, failure,
+                    () => $"View '{view!.Name}' ({view.ViewType}) is not a printable view.").ToJson();
 
             string space = view is null ? "model" : "view";
+            long? viewId = view is null ? null : ElementIdCompat.ValueOf(view.Id);
             var elements = new List<object>();
 
             foreach (var id in elementIds.Distinct())

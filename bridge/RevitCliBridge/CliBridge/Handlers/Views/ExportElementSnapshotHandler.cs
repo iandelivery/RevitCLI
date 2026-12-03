@@ -8,8 +8,10 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class ExportElementSnapshotHandler : DocumentCommandBase
+    public class ExportElementSnapshotHandler : DocumentCommandBase, IViewPolicyCommand
     {
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
+
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
             {
@@ -73,25 +75,11 @@ namespace RevitCliBridge.Handlers.Views
             }
 
             Autodesk.Revit.DB.View targetView;
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
-            if (viewId.HasValue)
-            {
-                targetView = (doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as Autodesk.Revit.DB.View)!;
-                if (targetView is null)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
-                if (targetView.IsTemplate)
-                    return CommandResponse.Error(cmd.TaskId, "The specified view is a view template.").ToJson();
-            }
-            else
-            {
-                targetView = doc.ActiveView;
-                if (targetView is null)
-                    return CommandResponse.Error(cmd.TaskId, "No active view.").ToJson();
-            }
-
-            if (!targetView.CanBePrinted)
-                return CommandResponse.Error(cmd.TaskId,
-                    $"View '{targetView.Name}' ({targetView.ViewType}) cannot be exported as an image.").ToJson();
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView,
+                    out var resolved, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, resolved, failure,
+                    () => $"View '{resolved!.Name}' ({resolved.ViewType}) cannot be exported as an image.").ToJson();
+            targetView = resolved!;
 
             string fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type") ?? "png";
             string dpiStr = HandlerUtilities.GetStringOrNull(parameters, "dpi") ?? "300";

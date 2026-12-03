@@ -40,13 +40,11 @@ namespace RevitCliBridge.Handlers.Views
 
             if (viewId is not null)
             {
-                if (doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) is not View view)
-                    return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
-
-                if (view.IsTemplate)
-                    return CommandResponse.Error(cmd.TaskId, $"View with ID {viewId.Value} is a view template and cannot be activated.").ToJson();
-
-                targetView = view;
+                if (!HandlerUtilities.TryResolveOptionalView(doc, parameters, ViewPolicy.AnyPrintableView,
+                        out var resolved, out var rejection, out var failure))
+                    return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, resolved, failure,
+                        () => $"View '{resolved!.Name}' ({resolved.ViewType}) is not a printable view.").ToJson();
+                targetView = resolved;
             }
             else if (!string.IsNullOrEmpty(viewName))
             {
