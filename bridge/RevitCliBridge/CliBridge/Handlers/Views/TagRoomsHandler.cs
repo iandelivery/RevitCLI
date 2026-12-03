@@ -39,8 +39,8 @@ namespace RevitCliBridge.Handlers.Views
             var roomIds = HandlerUtilities.GetIntArrayOrNull(parameters, "room_ids");
             int? tagTypeId = HandlerUtilities.GetIntOrNull(parameters, "tag_type_id");
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var activeView, out var rejection, out var viewError))
-                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, activeView, viewError,
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var activeView, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, activeView, failure,
                     () => $"Room tags cannot be placed in view '{activeView!.Name}' ({activeView.ViewType}).").ToJson();
 
             var rooms = ResolveRooms(doc, roomIds);

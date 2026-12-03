@@ -50,8 +50,8 @@ namespace RevitCliBridge.Handlers.Annotation
 
             bool close = HandlerUtilities.GetBoolOrNull(parameters, "close") ?? false;
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var viewError))
-                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, view, viewError,
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, view, failure,
                     () => $"Detail lines cannot be placed in view '{view!.Name}'. Use a 2D view.").ToJson();
 
             GraphicsStyle? style = null;

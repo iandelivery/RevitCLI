@@ -91,17 +91,25 @@ namespace RevitCliBridge.Handlers
             return null;
         }
 
+        /// <summary>
+        /// Resolves the <c>view_id</c> parameter (or the active view) and judges
+        /// it under <paramref name="policy"/>. When the view cannot be resolved,
+        /// <paramref name="failure"/> names why (<see cref="ViewRejectionKind.NotFound"/>
+        /// or <see cref="ViewRejectionKind.NoActiveView"/>) with the message; when
+        /// the policy refuses it, <paramref name="rejection"/> names the reason
+        /// and <paramref name="view"/> holds the refused view.
+        /// </summary>
         public static bool TryResolveView(
             Document doc,
             Dictionary<string, object> parameters,
             ViewPolicy policy,
             out View? view,
             out ViewRejection rejection,
-            out string? error)
+            out (ViewRejectionKind Kind, string Message)? failure)
         {
             view = null;
             rejection = ViewRejection.None;
-            error = null;
+            failure = null;
 
             int? viewId = GetIntOrNull(parameters, "view_id");
             if (viewId is not null)
@@ -109,7 +117,7 @@ namespace RevitCliBridge.Handlers
                 var element = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
                 if (!(element is View v) || v.IsTemplate)
                 {
-                    error = $"View with ID {viewId.Value} not found.";
+                    failure = (ViewRejectionKind.NotFound, $"View with ID {viewId.Value} not found.");
                     return false;
                 }
                 view = v;
@@ -119,7 +127,7 @@ namespace RevitCliBridge.Handlers
                 view = doc.ActiveView;
                 if (view is null)
                 {
-                    error = "No active view.";
+                    failure = (ViewRejectionKind.NoActiveView, "No active view.");
                     return false;
                 }
             }
@@ -139,21 +147,22 @@ namespace RevitCliBridge.Handlers
         }
 
         /// <summary>
-        /// The error response for a refused view. <paramref name="prose"/> builds
-        /// the handler's message and is only invoked when a view was resolved,
-        /// so it may dereference the view. The structured <c>rejection</c> field
+        /// The error response for a refused view. <paramref name="failure"/> is
+        /// set when the view could not be resolved and carries its kind and
+        /// message; otherwise <paramref name="prose"/> builds the handler's
+        /// message from the resolved view. The structured <c>rejection</c> field
         /// carries the kind, the policy, the refused view (when one was resolved)
         /// and the policy's eligible view types.
         /// </summary>
         public static CommandResponse ViewRejected(
-            QueuedCommand cmd, ViewPolicy policy, ViewRejection rejection, View? view, string? viewError, Func<string> prose)
+            QueuedCommand cmd, ViewPolicy policy, ViewRejection rejection, View? view,
+            (ViewRejectionKind Kind, string Message)? failure, Func<string> prose)
         {
             var eligible = ViewEligibility.EligibleViewTypes(policy, ViewTypeNames);
-            if (viewError is not null)
+            if (failure is { } f)
             {
-                var kind = view is null ? ViewRejectionKind.NoActiveView : ViewRejectionKind.NotFound;
-                return CommandResponse.ViewRejected(cmd.TaskId, viewError,
-                    new ViewRejectionInfo(kind, rejection, policy, eligible));
+                return CommandResponse.ViewRejected(cmd.TaskId, f.Message,
+                    new ViewRejectionInfo(f.Kind, rejection, policy, eligible));
             }
             return CommandResponse.ViewRejected(cmd.TaskId, prose(),
                 new ViewRejectionInfo(ViewEligibility.KindOf(policy, rejection), rejection, policy, eligible,
