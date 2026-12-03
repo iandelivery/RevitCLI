@@ -28,6 +28,15 @@ namespace RevitCliBridge.Tests
             {
                 Assert.Equal(ViewRejection.Template, ViewEligibility.Evaluate(policy, Facts(template: true, printable: false)));
             }
+
+            [Fact]
+            public void TemplateMessage_NamesTheTemplate()
+            {
+                var msg = ViewEligibility.TemplateMessage(9599);
+                Assert.Contains("9599", msg);
+                Assert.Contains("template", msg);
+                Assert.DoesNotContain("not found", msg);
+            }
         }
 
         public class Annotation2D

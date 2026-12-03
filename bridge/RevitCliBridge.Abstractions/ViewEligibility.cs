@@ -153,7 +153,7 @@ namespace RevitCliBridge.Abstractions
                     return facts.CanBePrinted ? ViewRejection.None : ViewRejection.NotPrintable;
 
                 default:
-                    throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown ViewPolicy.");
+                    throw new System.ArgumentOutOfRangeException(nameof(policy), policy, "Unknown ViewPolicy.");
             }
         }
 
@@ -177,6 +177,14 @@ namespace RevitCliBridge.Abstractions
         {
             return new ViewFacts(viewType, false, true, viewType == SheetViewType, false);
         }
+
+        /// <summary>
+        /// The caller-facing message for a <see cref="ViewRejection.Template"/>
+        /// verdict. The id is the caller's own view_id, so the text names the
+        /// actual element instead of "not found".
+        /// </summary>
+        public static string TemplateMessage(int viewId) =>
+            $"View {viewId} is a view template. Pass a view that is not a template.";
 
         /// <summary>
         /// The <see cref="ViewRejectionKind"/> of a non-None verdict from
