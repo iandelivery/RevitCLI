@@ -13,13 +13,15 @@
 - Auth rejection — a 401 on execute (`ping`, dynamic commands) or on the
   schema fetch prints key guidance and exits 2. On the GET built-ins
   (`health`/`status`/`task`) a 401 is **exit 1** with the body on stdout
-  and no hint. Two client-side texts: no key found → "No API key is
+  and no hint. Three client-side texts: no key found → "No API key is
   available for this bridge. Run 'revit-cli configure setup' to sync
   keys, or update the bridge add-in and restart Revit so it publishes
   its key."; wrong key → "The API key was rejected. Run 'revit-cli
   configure setup' to re-sync keys, or restart Revit if you just updated
-  the bridge add-in." Schema fetch with a wrong key → "The bridge at
-  <url> rejected the API key (401)." + the same hint, exit 2.
+  the bridge add-in."; schema fetch with no key at all → "The bridge at
+  <url> rejected the request: no API key is available (401)." + the
+  sync-keys hint (all exit 2). Schema fetch with a wrong key → "The
+  bridge at <url> rejected the API key (401)." + the same hint, exit 2.
 - Timeout — `--timeout` (default 120, min 1) is sent as `timeout_seconds`
   and enforced only in the polling fallback (`Task <id> timed out after
   N seconds.`, exit 3). The bridge's own timeout arrives as a `failed`

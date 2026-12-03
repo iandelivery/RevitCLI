@@ -4,7 +4,10 @@
 
 - `commands` — full schema via the cache-aware fetcher; prints bridge
   version + one line per command. `--refresh` forces HTTP revalidation.
-  Bridge down with no cache → exit 1 "Cannot fetch commands from <url>".
+  Bridge down with no cache → exit 1 "Cannot fetch command schema from
+  bridge." (no URL in the text; the URL form is catalog/llms only).
+  Per-command defs carry `eligible_view_types` (schema-declared view
+  gates) and the field survives the disk-cache round-trip.
 - `catalog` — lightweight `GET /api/catalog` (name/category/summary),
   grouped by category; never cached; exit 1 when the bridge is down.
 - `schema <name>` — per-command `GET /api/commands/{name}` first (a raw

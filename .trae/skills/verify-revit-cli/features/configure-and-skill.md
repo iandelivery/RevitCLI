@@ -17,7 +17,9 @@
   PORT PID`; JSON keys `version,base_port` (+ `port,pid` only when live).
   Read-only; exit 0.
 - `skill show` — version, exe path, SKILL.md source, staged binary state
-  (`Binary copy: not staged` / a path / version unknown), candidate dirs
+  (`Binary copy: not staged` / a path — current, `(vX — stale, run
+  'revit-cli.exe skill update')`, or `(version unknown — run ...)`),
+  candidate dirs
   under `Project targets (cwd)` / `User targets (home)` and `Installed
   locations`. Supports `--json`. Read-only; exit 0 even when the source
   is missing.

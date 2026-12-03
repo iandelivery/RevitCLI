@@ -67,8 +67,11 @@ there was not driven.
   --line_style]` → `{curve_ids[],count,closed,owner_view_id,view_id,
   segments[{start_x..end_z}],dry_run}`; `points` is a flat `unit_kind`
   length array (10 ft in → segment `end_x:10` under `length=ft`),
-  `closed:true` when the first and last triplet coincide (3 segments
-  for 4 points).
+  `closed` is the plain `--close` flag echo (defaults `false`);
+  coinciding endpoints never set it. With `--close`, the final segment
+  closes the loop — pass only the distinct triplets (a repeated first
+  point at the end plus `--close` produces a zero-length segment and
+  Revit rejects it: "Curve length is too small for Revit's tolerance").
 - `create_filled_region --view_id --loops [[x,y,z],...] [--type_id]` →
   `{filled_region_id,boundary_count,is_masking,owner_view_id,view_id,
   dry_run}`. `loops` is schema `double[][][]` with `unit_kind: length`
@@ -150,7 +153,9 @@ Run "tn-tpl"     ($U + @("create_text_note","--view_id","9599","--text","x","--x
 Run "tn-badview" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0"))        # exit 4 "View with ID 999999 not found."; rejection.kind "NotFound"
 
 Run "dl"      ($U + @("create_detail_lines","--view_id","312","--points","0,0,0,3000,0,0,3000,2000,0,0,0,0"))
-# exit 0 "Detail lines created."; count 3, closed true, curve_ids[3]
+# exit 0 "Detail lines created."; count 3, closed true ONLY with --close
+# (flag echo); without it closed is false — and do NOT repeat the first
+# point when using --close (zero-length segment → ShortCurveTolerance error)
 Run "dl-q"     ($U + @("get_element_by_id","--element_id","<CURVE_ID>"))
 Run "dl-dry"   ($U + @("create_detail_lines","--view_id","312","--points","0,0,0,1000,0,0","--dry-run"))   # "[DRY-RUN] Detail lines validated and rolled back."
 Run "dl-dryq"  ($U + @("get_element_by_id","--element_id","<DRY_CURVE_ID>"))                             # exit 4
