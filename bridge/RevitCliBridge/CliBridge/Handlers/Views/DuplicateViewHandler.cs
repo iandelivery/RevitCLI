@@ -40,7 +40,8 @@ namespace RevitCliBridge.Handlers.Views
             if (!HandlerUtilities.TryResolveOptionalView(doc, parameters, ViewPolicy.AnyPrintableView,
                     out var sourceView, out var rejection, out var failure))
                 return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, sourceView, failure,
-                    () => $"View '{sourceView!.Name}' ({sourceView.ViewType}) is not a printable view.").ToJson();
+                    () => $"View '{sourceView!.Name}' ({sourceView!.ViewType}) is not a printable view.").ToJson();
+            var source = sourceView!;
 
             string? modeStr = HandlerUtilities.GetStringOrNull(parameters, "mode") ?? "duplicate";
             var option = modeStr switch
@@ -50,9 +51,9 @@ namespace RevitCliBridge.Handlers.Views
                 _ => ViewDuplicateOption.Duplicate
             };
 
-            if (!sourceView.CanViewBeDuplicated(option))
+            if (!source.CanViewBeDuplicated(option))
                 return CommandResponse.Error(cmd.TaskId,
-                    $"View '{sourceView.Name}' cannot be duplicated with option '{modeStr}'.").ToJson();
+                    $"View '{source.Name}' cannot be duplicated with option '{modeStr}'.").ToJson();
 
             string? newName = HandlerUtilities.GetStringOrNull(parameters, "name");
             int? templateId = HandlerUtilities.GetIntOrNull(parameters, "template_id");
@@ -74,7 +75,7 @@ namespace RevitCliBridge.Handlers.Views
 
                 try
                 {
-                    var newViewId = sourceView.Duplicate(option);
+                    var newViewId = source.Duplicate(option);
                     newView = (View)doc.GetElement(newViewId);
 
                     if (!string.IsNullOrEmpty(newName))

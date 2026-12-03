@@ -38,7 +38,8 @@ namespace RevitCliBridge.Handlers.Views
             if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView,
                     out var activeView, out var rejection, out var failure))
                 return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, activeView, failure,
-                    () => $"View '{activeView!.Name}' ({activeView.ViewType}) is not a graphical view; there is nothing to zoom.").ToJson();
+                    () => $"View '{activeView!.Name}' ({activeView!.ViewType}) is not a graphical view; there is nothing to zoom.").ToJson();
+            var view = activeView!;
 
             int? elementId = HandlerUtilities.GetIntOrNull(parameters, "element_id");
             var elementIds = HandlerUtilities.GetIntArrayOrNull(parameters, "element_ids");
@@ -46,7 +47,7 @@ namespace RevitCliBridge.Handlers.Views
             if (elementId is null && (elementIds is null || elementIds.Length == 0))
             {
                 var uiView = uiDoc.GetOpenUIViews()
-                    .FirstOrDefault(v => v.ViewId == activeView.Id);
+                    .FirstOrDefault(v => v.ViewId == view.Id);
                 if (uiView is null)
                     return CommandResponse.Error(cmd.TaskId, "Active view is not open in the UI.").ToJson();
 

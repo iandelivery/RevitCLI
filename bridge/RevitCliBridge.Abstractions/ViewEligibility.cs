@@ -183,7 +183,7 @@ namespace RevitCliBridge.Abstractions
         /// verdict. The id is the caller's own view_id, so the text names the
         /// actual element instead of "not found".
         /// </summary>
-        public static string TemplateMessage(int viewId) =>
+        public static string TemplateMessage(long viewId) =>
             $"View {viewId} is a view template. Pass a view that is not a template.";
 
         /// <summary>

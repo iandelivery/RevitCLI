@@ -50,7 +50,7 @@ namespace RevitCliBridge.Handlers.Query
                     () => $"View '{view!.Name}' ({view.ViewType}) is not a printable view.").ToJson();
 
             string space = view is null ? "model" : "view";
-            int? viewId = view is null ? null : ElementIdCompat.ValueOf(view.Id);
+            long? viewId = view is null ? null : ElementIdCompat.ValueOf(view.Id);
             var elements = new List<object>();
 
             foreach (var id in elementIds.Distinct())
