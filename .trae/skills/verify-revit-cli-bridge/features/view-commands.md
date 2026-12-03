@@ -2,9 +2,12 @@
 
 ## Sub-features
 
-Shared guard — every command that takes a view resolves it through
-`HandlerUtilities.TryResolveView` + `ViewEligibility` (see
-annotation-commands.md for the policy matrix). Two extra up-front rules
+Shared guard — the temporary-visibility quartet (`hide_elements`,
+`unhide_elements`, `isolate_elements`, `clear_temporary_isolate`)
+resolves its view through `HandlerUtilities.TryResolveView` +
+`ViewEligibility` (see annotation-commands.md for the policy matrix and
+the PR #158 `eligible_view_types` schema field; the quartet advertises
+it, the bespoke resolvers below do not). Two extra up-front rules
 landed in PR #143: a non-printable target (`CanBePrinted == false`:
 schedules, Project Browser, placeholder sheets) is refused before the
 Revit API is touched, and the target view itself cannot be in
@@ -56,9 +59,10 @@ schedules and browser rows fall to the generic refusal.
   `Active view is not a 3D view. Provide view_id of a 3D view instead.`;
   `min >= max` → `Invalid bounds: each min coordinate must be less than
   the corresponding max coordinate.` Both support `--dry-run` with no
-  marker in the message. The schema's `ShortFlag: ids` is NOT bound by
-  the Go client (`--ids` → `Provide either element_ids or all six
-  bounds`); use `--element_ids`.
+  marker in the message. `-ids` (the schema's short flag) IS bound by
+  the Go client as `element_ids` (live 2026-12-03: `set_section_box
+  --view_id 960621 -ids 176804` exited 0 with real bounds); the old
+  "not bound" gotcha is stale.
 - `export_view --view_name [--output_path --file_type --dpi --fit_direction
   --zoom_type --resolution --zoom_value]` → `{view_id,view_name,
   output_path,file_size,file_type,dpi,fit_direction,zoom_type,resolution,

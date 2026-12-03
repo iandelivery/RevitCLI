@@ -26,7 +26,8 @@
   set one, e.g. `batch`; `result` ONLY when terminal), 404 after
   retention (completed 900 s = `task_retention_seconds`, failed/timeout
   3600 s fixed); `revit-cli task -ti <unknown>` exits 1 with the 404 body.
-  `GET /api/task` (client `task --json`) lists the newest 50 top-level as
+  `GET /api/task` (client `task` with no `-ti`; a `--json` flag is
+  silently ignored by the client) lists the newest 50 top-level as
   `{count,tasks[{task_id,command,status,progress,created_at}]}`. Cleanup
   runs at the end of the next command execution, so a 404 needs a later
   command to trigger it.

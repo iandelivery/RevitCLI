@@ -94,7 +94,7 @@ Run "bounds2" ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit
 
 # dry-run move: reports success, no dry_run field, and the echoed center is STILL {2000,1200}
 # (the ORIGINAL center — the result is built after the rollback), not the requested {100,200}
-('{"command":"move_viewport","parameters":{"moves":[{"viewport_id":{0},"x":100,"y":200}]},"dry_run":true}}' -f $vpId) |
+('{"command":"move_viewport","parameters":{"moves":[{"viewport_id":{0},"x":100,"y":200}]},"dry_run":true}' -f $vpId) |
   Set-Content "$SCRATCH\movedry.json" -NoNewline
 Run "move-dry" ($U + @("raw","-j",(Get-Content "$SCRATCH\movedry.json" -Raw)))   # exit 0, "Moved 1 viewports.", moved[0] == {2000,1200}
 Run "viewports3" ($U + @("get_sheet_viewports","--sheet_id","382617"))           # center STILL {2000,1200}
