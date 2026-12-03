@@ -7,9 +7,12 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 
 > **Sync**: regenerated 2026-11-23 from main `11e58b3`; re-synced
 > 2026-11-26 against main `280899b` (PR #122: leading `--dry-run` is a
-> usage error with zero HTTP; `list --json` omits `api_key`). Every
-> feature file was re-read from source and re-driven live against the
-> mock bridge in that pass.
+> usage error with zero HTTP; `list --json` omits `api_key`); maintained
+> 2026-12-03 on main `0773441` (all 5 features re-read from source and
+> re-driven live against the mock bridge, 34 drives + cache-request-count
+> proofs: doc fixes — `commands` down-error text, the four 401 hint
+> texts incl. the schema-fetch no-key variant, `eligible_view_types`
+> preserved in the cache, `skill show` stale-binary state).
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
