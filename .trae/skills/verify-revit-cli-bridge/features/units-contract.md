@@ -103,6 +103,16 @@ Run "undo"          ($U + @("undo"))
   name, else it is parsed as part of the command invocation.
 - `"project"` without a document fails with `units "project" requires an
   active document.` — drive it only with a document open.
+- To prove `project` resolution against a non-canonical document unit,
+  switch the unit with `doc.SetUnits(u)` INSIDE a transaction
+  (`var u = doc.GetUnits(); var fo = u.GetFormatOptions(UnitType.UT_Volume);
+  fo.DisplayUnits = DisplayUnitType.DUT_CUBIC_CENTIMETERS;
+  u.SetFormatOptions(UnitType.UT_Volume, fo); doc.SetUnits(u);`).
+  Setting `DisplayUnits` on the `FormatOptions` alone returns success and
+  leaves the document unchanged (`get_units` keeps reporting `m3`) — the
+  getter hands back a copy. Live 2026-12-03: cm3 and in3 both round-trip
+  through `units: "project"` as `cm3`/`in3` after the in-transaction form
+  (PR #166).
 - Input conversion applies to schema-declared params only; raw payload
   fields the handler reads itself stay in internal units unless the
   handler converts. Nested arrays convert leaf by leaf when the schema

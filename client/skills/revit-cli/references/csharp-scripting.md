@@ -63,6 +63,7 @@ options.SetFailuresPreprocessor(new CliFailurePreprocessor());
 | 10 | **Assert before writing payload** | In generators, run the ASCII/LF assertions BEFORE writing the script file — if the assert fires after write (or after `json.dump`), the stale file gets sent and "fixed" code appears to still fail |
 | 11 | **{3D} view for deletion scripts** | Before running delete-heavy scripts, switch the active Revit view to {3D}; deletion from certain plan views deadlocks |
 | 12 | **Experiment → batch → revalidate** | Run one element first, verify it, then batch; immediately run full validation after each batch — never batch straight from a cold script |
+| 13 | **Getters return copies; push back through a setter** | `doc.GetUnits()`, `element.get_Parameter(..).SetValue`-style mutation on a fetched object, and similar getters hand back a copy. Changing the copy does not change the model and throws nothing. To change document units, call `doc.SetUnits(u)` inside a transaction; the script's `status: success` only means it ran, so read the value back with a second `GetUnits()` before trusting it |
 
 ## Generator Helpers (Python)
 
