@@ -6,8 +6,10 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class DuplicateViewHandler : DocumentCommandBase
+    public class DuplicateViewHandler : DocumentCommandBase, IViewPolicyCommand
     {
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
+
         public override string CommandName => "duplicate_view";
         public override string Description => "Duplicates a view (optionally with detailing, as dependent, with a new name, template, or activation)";
         public override string Category => "Create";
@@ -35,9 +37,10 @@ namespace RevitCliBridge.Handlers.Views
             if (!viewId.HasValue)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: view_id.").ToJson();
 
-            var sourceView = doc.GetElement(ElementIdCompat.FromValue(viewId.Value)) as View;
-            if (sourceView is null)
-                return CommandResponse.Error(cmd.TaskId, $"Element with ID {viewId.Value} is not a view.").ToJson();
+            if (!HandlerUtilities.TryResolveOptionalView(doc, parameters, ViewPolicy.AnyPrintableView,
+                    out var sourceView, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, sourceView, failure,
+                    () => $"View '{sourceView!.Name}' ({sourceView.ViewType}) is not a printable view.").ToJson();
 
             string? modeStr = HandlerUtilities.GetStringOrNull(parameters, "mode") ?? "duplicate";
             var option = modeStr switch

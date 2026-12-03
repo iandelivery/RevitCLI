@@ -7,8 +7,10 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetSymbolInstancesHandler : DocumentCommandBase
+    public class GetSymbolInstancesHandler : DocumentCommandBase, IViewPolicyCommand
     {
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
+
         public override string CommandName => "get_symbol_instances";
         public override string Description => "Retrieves all instances of a specific family symbol";
         public override string Category => "Query";
@@ -40,16 +42,15 @@ namespace RevitCliBridge.Handlers.Query
             if (symbol is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element {symbolId.Value} is not a FamilySymbol.").ToJson();
 
-            int? viewId = HandlerUtilities.GetIntOrNull(parameters, "view_id");
+            if (!HandlerUtilities.TryResolveOptionalView(doc, parameters, ViewPolicy.AnyPrintableView,
+                    out var view, out var rejection, out var failure))
+                return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, view, failure,
+                    () => $"View '{view!.Name}' ({view.ViewType}) is not a printable view.").ToJson();
 
             FilteredElementCollector collector;
-            if (viewId is not null)
+            if (view is not null)
             {
-                var viewElem = doc.GetElement(ElementIdCompat.FromValue(viewId.Value));
-                if (viewElem is null || !(viewElem is View))
-                    return CommandResponse.Error(cmd.TaskId, $"View with ID {viewId.Value} not found.").ToJson();
-
-                collector = new FilteredElementCollector(doc, ElementIdCompat.FromValue(viewId.Value));
+                collector = new FilteredElementCollector(doc, view.Id);
             }
             else
             {
