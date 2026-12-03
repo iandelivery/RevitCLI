@@ -22,7 +22,13 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > Revit 2019); re-synced 2026-12-03 on `fix/view-rejection-kind` (issue
 > #146: a structured `rejection` with `kind` Crash/Throws/Product/
 > NotFound/NoActiveView on every view-guard refusal, enums as strings —
-> driven live on a disposable Revit 2019).
+> driven live on a disposable Revit 2019); maintained 2026-12-03 on main
+> `0773441` (all 8 features re-read from source and re-driven live on a
+> disposable Revit 2019: doc fixes — `create_detail_lines` `closed` is
+> the `--close` flag echo, `check_sheet_bounds` carries `count`/
+> `sheet_id`/`sheet_number`, `remove_view_from_sheet` unknown-view row,
+> stale short-flag note corrected — and the section-box/spot-dim view
+> gotchas).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -201,9 +207,12 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
 
 Nested object params (`views`, `moves`, `loops`, batch `operations`) are
 NOT parsed by the client's dynamic flags — pass them with `raw -j`. The
-Go client binds only the long flag names: a schema `ShortFlag` such as
-`--ids` on `set_section_box` is dropped silently and the bridge answers
-`Provide either element_ids or all six bounds`; always use `--element_ids`.
+client binds long names, dash-rewritten names, AND schema `ShortFlag`s
+(`dynamic.go:93-95`), so `-ids` on `set_section_box` works; the long
+`--element_ids` form is still the safest habit. Beware the plan-view
+cut plane: spot-dimension guards reject elements above it ("not visible
+in view"), and perspective 3D views (Kitchen, From Yard) refuse section
+boxes — use `{3D}` (id 960621 in rac_basic).
 Flat array flags (`--points`, `--element_ids`) take the comma list as ONE
 token: in PowerShell `--element_ids 195169,195239` is split into two
 arguments (the client warns `cannot parse "195169 195239" as int,

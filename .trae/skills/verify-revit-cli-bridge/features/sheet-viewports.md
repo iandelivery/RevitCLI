@@ -29,8 +29,9 @@
   area unit; `sheet_id`/`sheet_number` echo the request).
   `check_sheet_bounds --sheet_id [--viewport_ids] [--margin*] [--titleblock_id]
   [--include_label]` → `{all_in_bounds,out_of_bounds_count,allowed_region,
-  title_block_id,viewports[{viewport_id,view_id,view_name,center,box,
-  label,box_in_bounds,label_in_bounds,overflow{left,right,top,bottom}}]}`.
+  count,sheet_id,sheet_number,title_block_id,viewports[{viewport_id,
+  view_id,view_name,center,box,label,box_in_bounds,label_in_bounds,
+  overflow{left,right,top,bottom}}]}`.
   **Out of bounds is exit 0** with
   `all_in_bounds:false` — it is a report, not a failure. A `--viewport_ids`
   filter naming a viewport that is not on the sheet is exit 4 "Viewport
@@ -44,7 +45,11 @@
   `{sheet_id,removed_count,results[{view_id,viewport_id,removed,reason?}]}`.
   Removing a view that is not on the sheet is **exit 0** with
   `removed_count:0` and a result row WITHOUT `viewport_id`:
-  `reason:"View N is not placed on sheet A102."`.
+  `reason:"View N is not placed on sheet A102."`; an unknown view id
+  gets the same exit-0 shape with `reason:"View with ID N not found."`.
+  None of these carry a `rejection` object — `place_on_sheet` guards
+  itself via `Viewport.CanAddViewToSheet` with a plain error, and none
+  of the eight commands implements `IViewPolicyCommand`.
 - `--dry-run` — place/move/remove support it; their results carry NO
   `dry_run` field (unlike create_wall), so prove the rollback by
   re-querying `get_sheet_viewports` (count and centers unchanged).
