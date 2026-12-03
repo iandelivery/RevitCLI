@@ -28,12 +28,18 @@
   `get_element_by_id --element_id`, `get_element_boxes --element-ids`
   (`data{count,elements[],space,view_id}`; per id
   `{found:true,id,min_x,min_y,min_z,max_x,max_y,max_z}` in request
-  length units or `{found:false,id}`; a view template answers "Element
-  with ID N is a view template and has no bounding box space."),
+  length units or `{found:false,id}`; a template `view_id` is refused
+  with the shared `View <id> is a view template. Pass a view that is not
+  a template.` + `rejection` {kind:"Product",reason:"Template",
+  policy:"AnyPrintableView"} — live 2026-12-03; the old "has no bounding
+  box space" text is gone),
   `search_elements --category --param_name [--param_value
   --param_operator eq|neq|contains|gt|lt|empty|notempty --limit
-  --offset]` → `{category,param_name,param_operator,count,has_more,
-  limit,offset,elements[]}`; `param_value` is required for every
+  --offset --link]` → `{category,param_name,param_value,param_operator,
+  count,has_more,limit,offset,elements[]}` — the envelope echoes
+  `param_value` (live 2026-12-03), and `--link` queries a linked
+  document (RevitLinkInstance id or exact name, see `get_links`).
+  `param_value` is required for every
   operator except `empty` (exit 4 "Missing 'param_value' parameter."),
   and an unknown operator is NOT rejected — it silently behaves as eq
   (live 2026-12-03: `greater_than` with `Base Offset` 0 returned the same
@@ -116,9 +122,14 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   guards in `doc_open`/`doc_save`/`doc_save_as`/`doc_sync` therefore
   never fired in any drive; do not claim they protect anything until a
   drive shows one firing.
-- `search_elements` text compares do not match enum-backed parameters
-  such as a wall's `Function` (0 hits for "Exterior" on the rac sample);
-  pick a real text parameter (`Comments`, `Mark`) for a positive case.
+- `search_elements` matches enum-backed parameters by label AND number
+  (live 2026-12-03, wall `Structural`: `eq "No"` → 48, `eq "Yes"` → 11,
+  `eq "0"` → 48 — the matcher compares `AsValueString` for non-string
+  storage). The rac sample's `Function` still returns 0 hits for every
+  operator INCLUDING `contains "a"` — no element in the sample carries a
+  Function value, so it is a data fact, not a matching failure; use
+  `Structural` or a text parameter (`Comments`, `Mark`) for a positive
+  enum case.
 - `steps_posted` counts accepted `PostCommand` calls, not completed undos;
   the handler returns before the Revit UI thread runs them. Sleep ~2 s
   before the element-level proof, and re-query once if it still says found.

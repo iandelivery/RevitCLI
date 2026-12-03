@@ -26,7 +26,9 @@ this map lists others — cover the mapped journeys, and record failures
 honestly in the feature's Gotchas instead of weakening the journey.
 
 `get_views` hides view templates unless `--is_template true` (rac_basic
-has nine, e.g. 9599 "Architectural Reflected Ceiling Plan"); the shared
-view resolver refuses a template id BEFORE any policy runs, with the
-generic `View with ID 9599 not found.` (driven for `create_text_note`
-and `tag_rooms`) — that IS the template guard, not a missing id.
+has nine, e.g. 9599 "Architectural Reflected Ceiling Plan"); a template
+id passed as any guarded command's `view_id` fails AT the policy with
+the shared `View <id> is a view template. Pass a view that is not a
+template.` and a `rejection` {kind:"Product",reason:"Template"} (live
+2026-12-03 for `create_text_note` and `get_element_boxes`) — `View with
+ID N not found.` (kind NotFound) means the id is not a View at all.

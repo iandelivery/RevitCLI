@@ -28,8 +28,12 @@ schedules and browser rows fall to the generic refusal.
   id gone.
 - `duplicate_view --view_id [--mode duplicate|with_detailing|as_dependent
   --name --template_id --activate]` → `{new_view_id,name,mode,activated}`.
-  Not a view → `Element with ID N is not a view.`; template source → `View
-  'X' cannot be duplicated with option 'duplicate'.`; taken name → exit 4
+  Missing id → `View with ID N not found.` with a `rejection`
+  {kind:"NotFound",reason:"None",policy:"AnyPrintableView"} (live
+  2026-12-03; the old `Element with ID N is not a view.` is gone with the
+  guard rework). Template source → `View N is a view template. Pass a
+  view that is not a template.` (the shared TemplateMessage, before the
+  cannot-be-duplicated wording); taken name → exit 4
   `Failed to duplicate view: Name must be unique.` (rolled back, no
   duplicate left); activation failure → `View duplicated as 'X' (id N) but
   could not be activated: ...` (not reachable in the rac sample; a
@@ -37,23 +41,39 @@ schedules and browser rows fall to the generic refusal.
   own `Level 1 - Dependent 1` name.
 - `set_active_view --view_id` → `{view_id,view_name,view_type}`; sets
   `UIDocument.ActiveView` immediately (no `RequestViewChange`), so the
-  next queued command sees the new view. Template → `View with ID N is a
-  view template and cannot be activated.`; not a view → `Element with ID
-  N is not a view.`; schedules, sheets and 3D all activate.
+  next queued command sees the new view. The id path goes through
+  `TryResolveOptionalView` + `AnyPrintableView` (live 2026-12-03):
+  template → `View 9599 is a view template. Pass a view that is not a
+  template.` with `rejection` {kind:"Product",reason:"Template",
+  view_type:"CeilingPlan",view_id}; missing id → `View with ID N not
+  found.` (kind NotFound); a schedule is REFUSED — `View 'Planting
+  Schedule' (Schedule) is not a printable view.`
+  {reason:"NotPrintable"} — because a schedule cannot be activated
+  anyway (the Revit API answers "Cannot make a template view active" for
+  templates). Sheets and 3D are printable and activate.
 - `zoom_to_fit [--element_id | --element_ids]` → `{zoom_type:"all"}` or
   `{zoom_type:"elements",element_count,element_ids}`; acts on the ACTIVE
   view only. Non-graphical active view → `View 'Planting Schedule'
   (Schedule) is not a graphical view; there is nothing to zoom.`; a null
   active view → `No active view.`; a printable view not open in the UI →
   `Active view is not open in the UI.`
-- `apply_view_template --template_id [--view_ids]` → `{total,
-  success_count,fail_count,results[{view_id,view_name,success,error}]}`;
-  per-view failures are rows, the command stays exit 0. `Element with ID
+- `apply_view_template` declares seven parameters (PR #166; live
+  2026-12-03): `template_id` (optional) or `template_name` (either one),
+  plus target selectors `view_ids`, `view_id`, `view_type`, `all_views`,
+  `all_non_template`. → `{template_id,total,success_count,fail_count,
+  results[{view_id,view_name,success,error}]}` — the result carries
+  `template_id` even when the caller passed `template_name` (live:
+  `--template-name "Architectural Elevation" --view-type Elevation`
+  answers `template_id: 9605`, `total: 4`). `all_non_template` is read
+  as an alias of `all_views` (live: `--template-id 9599
+  --all-non-template true` reports rows for every non-template view).
+  Per-view failures are rows, the command stays exit 0. `Element with ID
   N is not a view template.` / `No target views found. Use view_id,
   view_ids, view_type, or all_views.`
 - `set_section_box --view_id <3D> --element_ids` (or all six bounds) →
-  `{view_id,active:true,source:"elements"|"explicit",min_x..max_z}` in the
-  request length unit; `toggle_section_box --view_id [--enable]` →
+  `{view_id,view_name,active:true,source:"elements"|"explicit",
+  min_x..max_z}` in the request length unit (live: the result carries
+  `view_name:"{3D}"`); `toggle_section_box --view_id [--enable]` →
   `{view_id,view_name,active}` ("Section box enabled./disabled.").
   Non-3D id → `Element with ID N is not a 3D view.`; non-3D active view →
   `Active view is not a 3D view. Provide view_id of a 3D view instead.`;
@@ -66,17 +86,26 @@ schedules and browser rows fall to the generic refusal.
 - `export_view --view_name [--output_path --file_type --dpi --fit_direction
   --zoom_type --resolution --zoom_value]` → `{view_id,view_name,
   output_path,file_size,file_type,dpi,fit_direction,zoom_type,resolution,
-  export_range,shadow_file_type}`; name miss or template → `View 'X' not
-  found in the document.` No `CanBePrinted` guard: a schedule answer is
-  Revit's deep ExportImage failure (product nit).
+  export_range,shadow_file_type}` (live 2026-12-03: PNG, file_size >
+  0). The ACTIVE view now goes through the guard before export
+  (ExportViewHandler.cs resolves it with `TryResolveView`), so a
+  template would answer `View 'X' cannot be exported.` with a
+  `rejection` — unreachable in practice, because the Revit API refuses
+  to make a template active in the first place (live: even `execute_raw`
+  setting `ActiveView` to a template throws "Cannot make a template view
+  active"). Name miss → `View 'X' not found in the document.` No
+  `CanBePrinted` guard: a schedule answer is Revit's deep ExportImage
+  failure (product nit).
 - `export_element_snapshot --element_ids --view_id --output_path [--dpi
   --resolution --with_section_box]` → `{view_id,view_name,output_path,
   file_size,isolated_count,section_box{min_x..max_z}|null}` (section_box
-  non-null only on a non-perspective 3D target). Template → `The
-  specified view is a view template.`; schedule/browser → `View
-  'Planting Schedule' (Schedule) cannot be exported as an image.`; sheet →
-  `Snapshot export is not supported on sheet views.`; no valid element →
-  `No valid elements found for the given element_ids.`
+  non-null only on a non-perspective 3D target). Template → `View 9599
+  is a view template. Pass a view that is not a template.` with
+  `rejection` {kind:"Product",reason:"Template"} (live 2026-12-03; the
+  old `The specified view is a view template.` is gone); schedule/browser
+  → `View 'Planting Schedule' (Schedule) cannot be exported as an
+  image.`; sheet → `Snapshot export is not supported on sheet views.`; no
+  valid element → `No valid elements found for the given element_ids.`
 - `hide_elements` / `unhide_elements --element_ids [--view_id]` (two
   commands since PR #143; the old router alias made `unhide_elements`
   hide) → `{view_id,view_name,action,count,element_ids}`, "Hidden N
@@ -88,7 +117,12 @@ schedules and browser rows fall to the generic refusal.
   in view 'X'." — sheets support temporary hide/isolate in 2019, so
   `--view_id 382617` succeeds; `clear_temporary_isolate --view_id` →
   `{view_id,view_name,cleared:true}` ("Temporary hide/isolate cleared in
-  view 'X'."), no dry-run support (client exit 1).
+  view 'X'."), no dry-run support (client exit 1). A schedule target is
+  refused by the policy before the isolation code runs: `View 'Planting
+  Schedule' cannot carry this operation.`
+  {reason:"NotPrintable"} (live 2026-12-03 — the "does not support
+  temporary visibility modes" wording is never reached; the guard fires
+  first).
 
 ## How to get to it (user POV)
 
@@ -109,17 +143,21 @@ foreach ($t in 'plan','ceiling_plan','structural_plan','area_plan','section','3d
 }
 Run "cv-dry"   ($U + @("create_view","--type","plan","--level_id","311","--dry-run"))   # dry_run true, "[DRY-RUN] View validated and rolled back."
 Run "cv-bad"   ($U + @("create_view","--type","plan"))                                  # "Failed to create view. Check level_id and view type."
+Run "avt-name" ($U + @("apply_view_template","--template_name","Architectural Elevation","--view_type","Elevation"))   # exit 0, template_id 9605, total 4
+Run "avt-all"   ($U + @("apply_view_template","--template_id","9599","--all_non_template","true"))                     # exit 0, rows for every non-template view
 Run "avt"      ($U + @("raw","-j",'{"command":"apply_view_template","parameters":{"template_id":9599,"view_ids":[<NEW_CEILING_PLAN_ID>]}}'))   # success_count 1
 Run "dup"      ($U + @("duplicate_view","--view_id","312","--name","ZT dup","--activate","true"))   # activated true
+Run "dup-bogus" ($U + @("duplicate_view","--view_id","999999999"))                                  # exit 4 "View with ID 999999999 not found." + NotFound rejection
 Run "dup-taken" ($U + @("duplicate_view","--view_id","312","--name","ZT dup"))                     # exit 4 "Name must be unique."
 Run "sav-3d"   ($U + @("set_active_view","--view_id","960621"))       # ThreeD
-Run "sav-tpl"  ($U + @("set_active_view","--view_id","9599"))         # exit 4 "... is a view template and cannot be activated."
-Run "sav-sched" ($U + @("set_active_view","--view_id","959491")); Run "zoom-sched" ($U + @("zoom_to_fit"))   # exit 4 "not a graphical view"
+Run "sav-tpl"  ($U + @("set_active_view","--view_id","9599"))         # exit 4 "View 9599 is a view template. Pass a view that is not a template." + Template rejection
+Run "sav-sched" ($U + @("set_active_view","--view_id","959491"))      # exit 4 "not a printable view" (schedules are refused before activation)
 Run "sav-plan" ($U + @("set_active_view","--view_id","312")); Run "zoom-plan" ($U + @("zoom_to_fit"))           # zoom_type all
 Run "sb-set"   ($U + @("set_section_box","--view_id","960621","--element_ids","176804"))   # source elements, active true
 Run "sb-plan"  ($U + @("set_section_box","--view_id","312"))                              # "Element with ID 312 is not a 3D view."
 Run "sb-off"   ($U + @("toggle_section_box","--view_id","960621","--enable","false"))    # "Section box disabled."
 Run "snap-3d"  ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":960621,"output_path":"<SCRATCH>\\s.png","dpi":"72"}}'))   # section_box non-null, file written
+Run "snap-tpl" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":9599}}'))      # exit 4 "View 9599 is a view template. ..." + Template rejection
 Run "snap-sched" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":959491}}'))  # "cannot be exported as an image."
 Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72"))   # file_size > 0
 Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s)"
@@ -132,13 +170,20 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
 
 ## Gotchas
 
-- Template ids never reach a policy; each handler words it its own way
-  (`View with ID 9599 not found.` in hide/isolate, `... cannot be
-  activated.` in set_active_view, `The specified view is a view template.`
-  in export_element_snapshot). Expect the wording per command.
-- Non-printable refusals name the `ViewType` only in zoom_to_fit and
-  export_element_snapshot; hide/isolate/clear say `cannot carry this
-  operation` and export_view has no guard at all.
+- Templates fail AT the policy with one shared message (PR #165,
+  live 2026-12-03): `View <id> is a view template. Pass a view that is
+  not a template.` with `rejection` {kind:"Product",reason:"Template",
+  policy, view_type, view_id}. The old per-command wordings
+  (`View with ID 9599 not found.`, `... cannot be activated.`, `The
+  specified view is a view template.`) are gone; `View with ID N not
+  found.` (kind NotFound) now means the id does not name a View at all.
+- Non-printable refusals name the `ViewType` in zoom_to_fit,
+  export_element_snapshot AND set_active_view (`View 'X' (Schedule) is
+  not a printable view.`); hide/isolate/clear say `cannot carry this
+  operation` (also on a schedule target — the guard fires before the
+  temporary-visibility code); export_view's active view passes the same
+  guard, so a template is theoretically refused there — unreachable,
+  see the export_view bullet.
 - `dry_run` appears in the result only for create_view; the other
   dry-run commands (duplicate_view, hide/unhide, isolate, section box)
   commit-or-rollback silently with no field and no `[DRY-RUN]` text.

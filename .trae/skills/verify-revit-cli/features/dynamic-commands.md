@@ -13,7 +13,11 @@
   `raw -j` when the schema demands an object or an int array.** Name
   rewriting (alias / domain path / underscore reversal) happens only on
   the bridge: as a typed command name, `wall_create` is "Unknown command"
-  client-side (the fallback matches `cmd.Name` only).
+  client-side (no handler declares it as a schema alias — the full-schema
+  fallback DOES match `def.Aliases` since the alias field shipped,
+  main.go:302-303, so a declared alias like `duct_create` resolves
+  client-side through the fallback; source-read 2026-12-03, not yet
+  driven live).
 - Required validation — every missing required flag → per-param
   `Error: --X is required` on stderr, exit 1; the schema GET has already
   happened, only `POST /api/execute` is skipped.
