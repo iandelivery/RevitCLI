@@ -32,13 +32,15 @@
   key. The config is a singleton: edits need a Revit restart.
 - Deploy key preservation — `build.ps1 -Deploy` (and `configure setup`)
   read the deployed `api_key` before overwriting the config and re-add
-  it; **every other key resets to the template defaults** (`build.ps1`
-  writes six keys + `api_key`, `configure setup` writes eight incl.
+  it; **every other key resets to the template defaults** (the shipped
+  template `bridge\RevitCliBridge\.config\cli_bridge_setting.json`
+  carries SEVEN keys + `api_key` — the six below plus `schema_version`
+  — and `configure setup` writes eight incl.
   `max_request_body_size_bytes`), so a verification deploy loses custom
   `timeout_seconds`/`allow_raw_execution` edits. A manual
-  `robocopy /MIR /XF cli_bridge_setting.json` keeps the whole file (live:
-  eight keys — `allow_raw_execution, api_key, auto_port, enabled,
-  max_command_queue_size, max_request_body_size_bytes, port,
+  `robocopy /MIR /XF cli_bridge_setting.json` keeps the whole file (live
+  2026-12-03: eight keys — `allow_raw_execution, api_key, auto_port,
+  enabled, max_command_queue_size, max_request_body_size_bytes, port,
   timeout_seconds`).
 - HTTP shapes — `GET /api/auth/status` → `{auth_enabled,scheme:"Bearer",
   message}` (public); `GET /api/raw-mode` → `{allow_raw_execution}`
@@ -69,14 +71,19 @@ gates; "can I run ad-hoc C#?" — raw mode.
 
 ```powershell
 # auth probes (no header): see http-protocol.md — public trio 200, protected 401.
-# wrong-key path (client side, live 2026-12-02): the client reads the key for a
-# --url from <REVIT_CLI_DATA_DIR>\revit-cli\servers\apikey_<host>_<port>.txt
-# (127.0.0.1 is folded to "localhost"); plant a junk key in a scratch data dir:
-$dd = "$SCRATCH\datadir"; New-Item -ItemType Directory -Force "$dd\revit-cli\servers" | Out-Null
-'junk-key-0000000000000000000000000000000000000' | Set-Content "$dd\revit-cli\servers\apikey_localhost_$PORT.txt" -NoNewline
+# wrong-key path (client side, live 2026-12-03): with REVIT_CLI_DATA_DIR set
+# the client reads the key for a --url from <DATA_DIR>\servers\apikey_<host>_<port>.txt
+# (127.0.0.1 is folded to "localhost"; NO extra "revit-cli" segment in the
+# env-scoped layout — that segment only exists in the default
+# %LOCALAPPDATA%\revit-cli\servers layout); plant a junk key in a scratch data dir:
+$dd = "$SCRATCH\datadir"; New-Item -ItemType Directory -Force "$dd\servers" | Out-Null
+'junk-key-0000000000000000000000000000000000000' | Set-Content "$dd\servers\apikey_localhost_$PORT.txt" -NoNewline
 $env:REVIT_CLI_DATA_DIR = $dd
 & $cli --url "http://127.0.0.1:$PORT" ping   # exit 2: "Unauthorized. Provide 'Authorization: Bearer <api_key>' header."
-#                                            #       "No API key is available for this bridge. Run 'revit-cli configure setup' ..."
+#                                            #       "The API key was rejected. Run 'revit-cli configure setup' ..."
+# (with NO key file at all the same probe says "No API key is available ..."; the
+#  junk key above must flip the message to "was rejected" — that is the proof the
+#  path is the one the client reads)
 Remove-Item Env:\REVIT_CLI_DATA_DIR         # else the next drives lose the registry discovery too
 
 Run "raw-on" ($U + @("execute_raw","--code","return 6*7;"))

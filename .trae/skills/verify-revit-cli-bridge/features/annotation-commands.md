@@ -13,11 +13,14 @@ the gate, and the schema publishes that same policy as
 `eligible_view_types` per command, derived by
 `ViewEligibility.EligibleViewTypes` over `HandlerUtilities.ViewTypeNames`).
 A
-view-TEMPLATE id is refused before any policy runs, with the generic
-`View with ID 9599 not found.` — 9599 "Architectural Reflected Ceiling
-Plan" is one of the rac sample's nine templates, hidden from `get_views`
-unless `--is_template true` (driven for `create_text_note` and
-`tag_rooms`). An unknown id gives the same text; the policies are:
+view-TEMPLATE id resolves as a View and fails AT the policy with the
+shared `View <id> is a view template. Pass a view that is not a
+template.` and `rejection` {kind:"Product",reason:"Template",policy,
+view_type,view_id} (live 2026-12-03 for `create_text_note` — 9599
+"Architectural Reflected Ceiling Plan", one of the rac sample's nine
+templates, hidden from `get_views` unless `--is_template true`; PR #165).
+An unknown id still gives `View with ID N not found.` (kind NotFound).
+The policies are:
 
 | `ViewPolicy` | Commands | Rule (in order) | Live refusal text |
 |---|---|---|---|
@@ -34,17 +37,20 @@ eligible_view_types[]}`, enums as strings, exit code 4 for every kind.
 this view (spot dimension on a perspective). `Throws`: the API throws
 (spot dimension on a sheet). `Product`: the API would accept the view;
 the bridge refuses it by policy or because the view cannot be printed.
-`NotFound`: no view with that id, or a template. `NoActiveView`: no
+`NotFound`: no view with that id. `NoActiveView`: no
 `view_id` and no active view. `reason` is the guard's verdict (`ThreeD`,
-`Sheet`, `Perspective`, `NotPrintable`; `None` on the two resolution
-failures, which also omit `view_type` and `view_id`). `policy` is the
+`Sheet`, `Perspective`, `NotPrintable`, `Template` (PR #165 — the
+shared template verdict, kind `Product`); `None` on the resolution
+failure, which also omits `view_type` and `view_id`). `policy` is the
 command's `ViewPolicy`. Live on 2019: spot persp 699851 →
 `Crash/Perspective/SpotDimensionView`, `view_type ThreeD`; spot sheet
 382617 → `Throws/Sheet/SpotDimensionView`, `DrawingSheet`; text note 3D
 960621 → `Product/ThreeD/Annotation2DWithSheet`; detail lines sheet →
 `Product/Sheet/Annotation2D`; hide on browser row 230 →
 `Product/NotPrintable/AnyPrintableView`, `view_type ProjectBrowser`;
-template 9599 and id 99999999 → `NotFound/None` with no view facts. The
+template 9599 → `Product/Template` with `view_type CeilingPlan` and the
+template's own `view_id` (live 2026-12-03); id 99999999 →
+`NotFound/None` with no view facts. The
 `units` echo survives on each one (`length: ft` when requested).
 `NoActiveView` is unit-tested only: `doc_open` always activates a view.
 
@@ -113,7 +119,9 @@ there was not driven.
   `clear_temporary_isolate` rejects `--dry-run` client-side (exit 1
   "command 'clear_temporary_isolate' does not support --dry-run");
   `get_element_boxes` on a template id (9599 in the rac sample) →
-  `Element with ID 9599 is a view template and has no bounding box space.`
+  `View 9599 is a view template. Pass a view that is not a template.`
+  with the shared Template rejection (live 2026-12-03; the old
+  "has no bounding box space" text is gone).
 
 ## How to get to it (user POV)
 
@@ -149,7 +157,7 @@ Run "tn-badtype"  ($U + @("create_text_note","--view_id","312","--text","x","--x
 # view matrix:
 Run "tn-sheet"   ($U + @("create_text_note","--view_id","382617","--text","S","--x","152.4","--y","152.4"))   # exit 0, owner_view_id 382617
 Run "tn-3d"      ($U + @("create_text_note","--view_id","960621","--text","x","--x","0","--y","0"))         # exit 4 "(ThreeD)"; rejection.kind "Product", reason "ThreeD"
-Run "tn-tpl"     ($U + @("create_text_note","--view_id","9599","--text","x","--x","0","--y","0"))           # exit 4 "View with ID 9599 not found." (a view template); rejection.kind "NotFound"
+Run "tn-tpl"     ($U + @("create_text_note","--view_id","9599","--text","x","--x","0","--y","0"))           # exit 4 "View 9599 is a view template. Pass a view that is not a template."; rejection.kind "Product", reason "Template"
 Run "tn-badview" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0"))        # exit 4 "View with ID 999999 not found."; rejection.kind "NotFound"
 
 Run "dl"      ($U + @("create_detail_lines","--view_id","312","--points","0,0,0,3000,0,0,3000,2000,0,0,0,0"))
@@ -191,7 +199,7 @@ Run "coord-dry" ($U + @("create_spot_coordinate","--view_id","312","--element_id
 
 Run "tag-plan" ($U + @("tag_rooms","--view_id","312"))             # "Tag rooms: 14 succeeded, 0 failed."
 Run "tag-3d"   ($U + @("tag_rooms","--view_id","960621"))          # "Room tags cannot be placed in view '{3D}' (ThreeD)."
-Run "tag-tpl"  ($U + @("tag_rooms","--view_id","9599"))             # "View with ID 9599 not found."
+Run "tag-tpl"  ($U + @("tag_rooms","--view_id","9599"))             # "View 9599 is a view template. Pass a view that is not a template." (Product/Template)
 
 # the comma list in --element_ids must reach the exe as ONE token (SKILL.md Drive section)
 Run "dim-plan"   ($U + @("create_dimensions","--view_id","312","--element_ids","195169,195239"))   # exit 0, line start/end in mm
@@ -231,13 +239,14 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 - Text notes are the only one of the five that accepts a sheet; spot
   dimensions and dimensions accept 3D; detail lines and filled regions
   accept neither.
-- A view template never reaches a policy: the resolver answers
-  `View with ID 9599 not found.` first, the same text as a missing id —
-  distinguish the two with `get_views --is_template true`, and do not
-  expect a dedicated "is a template" message. Both report
-  `rejection.kind "NotFound"`; a `NoActiveView` on a given id is a
-  regression (the first #146 build inferred the kind from a null view,
-  which holds on both failure paths).
+- A view template fails AT the policy with the shared message
+  `View <id> is a view template. Pass a view that is not a template.`
+  (kind `Product`, reason `Template`, carrying the template's own
+  `view_type`/`view_id`; PR #165, live 2026-12-03). `NotFound/None` is
+  now exclusively a missing id — a `NotFound` on 9599 is a regression.
+  A `NoActiveView` on a given id is also a regression (the first #146
+  build inferred the kind from a null view, which holds on the missing-id
+  path).
 - Enums must stay strings. The first #146 build serialized `kind`,
   `reason` and `policy` as integers (`"kind": 0`); an xUnit assertion on
   a deserialized value passed anyway, so assert on the raw JSON.

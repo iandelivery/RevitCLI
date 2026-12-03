@@ -28,7 +28,16 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > the `--close` flag echo, `check_sheet_bounds` carries `count`/
 > `sheet_id`/`sheet_number`, `remove_view_from_sheet` unknown-view row,
 > stale short-flag note corrected — and the section-box/spot-dim view
-> gotchas).
+> gotchas); maintained 2026-12-03 against main `92e1a59` (PRs #165/#166
+> re-read from source, all 8 features re-driven live on a disposable
+> Revit 2019: doc fixes — the shared template rejection
+> `View <id> is a view template. ...` with reason `Template` replaced
+> every per-command wording in view-commands/annotation-commands/
+> document-commands/README, `apply_view_template`'s seven schema params
+> + `template_id` in the result, `set_active_view` refusing schedules,
+> `search_elements` enum matching by label/number + `param_value` echo
+> + `--link`, the env-scoped API-key path losing its `revit-cli`
+> segment, and the config template carrying `schema_version`).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 

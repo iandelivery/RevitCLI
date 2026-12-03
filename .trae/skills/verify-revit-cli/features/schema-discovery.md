@@ -13,8 +13,12 @@
 - `schema <name>` — per-command `GET /api/commands/{name}` first (a raw
   GET: no cache, no ETag), then falls back to a full-schema match on
   `cmd.Name` ONLY (no alias matching here); both miss → exit 1
-  `Command '<n>' not found in schema.` (two requests in the log: 404 +
-  full schema 200). The process cache in `FetchCommand` serves dynamic
+  `Command '<n>' not found in schema.` The fallback's full-schema GET
+  is CONDITIONAL on the disk cache (fetcher.go returns the fresh cache
+  without a request): with a cold/expired cache the log shows two
+  requests (404 + full schema 200); with a warm cache only the 404
+  fires (live 2026-12-03: 2 vs 1 request, same exit-1 text). The
+  process cache in `FetchCommand` serves dynamic
   dispatch only and never survives between CLI invocations.
 - Cache — per-server files under `<data-dir>\cache\servers\`:
   `schema-cache_{host_port}.json` + `schema-etag_{host_port}.txt` (host
@@ -60,7 +64,8 @@ Run "catalog" @("--url","http://127.0.0.1:$PORT","catalog")       # grouped inde
 Run "catalog-json" @("--url","http://127.0.0.1:$PORT","catalog","--json")
 
 Run "schema-wall" @("--url","http://127.0.0.1:$PORT","schema","create_wall")  # params incl. unit_kind; ONE GET
-Run "schema-404" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: 404 + full schema
+Run "schema-404" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: 404 + full schema (cold cache)
+Run "schema-404-warm" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: ONLY the 404 (warm cache)
 
 Run "help-wall" @("--url","http://127.0.0.1:$PORT","create_wall","--help")
 # shows: --height <double> (default: 3000)  [unit kind: length]   (the MOCK schema; the live bridge no longer sets a default)
