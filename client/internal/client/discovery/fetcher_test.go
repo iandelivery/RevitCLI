@@ -100,6 +100,22 @@ func TestFetch_StampWithoutListFetchesFresh(t *testing.T) {
 	}
 }
 
+func TestFetch_KeepsEligibleViewTypesOnDisk(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	body := `{"version":"new","commands":[{"name":"create_text_note","eligible_view_types":["FloorPlan","DrawingSheet"]}]}`
+	srv, f := newETagBridge(t, testNewETag, body)
+
+	schema := f.Fetch(false)
+	if got := schema.Commands[0].EligibleViewTypes; len(got) != 2 {
+		t.Fatalf("fetch dropped eligible_view_types, got %v", got)
+	}
+
+	cached := NewSchemaCache(srv.URL).Load()
+	if got := cached.Commands[0].EligibleViewTypes; len(got) != 2 || got[1] != "DrawingSheet" {
+		t.Fatalf("on-disk cache dropped eligible_view_types, got %v", got)
+	}
+}
+
 func newAuthTestFetcher(t *testing.T, status int) (*SchemaFetcher, func()) {
 	t.Helper()
 	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())

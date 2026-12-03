@@ -1,10 +1,19 @@
-using RevitCliBridge;
+using RevitCliBridge.Abstractions;
+using System.Linq;
 using Xunit;
 
 namespace RevitCliBridge.Tests
 {
     public class ViewEligibilityTests
     {
+        private static readonly string[] RevitViewTypes =
+        {
+            "FloorPlan", "CeilingPlan", "AreaPlan", "EngineeringPlan", "Section", "Elevation",
+            "Detail", "DraftingView", "ThreeD", "DrawingSheet", "Schedule", "Legend",
+            "Rendering", "Walkthrough", "ColumnSchedule", "PanelSchedule", "PresureLossReport",
+            "LoadsReport", "CostReport", "Report"
+        };
+
         private static ViewFacts Facts(string type = "FloorPlan", bool template = false, bool printable = true, bool sheet = false, bool persp = false) =>
             new ViewFacts(type, template, printable, sheet, persp);
 
@@ -123,6 +132,55 @@ namespace RevitCliBridge.Tests
             public void Schedule_IsRejectedAsNotPrintable()
             {
                 Assert.Equal(ViewRejection.NotPrintable, ViewEligibility.Evaluate(ViewPolicy.AnyPrintableView, Facts("Schedule", printable: false)));
+            }
+        }
+
+        public class EligibleViewTypes
+        {
+            [Fact]
+            public void AnyPrintableView_IsEveryViewType()
+            {
+                Assert.Equal(RevitViewTypes, ViewEligibility.EligibleViewTypes(ViewPolicy.AnyPrintableView, RevitViewTypes));
+            }
+
+            [Fact]
+            public void Annotation2DWithSheet_KeepsSheets_Drops3D()
+            {
+                var eligible = ViewEligibility.EligibleViewTypes(ViewPolicy.Annotation2DWithSheet, RevitViewTypes);
+                Assert.Contains("FloorPlan", eligible);
+                Assert.Contains("DrawingSheet", eligible);
+                Assert.DoesNotContain("ThreeD", eligible);
+            }
+
+            [Fact]
+            public void Annotation2D_DropsSheetsAnd3D()
+            {
+                var eligible = ViewEligibility.EligibleViewTypes(ViewPolicy.Annotation2D, RevitViewTypes);
+                Assert.Contains("FloorPlan", eligible);
+                Assert.DoesNotContain("DrawingSheet", eligible);
+                Assert.DoesNotContain("ThreeD", eligible);
+            }
+
+            [Fact]
+            public void SpotDimensionView_Keeps3D_DropsSheets()
+            {
+                var eligible = ViewEligibility.EligibleViewTypes(ViewPolicy.SpotDimensionView, RevitViewTypes);
+                Assert.Contains("ThreeD", eligible);
+                Assert.Contains("FloorPlan", eligible);
+                Assert.DoesNotContain("DrawingSheet", eligible);
+            }
+
+            [Theory]
+            [InlineData(ViewPolicy.AnyPrintableView)]
+            [InlineData(ViewPolicy.Annotation2D)]
+            [InlineData(ViewPolicy.Annotation2DWithSheet)]
+            [InlineData(ViewPolicy.SpotDimensionView)]
+            public void EveryPolicy_ListsExactlyTheTypesTheGuardAdmits(ViewPolicy policy)
+            {
+                var eligible = ViewEligibility.EligibleViewTypes(policy, RevitViewTypes);
+                var admitted = RevitViewTypes.Where(name =>
+                    ViewEligibility.Evaluate(policy, Facts(name, sheet: name == "DrawingSheet")) == ViewRejection.None);
+                Assert.Equal(admitted, eligible);
             }
         }
     }

@@ -1,4 +1,5 @@
 using Autodesk.Revit.DB;
+using RevitCliBridge.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,6 +8,18 @@ namespace RevitCliBridge.Handlers
 {
     public static class HandlerUtilities
     {
+        /// <summary>
+        /// ViewType names a view_id can carry under some ViewPolicy. Undefined and
+        /// Internal never name a view a caller can address, and ProjectBrowser and
+        /// SystemBrowser are never printable, so every policy rejects them.
+        /// </summary>
+        public static readonly string[] ViewTypeNames = Enum.GetNames(typeof(ViewType))
+            .Where(name => name != nameof(ViewType.Undefined)
+                        && name != nameof(ViewType.Internal)
+                        && name != nameof(ViewType.ProjectBrowser)
+                        && name != nameof(ViewType.SystemBrowser))
+            .ToArray();
+
         public static void ConfigureFailureHandling(this Transaction t)
         {
             var options = t.GetFailureHandlingOptions();

@@ -1,4 +1,7 @@
-namespace RevitCliBridge
+using System.Collections.Generic;
+using System.Linq;
+
+namespace RevitCliBridge.Abstractions
 {
     public enum ViewPolicy
     {
@@ -38,6 +41,8 @@ namespace RevitCliBridge
 
     public static class ViewEligibility
     {
+        private const string SheetViewType = "DrawingSheet";
+
         public static ViewRejection Evaluate(ViewPolicy policy, ViewFacts facts)
         {
             if (facts.IsTemplate)
@@ -65,6 +70,25 @@ namespace RevitCliBridge
                 default:
                     return ViewRejection.None;
             }
+        }
+
+        /// <summary>
+        /// The subset of <paramref name="viewTypeNames"/> that <paramref name="policy"/>
+        /// admits, in order. Each name is judged by <see cref="Evaluate"/> as a printable,
+        /// non-template, orthographic view of that type, so the list is the guard's verdict,
+        /// not a second description of it. CanBePrinted and IsPerspective still apply to
+        /// the actual view at run time.
+        /// </summary>
+        public static string[] EligibleViewTypes(ViewPolicy policy, IEnumerable<string> viewTypeNames)
+        {
+            return viewTypeNames
+                .Where(name => Evaluate(policy, IdealFacts(name)) == ViewRejection.None)
+                .ToArray();
+        }
+
+        private static ViewFacts IdealFacts(string viewType)
+        {
+            return new ViewFacts(viewType, false, true, viewType == SheetViewType, false);
         }
     }
 }

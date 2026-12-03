@@ -8,12 +8,13 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class TagRoomsHandler : DocumentCommandBase
+    public class TagRoomsHandler : DocumentCommandBase, IViewPolicyCommand
     {
         public override string CommandName => "tag_rooms";
         public override string Description => "Tags rooms in a view";
         public override string Category => "Modify";
         public override bool SupportsDryRun => true;
+        public ViewPolicy ViewPolicy => ViewPolicy.Annotation2DWithSheet;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -38,7 +39,7 @@ namespace RevitCliBridge.Handlers.Views
             var roomIds = HandlerUtilities.GetIntArrayOrNull(parameters, "room_ids");
             int? tagTypeId = HandlerUtilities.GetIntOrNull(parameters, "tag_type_id");
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2DWithSheet, out var activeView, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var activeView, out _, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();

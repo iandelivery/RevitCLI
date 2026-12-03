@@ -35,6 +35,9 @@ namespace RevitCliBridge.Abstractions
 
         [JsonProperty("examples", NullValueHandling = NullValueHandling.Ignore)]
         public string[]? Examples { get; set; }
+
+        [JsonProperty("eligible_view_types", NullValueHandling = NullValueHandling.Ignore)]
+        public string[]? EligibleViewTypes { get; set; }
     }
 
     /// <summary>

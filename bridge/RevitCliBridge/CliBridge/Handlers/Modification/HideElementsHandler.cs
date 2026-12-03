@@ -7,12 +7,13 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Modification
 {
-    public class HideElementsHandler : DocumentCommandBase
+    public class HideElementsHandler : DocumentCommandBase, IViewPolicyCommand
     {
         public override string CommandName => "hide_elements";
         public override string Description => "Hides or unhides elements in a view";
         public override string Category => "UI";
         public override bool SupportsDryRun => true;
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
 
         protected virtual bool Unhide => false;
 
@@ -35,7 +36,7 @@ namespace RevitCliBridge.Handlers.Modification
             if (elementIds is null || elementIds.Length == 0)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: element_ids.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();

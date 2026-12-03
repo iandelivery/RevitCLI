@@ -5,11 +5,12 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Modification
 {
-    public class ClearTemporaryIsolateHandler : DocumentCommandBase
+    public class ClearTemporaryIsolateHandler : DocumentCommandBase, IViewPolicyCommand
     {
         public override string CommandName => "clear_temporary_isolate";
         public override string Description => "Clears the temporary hide/isolate mode in a view";
         public override string Category => "UI";
+        public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -24,7 +25,7 @@ namespace RevitCliBridge.Handlers.Modification
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();

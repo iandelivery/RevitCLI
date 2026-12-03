@@ -8,7 +8,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Annotation
 {
-    public class CreateFilledRegionHandler : DocumentCommandBase
+    public class CreateFilledRegionHandler : DocumentCommandBase, IViewPolicyCommand
     {
         public override string CommandName => "create_filled_region";
         public override string Description => "Creates a filled region from closed loops of points in a 2D view; the handler closes each loop";
@@ -16,6 +16,7 @@ namespace RevitCliBridge.Handlers.Annotation
         public override bool SupportsDryRun => true;
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds =>
             new Dictionary<string, string>();
+        public ViewPolicy ViewPolicy => ViewPolicy.Annotation2D;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -58,7 +59,7 @@ namespace RevitCliBridge.Handlers.Annotation
                     return CommandResponse.Error(cmd.TaskId, "No filled region type exists in the document.").ToJson();
             }
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.Annotation2D, out var view, out _, out var viewError))
+            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy, out var view, out _, out var viewError))
             {
                 if (viewError is not null)
                     return CommandResponse.Error(cmd.TaskId, viewError).ToJson();
