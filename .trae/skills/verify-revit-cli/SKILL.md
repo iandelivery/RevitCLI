@@ -17,7 +17,12 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > and re-driven live, ~45 drives: doc fixes — the schema fallback's
 > full-schema GET is conditional on the disk cache (warm cache = only
 > the 404 request, proven 2-vs-1 by log deltas) and the fallback matches
-> schema aliases too (source-read; wall_create itself stays Unknown)).
+> schema aliases too (source-read; wall_create itself stays Unknown));
+> maintained 2026-12-04 against main `c1b20ba` (churn-scoped pass: only
+> the client dispatch moved since the 92e1a59 pass, PR #168 — re-read
+> dynamic-commands.md from source and re-driven live against the mock
+> bridge; doc fix — the unknown-parameter rejection surface and its
+> precedence over required-flag and dry-run errors).
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
