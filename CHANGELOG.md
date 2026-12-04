@@ -7,6 +7,34 @@ commits — feat/fix only). Do not edit released sections. Historical
 releases before v1.12.0 live on the
 [GitHub Releases page](https://github.com/iandelivery/RevitCLI/releases).
 
+## v2.3.0 (2026-12-04)
+
+- **Structured view rejections** — every view-guard refusal carries a
+  `rejection` object (`kind`, `reason`, `policy`, `view_type`, `view_id`,
+  `eligible_view_types`) telling the caller why the view was refused and
+  what to pass instead (`kind` is `Crash`, `Throws`, `Product`,
+  `NotFound` or `NoActiveView`).
+- **`eligible_view_types` in the schema** — every view-gated command
+  publishes the view types it accepts, derived from the same tables the
+  run-time guard enforces; the client preserves the field in its schema
+  cache.
+- **View guards fail closed** — an unrecognised `ViewPolicy` refuses
+  instead of passing, templates are rejected with a dedicated message
+  instead of "not found", and every view-taking command (zoom, hide,
+  isolate, duplicate, snapshot, dimensions, text notes and more) shares
+  one guard.
+- **`units: "project"` volume units are exact** — a cm3 or in3 document
+  previously converted volumes 1000x too small or 61x too large; both
+  units now join the allowed volume vocabulary and can also be requested
+  explicitly (`volume=cm3`).
+- **`apply_view_template` schema is complete** — `template_name`,
+  `view_id`, `view_type`, `all_views` and `all_non_template` are declared,
+  so the Go client can bind them; `all_non_template` is read as an alias
+  of `all_views` and `template_id` is optional.
+- **The client rejects unknown parameters** — a flag the command does not
+  declare now fails with the known parameters and up to three commands
+  that accept it, instead of silently running unfiltered.
+
 ## v2.2.0 (2026-12-02)
 
 - **`create_text_note`** — places a text note on a view.
