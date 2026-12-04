@@ -282,6 +282,7 @@ func dispatchDynamic(args []string) int {
 
 	if def := fetcher.FetchCommand(cmdName); def != nil {
 		dynCmd := discovery.NewDynamicCommand(*def)
+		dynCmd.SuggestCommands = suggestCommandsFromFetcher(fetcher, def.Name)
 		send := makeSend(baseURL, opts)
 		return dynCmd.Handle(context.Background(), cmdArgs, send)
 	}
@@ -310,6 +311,9 @@ func dispatchDynamic(args []string) int {
 			}
 		}
 		dynCmd := discovery.NewDynamicCommand(def)
+		dynCmd.SuggestCommands = func(param string) []string {
+			return discovery.CommandsAcceptingParam(param, schema.Commands, def.Name)
+		}
 		send := makeSend(baseURL, opts)
 		return dynCmd.Handle(context.Background(), cmdArgs, send)
 	}
@@ -323,6 +327,19 @@ func dispatchDynamic(args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, "Run 'revit-cli commands' to see available commands.")
 	return 1
+}
+
+// suggestCommandsFromFetcher returns a DynamicCommand.SuggestCommands
+// callback backed by the fetcher's full schema (TTL-cached, so the extra
+// fetch on the unknown-parameter error path is one revalidation at most).
+func suggestCommandsFromFetcher(fetcher *discovery.SchemaFetcher, exclude string) func(string) []string {
+	return func(param string) []string {
+		schema := fetcher.Fetch(false)
+		if schema == nil {
+			return nil
+		}
+		return discovery.CommandsAcceptingParam(param, schema.Commands, exclude)
+	}
 }
 
 // rejectAuthError reports whether the bridge rejected a schema request with
