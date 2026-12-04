@@ -107,10 +107,26 @@ Run "timeout" (against a --slow-command mock) # exit 3 ("Revit API execution tim
   a real bridge (see the bridge skill) or `--dry-run` observation.
 - Validation order for a dynamic command: URL resolve → leading
   `--dry-run` check (zero HTTP) → schema GET → `--units` shape (exit 1) →
-  required flags (exit 1) → dry-run support (exit 1) → execute. So a
-  bogus spec or a missing flag on a dead port reports `Unknown command`
-  instead (the schema GET failed first). "Pre-connect" holds only for
-  built-ins like `ping`.
+  unknown parameters (exit 1, PR #168) → required flags (exit 1) →
+  dry-run support (exit 1) → execute. So a bogus spec or a missing flag
+  on a dead port reports `Unknown command` instead (the schema GET failed
+  first), and an unknown flag beats a missing required flag (live
+  2026-12-04: `create_wall --bogus` reports the unknown parameter, not
+  `--start_x is required`). "Pre-connect" holds only for built-ins like
+  `ping`.
+- Unknown-parameter rejection (PR #168; live 2026-12-04) — a flag-like
+  arg matching no schema parameter fails client-side with exit 1 and no
+  execute: one `Error: unknown parameter '<flag>' for '<name>'` line per
+  flag, then `Known parameters: <all declared names>`, then — only when
+  the full schema knows the name — `Commands accepting '<param>':
+  <up to 3 commands>`, then the usage line. Matching is exact against
+  the normalized name (`--element-ids` → `element_ids`); inline
+  `--flag=value` is judged by name; negative numbers stay values.
+  Excluded from the check: globals in both spellings, `--help`/`-h`,
+  `--dry-run`, `--no-wait`, and bound long/dashed/short forms. A
+  parameter no command declares skips the suggestion line (live:
+  `--colour`). The suggestion fetch uses the TTL-cached full schema, at
+  most one request on the error path.
 - The mock writes two log lines per request (one with status, one
   without) — divide the line-count delta by 2 to count requests.
 - `raw -j` needs valid JSON with a `"command"` key — in a .ps1 script,
