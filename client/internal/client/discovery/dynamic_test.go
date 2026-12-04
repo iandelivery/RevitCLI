@@ -214,3 +214,132 @@ func sectionBoxDef() models.CommandDef {
 		},
 	}
 }
+
+func getElementsDef() models.CommandDef {
+	return models.CommandDef{
+		Name: "get_elements",
+		Parameters: []models.CommandParamSchema{
+			{Name: "category", Type: "string"},
+			{Name: "link", Type: "string"},
+			{Name: "limit", Type: "int", Default: 500},
+			{Name: "offset", Type: "int", Default: 0},
+		},
+	}
+}
+
+// Flags that match no schema parameter are reported; globals, help, dry-run,
+// bound long/dashed/short forms, and value tokens are not.
+func TestUnknownFlags_reportsUnboundFlags(t *testing.T) {
+	d := NewDynamicCommand(getElementsDef())
+	args := []string{
+		"--element_ids", "5", "--category", "OST_Walls",
+		"--url", "http://127.0.0.1:1", "--no-wait", "--dry-run",
+		"--element-ids", "7",
+	}
+	got := d.UnknownFlags(args)
+
+	want := []string{"--element_ids", "--element-ids"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("unknown[%d]: got %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestUnknownFlags_emptyWhenAllBound(t *testing.T) {
+	d := NewDynamicCommand(sectionBoxDef())
+	args := []string{"--min_x=0", "--max-x", "-100", "--help"}
+
+	if got := d.UnknownFlags(args); len(got) != 0 {
+		t.Errorf("got %v, want none", got)
+	}
+}
+
+// An inline unknown flag is reported by name, without its "=value" tail.
+func TestUnknownFlags_inlineUnknownReportsNameOnly(t *testing.T) {
+	d := NewDynamicCommand(getElementsDef())
+
+	got := d.UnknownFlags([]string{"--element_ids=5"})
+	if len(got) != 1 || got[0] != "--element_ids" {
+		t.Errorf("got %v, want [--element_ids]", got)
+	}
+}
+
+// Negative numbers are values, not flags.
+func TestUnknownFlags_negativeNumberIsValue(t *testing.T) {
+	d := NewDynamicCommand(getElementsDef())
+
+	if got := d.UnknownFlags([]string{"--offset", "-100"}); len(got) != 0 {
+		t.Errorf("got %v, want none", got)
+	}
+}
+
+// CommandsAcceptingParam matches the schema parameter name (underscore
+// form), skips the command that rejected the flag, and caps the list.
+func TestCommandsAcceptingParam_matchesExcludesCaps(t *testing.T) {
+	commands := []models.CommandDef{
+		{Name: "get_element_by_id", Parameters: []models.CommandParamSchema{{Name: "element_id"}}},
+		{Name: "get_element_boxes", Parameters: []models.CommandParamSchema{{Name: "element_ids"}}},
+		{Name: "hide_elements", Parameters: []models.CommandParamSchema{{Name: "element_ids"}}},
+		{Name: "delete_elements", Parameters: []models.CommandParamSchema{{Name: "element_ids"}}},
+		{Name: "clear_temporary_isolate", Parameters: []models.CommandParamSchema{{Name: "element_ids"}}},
+		{Name: "get_elements"},
+	}
+
+	got := CommandsAcceptingParam("element_ids", commands, "get_elements")
+	want := []string{"get_element_boxes", "hide_elements", "delete_elements"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("suggestion[%d]: got %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+// A dash-spelled flag normalizes to the schema's underscore name.
+func TestNormalizeParamFlag(t *testing.T) {
+	cases := map[string]string{
+		"--element-ids": "element_ids",
+		"--element_ids": "element_ids",
+		"element_ids":   "element_ids",
+		"-ids":          "ids",
+	}
+	for in, want := range cases {
+		if got := normalizeParamFlag(in); got != want {
+			t.Errorf("normalizeParamFlag(%q): got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// An unknown parameter fails client-side with a command suggestion and the
+// command is never sent.
+func TestHandle_unknownParamFailsWithoutExecute(t *testing.T) {
+	def := getElementsDef()
+	called := false
+	send := abstractions.SendCommandFunc(func(_ context.Context, _ string, _ interface{}, _ ...map[string]interface{}) int {
+		called = true
+		return 0
+	})
+	suggested := ""
+	d := NewDynamicCommand(def)
+	d.SuggestCommands = func(param string) []string {
+		suggested = param
+		return []string{"get_element_boxes"}
+	}
+
+	code := d.Handle(context.Background(), []string{"--element_ids", "5", "--category", "OST_Walls"}, send)
+	if code != 1 {
+		t.Fatalf("got exit %d, want 1", code)
+	}
+	if called {
+		t.Error("unknown parameter must fail before contacting the bridge")
+	}
+	if suggested != "element_ids" {
+		t.Errorf("suggestion lookup got %q, want element_ids", suggested)
+	}
+}

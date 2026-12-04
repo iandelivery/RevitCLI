@@ -17,6 +17,12 @@ import (
 // to the bridge. Mirrors C# RevitCliClient.Discovery.DynamicCommand.
 type DynamicCommand struct {
 	def models.CommandDef
+
+	// SuggestCommands, when set, resolves a schema parameter name to the
+	// commands that declare it. It is consulted only when the caller passed
+	// a flag the command does not know, so the error can point at the
+	// commands that accept it. main wires it to the full-schema fetcher.
+	SuggestCommands func(param string) []string
 }
 
 // NewDynamicCommand creates a DynamicCommand from a schema CommandDef.
@@ -50,6 +56,25 @@ func (d *DynamicCommand) Handle(ctx context.Context, args []string, send abstrac
 		return 0
 	}
 
+	if unknown := d.UnknownFlags(args); len(unknown) > 0 {
+		for _, flag := range unknown {
+			fmt.Fprintf(os.Stderr, "Error: unknown parameter '%s' for '%s'\n", flag, d.def.Name)
+		}
+		names := make([]string, len(d.def.Parameters))
+		for i, p := range d.def.Parameters {
+			names[i] = p.Name
+		}
+		fmt.Fprintf(os.Stderr, "Known parameters: %s\n", strings.Join(names, ", "))
+		if d.SuggestCommands != nil {
+			param := normalizeParamFlag(unknown[0])
+			if cmds := d.SuggestCommands(param); len(cmds) > 0 {
+				fmt.Fprintf(os.Stderr, "Commands accepting '%s': %s\n", param, strings.Join(cmds, ", "))
+			}
+		}
+		fmt.Fprintf(os.Stderr, "Usage: revit-cli %s\n", d.buildUsage())
+		return 1
+	}
+
 	params := d.parseArgs(args)
 
 	var missing []string
@@ -78,6 +103,82 @@ func (d *DynamicCommand) Handle(ctx context.Context, args []string, send abstrac
 	}
 
 	return send(ctx, d.def.Name, params)
+}
+
+// UnknownFlags returns the flag-like args that match no schema parameter,
+// in order of first appearance. Excluded: the bound long, dashed, and
+// short forms of every declared parameter, global flags (in both the
+// "--flag value" and "--flag=value" forms), --help/-h, --dry-run,
+// --no-wait, and value tokens (anything that is not flag-like, including
+// negative numbers).
+func (d *DynamicCommand) UnknownFlags(args []string) []string {
+	bound := map[string]bool{
+		"--help": true, "-h": true, "--dry-run": true, "--no-wait": true,
+	}
+	for _, p := range d.def.Parameters {
+		bound["--"+p.Name] = true
+		if dashed := strings.ReplaceAll(p.Name, "_", "-"); dashed != p.Name {
+			bound["--"+dashed] = true
+		}
+		if p.ShortFlag != "" {
+			bound["-"+p.ShortFlag] = true
+		}
+	}
+
+	var unknown []string
+	for _, a := range args {
+		if !flagLike(a) {
+			continue
+		}
+		name := a
+		if i := strings.Index(a, "="); i >= 0 {
+			name = a[:i]
+		}
+		if bound[a] || bound[name] || abstractions.IsGlobalValueFlag(a) {
+			continue
+		}
+		unknown = append(unknown, name)
+	}
+	return unknown
+}
+
+// flagLike reports whether arg looks like a flag rather than a value,
+// using the same rule as FindArg: starts with "-" and is not numeric
+// ("-100" and "-0.5" are values).
+func flagLike(a string) bool {
+	if !strings.HasPrefix(a, "-") || len(a) < 2 {
+		return false
+	}
+	_, err := strconv.ParseFloat(a, 64)
+	return err != nil
+}
+
+// normalizeParamFlag converts a typed flag to the schema's parameter-name
+// form: leading dashes dropped, remaining dashes become underscores.
+func normalizeParamFlag(flag string) string {
+	return strings.ReplaceAll(strings.TrimLeft(flag, "-"), "-", "_")
+}
+
+// CommandsAcceptingParam returns the names of commands whose schema
+// declares a parameter with the given name, in schema order, excluding
+// exclude, capped at three.
+func CommandsAcceptingParam(param string, commands []models.CommandDef, exclude string) []string {
+	var names []string
+	for _, def := range commands {
+		if def.Name == exclude {
+			continue
+		}
+		for _, p := range def.Parameters {
+			if p.Name == param {
+				names = append(names, def.Name)
+				break
+			}
+		}
+		if len(names) == 3 {
+			break
+		}
+	}
+	return names
 }
 
 // parseArgs extracts parameter values from CLI args using the schema's
