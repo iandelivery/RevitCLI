@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using RevitCliBridge.Models;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Discovery;
+using RevitCliBridge.Hosting;
 
 namespace RevitCliBridge.Transport
 {

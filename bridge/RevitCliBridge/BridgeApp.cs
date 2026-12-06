@@ -3,6 +3,7 @@ using RevitCliBridge;
 using System;
 using System.IO;
 using System.Reflection;
+using RevitCliBridge.Hosting;
 
 namespace RevitCliBridge
 {

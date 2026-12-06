@@ -2,6 +2,7 @@ using System;
 using System.Net;
 using System.Net.Sockets;
 using Xunit;
+using RevitCliBridge.Hosting;
 
 namespace RevitCliBridge.Tests
 {

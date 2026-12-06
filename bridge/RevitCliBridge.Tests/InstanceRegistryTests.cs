@@ -1,6 +1,6 @@
 using Newtonsoft.Json;
-using RevitCliBridge;
 using Xunit;
+using RevitCliBridge.Hosting;
 
 namespace RevitCliBridge.Tests
 {

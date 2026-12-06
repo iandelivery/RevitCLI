@@ -5,7 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Hosting
 {
     public static class BridgePluginLoader
     {

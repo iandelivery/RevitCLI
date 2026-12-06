@@ -9,7 +9,7 @@ using System.Threading;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Hosting
 {
     /// <summary>
     /// Manage CLI Bridge state.

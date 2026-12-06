@@ -2,6 +2,7 @@ using Autodesk.Revit.UI;
 using System;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Hosting;
 
 namespace RevitCliBridge.Tasks
 {

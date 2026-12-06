@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
+using RevitCliBridge.Hosting;
 namespace RevitCliBridge
 {
     /// <summary>

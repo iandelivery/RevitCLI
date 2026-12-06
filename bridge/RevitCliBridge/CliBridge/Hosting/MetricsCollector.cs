@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Hosting
 {
     /// <summary>
     /// Lightweight in-memory metrics collector for local observability. Uses
