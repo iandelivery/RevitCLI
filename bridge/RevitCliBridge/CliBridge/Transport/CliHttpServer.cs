@@ -720,15 +720,6 @@ namespace RevitCliBridge.Transport
         }
 
         /// <summary>
-        /// Drops the cached command schema. Called when handlers are
-        /// registered at runtime (e.g. plugin loading).
-        /// </summary>
-        public static void InvalidateSchemaCache()
-        {
-            CommandSchemaCache.Invalidate();
-        }
-
-        /// <summary>
         /// GET /api/commands/{name} — returns schema for a single command.
         /// Supports ETag/If-None-Match so clients can cheaply revalidate
         /// per-command schemas without re-downloading the full payload.
