@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
-using RevitCliBridge;
+using RevitCliBridge.Tasks;
 using Xunit;
 
 namespace RevitCliBridge.Tests

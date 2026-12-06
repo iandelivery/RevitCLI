@@ -12,7 +12,8 @@
   the canonical mm/m2/m3/deg — a dropped `project` resolution is
   invisible there). Declared `unit_kind` inputs (schema-level, incl.
   defaults and nested object items) convert request-unit → internal
-  feet, never rounded.
+  feet, never rounded. `create_text_note --width` joined them in PR #172
+  (annotation-commands.md).
 - Response side — fields named in the handler's `ResponseFieldKinds`
   convert internal → request unit, rounded to 3 decimals; every response
   the handler RETURNS carries a top-level `units` echo with ALL FOUR
@@ -20,7 +21,9 @@
   `--units length=ft` — on success AND on error. The echo is absent on:
   a units parse failure, `"project"` without a document, `--dry-run` on
   an unsupported command, an unknown command, and any exception thrown
-  out of a handler (all built outside `UnitsContext.Finish`).
+  out of a handler (all built outside `UnitsContext.Finish`; the
+  unsupported-dry-run branch needs `raw -j` — typed, the client exits 1
+  before the bridge).
 - Name resolution keeps units — `wall_create` (underscore reversal),
   `elements.create_wall` (domain-path suffix) and `wall_create@v1`
   convert and echo like `create_wall`. `elements.walls.create` does NOT
@@ -69,9 +72,11 @@ Run "box-ft"  ($U + @("--units","length=ft","get_element_boxes","--element-ids",
 Run "undo"    ($U + @("undo"))
 
 # name rewrite keeps units (live 2026-11-26, fixed in PR #123). The client
-# resolves aliases/domain paths ONLY on the raw path — `wall_create` typed
-# as a command name is "Unknown command" client-side (see
-# schema-discovery.md in the client skill). Use raw -j, JSON from a file:
+# resolves schema-declared aliases on typed commands too, but the
+# underscore-reversal / domain-suffix names ONLY on the raw path —
+# `wall_create` typed as a command name is "Unknown command" client-side
+# (exit 1; live 2026-12-06: "Did you mean: create_beam, create_duct, or
+# create_pipe?"; see schema-discovery.md in the client skill). Use raw -j:
 '{"command":"wall_create","parameters":{"start_x":0,"start_y":1000,"end_x":16.404,"end_y":1000,"level_id":<LEVEL_ID>},"units":{"length":"ft"}}' |
   Set-Content "$SCRATCH\alias.json" -NoNewline
 Run "wall-alias-ft" ($U + @("raw","-j",(Get-Content "$SCRATCH\alias.json" -Raw)))
@@ -88,19 +93,29 @@ Run "err-echo" ($U + @("--units","length=ft","get_element_by_id","--element_id",
 # ...but the parse failures above and "project" without a document carry NO units key,
 # and neither do an unknown command or a handler exception.
 
-# "project" + get_parameters (live 2026-12-02): --units is a client flag -> BEFORE the builtin name
+# "project" + get_parameters (live 2026-12-02): --units is a client flag; placed before the name here, but its position does not matter (see Gotchas)
 Run "units-project" ($U + @("--units","project","get_units"))        # echo = resolved project kinds (mm/m2/m3/deg on the samples)
 Run "wall-project"  ($U + @("--units","project","create_wall","--start-x","0","--start-y","0",
                              "--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>","--height","2500"))
 Run "params-mm"     ($U + @("get_parameters","--element_id","<WALL_ID>"))                        # Length 5000, Unconnected Height 2500
 Run "params-ft"     ($U + @("--units","length=ft","get_parameters","--element_id","<WALL_ID>"))  # Length 16.404, Unconnected Height 8.202
 Run "undo"          ($U + @("undo"))
+
+# client-side flag handling (live 2026-12-06):
+Run "units-after-name" ($U + @("get_levels","--units","length=ft"))   # exit 0, echo ft — the flag is scanned over the whole argument line
+Run "units-bad-value"  ($U + @("--units","ft","get_units"))           # CLIENT exit 1: invalid --units value: ft (expected 'project' or kind=unit, e.g. length=ft)
+Run "units-dryrun"     ($U + @("get_units","--dry-run"))              # CLIENT exit 1: command 'get_units' does not support --dry-run
 ```
 
 ## Gotchas
 
-- `--units` is a client flag: it must come BEFORE the builtin command
-  name, else it is parsed as part of the command invocation.
+- `--units` is a client flag scanned over the whole argument line
+  (`client\cmd\revit-cli\main.go:71-131`), so it works before OR after
+  the command name (live 2026-12-06: `get_units --units length=ft`
+  echoes ft). The client validates only the flag's SHAPE (`--units ft`
+  → exit 1 `invalid --units value: ft (expected 'project' or kind=unit,
+  e.g. length=ft)`); kind and unit typos reach the bridge and draw the
+  vocabulary errors above.
 - `"project"` without a document fails with `units "project" requires an
   active document.` — drive it only with a document open.
 - To prove `project` resolution against a non-canonical document unit,

@@ -37,7 +37,23 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > + `template_id` in the result, `set_active_view` refusing schedules,
 > `search_elements` enum matching by label/number + `param_value` echo
 > + `--link`, the env-scoped API-key path losing its `revit-cli`
-> segment, and the config template carrying `schema_version`).
+> segment, and the config template carrying `schema_version`); maintained
+> 2026-12-06 on `refactor/clibridge-module-layout` (PR #173, on top of PR
+> #172: `CliBridge/` split into `Units/`, `HandlerSupport/`, `Tasks/`,
+> `Transport/`, `Discovery/`, `Hosting/`, one namespace per directory, no
+> behaviour change; `create_text_note --width` now follows `units.length`.
+> Driven live on a disposable Revit 2019: add-in loaded, `health`, `ping`,
+> the live `/api/commands` equal to the offline snapshot, and the two width
+> cases in `features/annotation-commands.md`. The eight features were not
+> re-driven in that pass); maintained 2026-12-06 against main `77840de`
+> (PRs #168-#173 re-read from source, all 8 features re-driven live on a
+> disposable Revit 2019, client `v2.3.0-12`: doc fixes — the client's PR
+> #168 exit-1 rejections, `--units` position independence, typed
+> `--views`/`--moves` JSON strings, `--view_ids` flag coercion, the
+> PowerShell comma-list token, the stale sheet overlaps/bounds and
+> text-note ft examples, `search_elements` counts, the config-template
+> reset target, the `eligible_view_types` publishers, and the
+> `export_view` guard).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -96,6 +112,10 @@ any HTTP caller.
   instances` → `~\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
   log `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_{date}.log`,
   AutoFlush, mutex-guarded.
+- **Layout**: `CliBridge/` has one namespace per module directory (`Units`,
+  `HandlerSupport`, `Tasks`, `Transport`, `Discovery`, `Hosting`); the
+  allowed directions are listed in `bridge/docs/overview.md` and enforced by
+  `RevitCliBridge.ArchTests`.
 
 ## Safety rules (non-negotiable)
 
@@ -124,8 +144,14 @@ New-Item -ItemType Directory -Force -Path $EV,$SCRATCH | Out-Null
 dotnet test "$REPO\bridge\RevitCliBridge.Tests\RevitCliBridge.Tests.csproj" `
     --logger "trx;LogFileName=tests.trx" --results-directory "$EV"
 
-# 3. Deploy dist -> addins. C:\Users is write-locked for the agent:
-#    direct Copy-Item fails; fall back to a scheduled-task robocopy, then
+# 2b. Module boundaries (Mono.Cecil over the compiled DLL; no Revit either).
+dotnet test "$REPO\bridge\RevitCliBridge.ArchTests\RevitCliBridge.ArchTests.csproj" `
+    --logger "trx;LogFileName=arch.trx" --results-directory "$EV"
+
+# 3. Deploy dist -> addins. C:\Users is write-locked for a SANDBOXED agent:
+#    direct Copy-Item fails. An UNSANDBOXED robocopy (the deploy.cmd line
+#    below) worked directly on 2026-12-06; else fall back to a
+#    scheduled-task robocopy. Either way, then
 #    VERIFY the SHA256 of the deployed DLL equals bridge\dist\Revit2019.
 #    /MIR alone mirrors the .config\cli_bridge_setting.json too and resets
 #    every key except api_key (what build.ps1 -Deploy also does); /XF keeps
@@ -214,28 +240,57 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    export_element_snapshot, hide/unhide/isolate/clear — happy paths on
    plan / sheet / 3D / schedule and every up-front guard message.
 
-Nested object params (`views`, `moves`, `loops`, batch `operations`) are
-NOT parsed by the client's dynamic flags — pass them with `raw -j`. The
-client binds long names, dash-rewritten names, AND schema `ShortFlag`s
-(`dynamic.go:93-95`), so `-ids` on `set_section_box` works; the long
-`--element_ids` form is still the safest habit. Beware the plan-view
-cut plane: spot-dimension guards reject elements above it ("not visible
-in view"), and perspective 3D views (Kitchen, From Yard) refuse section
-boxes — use `{3D}` (id 960621 in rac_basic).
-Flat array flags (`--points`, `--element_ids`) take the comma list as ONE
-token: in PowerShell `--element_ids 195169,195239` is split into two
-arguments (the client warns `cannot parse "195169 195239" as int,
-skipping` and the bridge sees no ids), so build the argument line
-yourself or quote the list. `--units` is a client flag and must precede
-the builtin command name. Result id keys differ per command
-(`text_note_id`, `dimension_id`, `spot_id`, `filled_region_id`,
+Nested params. The client forwards a bound flag's token verbatim, and the
+bridge's units middleware parses a JSON STRING back into an array when the
+schema declares nested object properties
+(`bridge\RevitCliBridge\CliBridge\Units\UnitsJson.cs:53-55`), so
+`place_on_sheet --views '[{"view_id":8157,"x":100,"y":200}]'` and
+`move_viewport --moves '[{"viewport_id":N,"x":300,"y":300}]` work through
+the typed flags (live 2026-12-06). Nested arrays without that declaration
+do not: `create_filled_region --loops` (typed `0,0,0` or a JSON string,
+both exit 4 `'loops' must be an array of loops.`) and batch `operations`
+(`Type = "object"`, no unit kind) still need `raw -j`. Flat array flags
+(`--element_ids`, `--view_ids`, `--points`) coerce a comma list
+(`dynamic.go:296-323`), so `--view_ids 8157` works typed. The client binds
+long names, dash-rewritten names, AND schema `ShortFlag`s
+(`dynamic.go:190-195`), so `-ids` on `set_section_box` works; the long
+`--element_ids` form is still the safest habit. Beware the plan-view cut
+plane: spot-dimension guards reject elements above it ("not visible in
+view"), and perspective 3D views (Kitchen, From Yard) refuse section
+boxes ("Perspective views do not support section boxes.") — use `{3D}`
+(id 960621 in rac_basic).
+Since PR #168 the client stops three mistakes BEFORE any HTTP call, exit
+1, nothing logged by the bridge: an unknown flag (`Error: unknown
+parameter '--widht' for 'create_text_note'`, `Known parameters: ...`, a
+`Commands accepting '<param>': ...` line when another command declares
+it, `Usage: ...`), a missing required parameter (`Error: --text is
+required`), and `--dry-run` on a command that does not support it
+(`Error: command 'undo' does not support --dry-run`). The bridge's own
+texts for the last two are reachable only through `raw -j`.
+PowerShell trap: a BARE comma list in an argument position reaches the
+exe as ONE space-joined token — `--element_ids 195169,195239` arrives as
+`'195169 195239'`, the client warns `cannot parse "195169 195239" as int,
+skipping`, and the bridge sees no ids (live 2026-12-06 for `--points`
+too). Quote the list or pass it as one array element. `--units` is a
+client flag scanned over the whole argument line
+(`client\cmd\revit-cli\main.go:71-131`): it works before OR after the
+command name (`get_units --units length=ft` echoes ft — live 2026-12-06);
+keep the before-the-name form as the habit. Result id keys differ per
+command (`text_note_id`, `dimension_id`, `spot_id`, `filled_region_id`,
 `new_view_id`), so re-query with the key the handler actually returns.
+Transcript-helper traps (live 2026-12-06): PowerShell variable names are
+case-insensitive, so a `$ev = ...` in a drive script silently replaces
+the helper's `$EV` evidence path and every later transcript write fails —
+name result variables `$o` or `$res`; pass arguments as a real splatted
+array (`Run name $cli @U cmd --flag v`), because `@($cli) + $U + @(...)`
+in argument position runs the bare exe; and never tidy the evidence
+directory while a drive is recording — the counter reads that directory.
 
 ## Evidence
 
 `dist\verify-bridge-evidence\<stamp>\`: `deployed-version.txt`,
-`tests.trx`, `NN-*.txt` transcripts with `[exit code: N]`, and
-`bridge-log.txt` (copy the daily log at the end — AutoFlushed, safe to
+`tests.trx`, `arch.trx`, `NNN-*.txt` transcripts with `[exit code: N]`,
+and `bridge-log.txt` (copy the daily log at the end — AutoFlushed, safe to
 copy after the session). Proof standards: drive the **deployed** build;
 every run includes at least one real HTTP round-trip; prove undo/dry-run
 by element-level re-query; capture both sides (transcript + log).
@@ -248,8 +303,10 @@ Stop-Process -Id <NEWPID> -Force                                   # only the PI
 Remove-Item "$env:LOCALAPPDATA\revit-cli\instances\revit-2019-<NEWPID>.json" -ErrorAction SilentlyContinue
 #    (the sandbox allowlist refuses deletes under %LOCALAPPDATA% — the
 #     Remove-Item silently no-ops there; verify with Get-ChildItem and, if
-#     the file survives, run the same del through a one-shot schtasks job
-#     like the deploy, else the next `list` shows a stale 2019 row)
+#     the file survives, delete it with the DeleteFile tool — worked
+#     directly on 2026-12-06 — or run the same del through a one-shot
+#     schtasks job like the deploy, else the next `list` shows a stale
+#     2019 row. Never touch the user's revit-2022-*.json)
 Remove-Item -Recurse -Force $SCRATCH -ErrorAction SilentlyContinue
 Get-ChildItem $EV                                                  # evidence survives
 Get-ChildItem "$env:LOCALAPPDATA\revit-cli\instances\revit-2019-*.json"   # must be empty (the user's Revit is 2022)

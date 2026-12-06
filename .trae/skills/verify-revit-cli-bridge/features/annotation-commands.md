@@ -57,18 +57,20 @@ template's own `view_id` (live 2026-12-03); id 99999999 →
 `tag_rooms` on a sheet passes the gate; whether rooms can be tagged
 there was not driven.
 
-- `create_text_note --view_id --text --x --y [--width --type_id
+- `create_text_note --view_id --text --x --y [--z --width --type_id
   --rotation --horizontal_alignment --vertical_alignment --leader
   none|straight|arc --leader_side --leader_end_x/y/z --elbow_x/y/z]` →
   `{text_note_id,view_id,owner_view_id,text,x,y,z,width,height,
-  leader_count,dry_run}`. `x/y/z/leader_*/elbow_*` are `unit_kind`
-  length and `rotation` is angle; **`width` is NOT converted — it is
-  millimetres whatever `--units` says** (300 → echoed `0.984` under
-  `length=ft`), with the type's allowed range enforced
-  (`width {n} mm is outside the allowed range {a} to {b} mm for text
-  type '{name}'.`; the 2.5 mm Arial minimum is ~0.3 mm, so `--width 1`
-  succeeds). `text` comes back with a trailing `\r`; `height` is 0 on
-  Revit 2019.
+  leader_count,dry_run}`. `x/y/z/leader_*/elbow_*/width` are `unit_kind`
+  length and `rotation` is angle. `width` follows `--units` since PR #172
+  (default mm): `--units length=ft --width 300` is refused with exit 4,
+  `width 300 ft is outside the allowed range 0.001 to 7 ft for text type
+  '2.5mm Arial'.`; with default units `--width 300` creates the note and
+  echoes `width: 300`. The type's allowed range is compared in internal
+  feet and reported in the request unit (`CreateTextNoteHandler.cs:89-93`);
+  the 2.5 mm Arial minimum is ~0.3 mm, so `--width 1` succeeds in mm AND
+  under `length=ft` (live 2026-12-06: x 10, y 5, width 1). `text` comes
+  back with a trailing `\r`; `height` is 0 on Revit 2019.
 - `create_detail_lines --view_id --points x,y,z,x,y,z,... [--close
   --line_style]` → `{curve_ids[],count,closed,owner_view_id,view_id,
   segments[{start_x..end_z}],dry_run}`; `points` is a flat `unit_kind`
@@ -83,16 +85,20 @@ there was not driven.
   dry_run}`. `loops` is schema `double[][][]` with `unit_kind: length`
   (PR #141): every leaf converts from the request unit (a 4000 x 3000 mm
   loop under mm → a 4000 x 3000 mm region; 13.123 x 9.842 ft under ft →
-  3999.89 x 2999.84 mm). Nested arrays are not parsed by the client's
-  dynamic flags: `--loops 0,0,0` → exit 4 `'loops' must be an array of
-  loops.`; use `raw -j`.
+  3999.89 x 2999.84 mm). The typed flag cannot carry `loops`:
+  `--loops 0,0,0` AND a JSON string both reach the handler as a string →
+  exit 4 `'loops' must be an array of loops.` (live 2026-12-06; unlike
+  `views`/`moves`, `loops` declares no nested properties for the units
+  middleware to parse — sheet-viewports.md); use `raw -j`.
 - `create_spot_elevation --view_id --element_id [--x --y --leader
   --bend_x/y/z --end_x/y/z]` → `{spot_id,element_id,elevation,
   value_string,leader,view_id,x,y,z,dry_run}`; the point is the centre of
   the element's top face found by a downward ray (`x:4061.932,
   y:-201.594` for element 176804), `elevation:0`, `value_string:"0"`.
-  `create_spot_coordinate` → same shape plus `lower_value_string` (empty
-  strings for the values).
+  `create_spot_coordinate` → the same fields minus `elevation`, plus
+  `lower_value_string` (both value strings empty; live 2026-12-06 keys:
+  dry_run, element_id, leader, lower_value_string, spot_id, value_string,
+  view_id, x, y, z).
 - `tag_rooms --view_id [--tag_type_id]` → `{total,success_count,
   fail_count,tag_type_id,view_id,results[{room_id,success,tag_id}]}` —
   "Tag rooms: 14 succeeded, 0 failed." on Level 1 of the rac sample.
@@ -139,8 +145,10 @@ rac sample ids: Level 1 plan 312, sheet A102 'Plans' 382617, {3D}
 Run "tn"     ($U + @("create_text_note","--view_id","312","--text","Kitchen note","--x","3000","--y","2000"))
 # exit 0 "Text note created."; data.text_note_id, x 3000 y 2000, width 0
 Run "tn-q"    ($U + @("get_element_by_id","--element_id","<TEXT_NOTE_ID>"))   # class_type TextNote, name "2.5mm Arial"
-Run "tn-ft"   ($U + @("--units","length=ft","create_text_note","--view_id","312","--text","ft","--x","10","--y","5","--width","300"))
-# x 10, y 5 (ft), width 0.984 (= 300 mm, converted on OUTPUT only)
+Run "tn-ft-300" ($U + @("--units","length=ft","create_text_note","--view_id","312","--text","F","--x","10","--y","5","--width","300"))
+# exit 4 "width 300 ft is outside the allowed range 0.001 to 7 ft for text type '2.5mm Arial'."
+Run "tn-ft-1"   ($U + @("--units","length=ft","create_text_note","--view_id","312","--text","F","--x","10","--y","5","--width","1"))
+# exit 0: x 10, y 5, width 1 — all in ft since PR #172
 Run "tn-dry"  ($U + @("create_text_note","--view_id","312","--text","Dry","--x","1000","--y","1000","--dry-run"))
 # exit 0, "[DRY-RUN] Text note validated and rolled back.", dry_run:true
 Run "tn-dryq" ($U + @("get_element_by_id","--element_id","<DRY_ID>"))         # exit 4 not found
@@ -150,6 +158,7 @@ Run "tn-leader"  ($U + @("create_text_note","--view_id","312","--text","L","--x"
 Run "tn-leaderbad" ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--leader","straight"))
 #   "leader_end_x and leader_end_y are required when leader is not none."
 Run "tn-notext"   ($U + @("create_text_note","--view_id","312","--x","0","--y","0"))   # CLIENT exit 1 "--text is required"
+Run "tn-typo"     ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--widht","5"))   # CLIENT exit 1: unknown parameter '--widht' (PR #168)
 Run "tn-empty"    ($U + @("raw","-j",'{"command":"create_text_note","parameters":{"view_id":312,"text":"","x":0,"y":0}}'))
 #   "text must be a non-empty string." (the binder binds "" — not a Missing required parameter error)
 Run "tn-badtype"  ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--type_id","<NOT_A_TEXT_TYPE>"))
@@ -193,7 +202,8 @@ Run "spot-3d"  ($U + @("create_spot_elevation","--view_id","960621","--element_i
 Run "spot-sheet" ($U + @("create_spot_elevation","--view_id","382617","--element_id","176804"))            # "Spot dimensions cannot be placed on sheet 'Plans'. Pass a model view."; rejection.kind "Throws"
 Run "spot-persp" ($U + @("create_spot_elevation","--view_id","699851","--element_id","176804"))            # "Perspective views do not support spot dimensions. View 'Kitchen' is a perspective."; rejection.kind "Crash"
 Run "spot-noelem" ($U + @("create_spot_elevation","--view_id","312","--element_id","999999"))              # "Element with ID 999999 not found."
-Run "spot-noparam" ($U + @("create_spot_elevation","--view_id","312"))                                      # "element_id is required and must be an integer."
+Run "spot-noparam" ($U + @("create_spot_elevation","--view_id","312"))                                      # CLIENT exit 1 "Error: --element_id is required"
+Run "spot-noparam-raw" ($U + @("raw","-j",'{"command":"create_spot_elevation","parameters":{"view_id":312}}'))   # exit 4 "element_id is required and must be an integer."
 Run "coord"    ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804"))   # value_string "" / lower_value_string ""
 Run "coord-dry" ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804","--dry-run"))
 
@@ -234,8 +244,9 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   (a "4000 x 3000" loop became a 1,219,200 x 914,400 mm region); PR #141
   types `loops` as `double[][][]` with `unit_kind: length`. Expect the
   request unit now; the huge region is a regression.
-- `create_text_note.width` is millimetres on input in every unit mode and
-  converted on output; the other text-note lengths convert both ways.
+- `create_text_note.width` converts both ways like the other text-note
+  lengths since PR #172; before it was millimetres on input in every unit
+  mode and converted on output only.
 - Text notes are the only one of the five that accepts a sheet; spot
   dimensions and dimensions accept 3D; detail lines and filled regions
   accept neither.

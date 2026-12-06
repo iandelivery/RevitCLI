@@ -61,18 +61,26 @@ detect overlaps/boundary violations, nudge, take off again.
 
 ## Driving it with the revit-cli client
 
-Nested `views`/`moves` params are object arrays the client does not parse
-from flags — pass them with `raw -j`. In a pwsh script, inline JSON with
-`\"` reaches the exe with literal backslashes (400); write the JSON to a
-file with `-f` formatting and pass `(Get-Content $file -Raw)` as ONE
-token. `--view_ids` is an `int[]` schema param that the client does not
-coerce from a flag string → use `raw -j` for remove too.
+`views`/`moves` are nested object arrays. The client forwards a bound
+flag's token verbatim and the bridge's units middleware parses a JSON
+STRING back into the array (`bridge\RevitCliBridge\CliBridge\Units\UnitsJson.cs:53-55`),
+so the typed flags work with a quoted JSON string (live 2026-12-06):
+`place_on_sheet --sheet_id 382617 --views '[{"view_id":8157,"x":100,"y":200}]'`
+and `move_viewport --moves '[{"viewport_id":N,"x":300,"y":300}]'`; a
+non-JSON token (`--views foo`) is exit 4 `'views' must be an array of
+objects.` `raw -j` remains the alternative. In a pwsh script, inline
+JSON with `\"` reaches the exe with literal backslashes (400); write the
+JSON to a file with `-f` formatting and pass `(Get-Content $file -Raw)`
+as ONE token. `--view_ids` is an `int[]` that the client coerces from a
+comma list (`dynamic.go:296-306`), so typed remove works too (live
+2026-12-06): `remove_view_from_sheet --sheet_id 382617 --view_ids 8157`.
 
 ```powershell
 Run "sheets" ($U + @("get_sheets"))          # rac sample: 6 sheets; A102 -> 382617, holds Level 1 (312) + Level 2
-Run "views"  ($U + @("get_views","--json"))  # keys id,name,view_type,is_template; pick an UNPLACED elevation (8157 North / 8176 East / 8237 West)
-$placed = (& $cli @U get_sheet_viewports --sheet_id 382617 --json | ConvertFrom-Json).data.viewports
-$cand = (& $cli @U get_views --json | ConvertFrom-Json).data.views |
+# NO --json: dynamic commands always print JSON, and a stray flag is a client exit 1 since PR #168
+Run "views"  ($U + @("get_views"))  # keys id,name,view_type,is_template; pick an UNPLACED elevation (8157 North / 8176 East / 8237 West)
+$placed = (& $cli @U get_sheet_viewports --sheet_id 382617 | ConvertFrom-Json).data.viewports
+$cand = (& $cli @U get_views | ConvertFrom-Json).data.views |
   Where-Object { $placed.view_id -notcontains $_.id -and $_.view_type -eq 'Elevation' } | Select-Object -First 1
 
 # place at exact coordinates (mm): center round-trip proves unit handling
@@ -84,11 +92,12 @@ Run "viewports" ($U + @("get_sheet_viewports","--sheet_id","382617"))
 # count 3; the new viewport's center == {x:100, y:200}  (request-unit round-trip)
 
 Run "overlaps" ($U + @("check_viewport_overlaps","--sheet_id","382617"))
-# exit 0 either way (a report). On the rac sample the ORIGINAL Level 1 and Level 2
-# viewports already overlap (overlap_area 0.023 m2) and North placed at 100,200
-# overlaps Level 1: has_overlaps:true, overlap_count 2, viewport_count 3 (live 2026-12-02).
+# exit 0 either way (a report). North placed at 100,200 overlaps the ORIGINAL
+# Level 1 viewport: has_overlaps:true, overlap_count 1, viewport_count 3,
+# overlap_area 0.016 m2 (live 2026-12-06 and the 2026-12-03 transcript; the
+# original Level 1 and Level 2 viewports do NOT overlap each other).
 # Assert on the pairs, not on has_overlaps:false.
-Run "bounds"   ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit 0, all_in_bounds:true, overflow all 0
+Run "bounds"   ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit 0, all_in_bounds:FALSE — North's box spans x -160..360 mm while the allowed region starts at x 2.5, so that ONE viewport reports box_in_bounds:false, label_in_bounds:false, overflow.left ~162.5; the two originals are in bounds
 
 # move it far outside the title block -> bounds reports, exit 0
 ('{"command":"move_viewport","parameters":{"moves":[{"viewport_id":{0},"x":2000,"y":1200}]}}' -f $vpId) |

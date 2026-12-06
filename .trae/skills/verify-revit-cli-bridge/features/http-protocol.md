@@ -29,7 +29,8 @@
   'command' field."}`; a body over 10 MiB (`max_request_body_size_bytes`)
   → 413 `{error:"Request body too large."}` (drive it with a 10 MiB + 1
   byte file; no load needed); exactly 10 MiB passes the gate and fails
-  the JSON parse instead.
+  the body parse instead — a NUL-filled body answers the same 400
+  `Invalid request: missing 'command' field.` as `{}` (live 2026-12-06).
 - Read-only shapes — `/api/status`
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,
@@ -70,7 +71,7 @@ Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" -Headers ($hdr + @{ 'If-
 
 # client-side index:
 Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 111 command lines
-Run "catalog"  ($U + @("catalog"))         # "Bridge version: 2019.2.1" (catalog_version) + 111 lines
+Run "catalog"  ($U + @("catalog"))         # "Bridge version: <bridgeVersion>" (catalog_version; 2019.2.3 live 2026-12-06) + 111 lines
 Run "schema404" ($U + @("schema","definitely_not_a_command"))   # exit 1
 Run "llms"      ($U + @("llms"))           # exit 0, "# Revit CLI Bridge - API Reference" + category table (document optional)
 Run "documents" ($U + @("raw","-j",'{"command":"doc_list"}'))  # or GET /api/documents

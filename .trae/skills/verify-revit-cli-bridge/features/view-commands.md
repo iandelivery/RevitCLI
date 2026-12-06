@@ -6,8 +6,13 @@ Shared guard — the temporary-visibility quartet (`hide_elements`,
 `unhide_elements`, `isolate_elements`, `clear_temporary_isolate`)
 resolves its view through `HandlerUtilities.TryResolveView` +
 `ViewEligibility` (see annotation-commands.md for the policy matrix and
-the PR #158 `eligible_view_types` schema field; the quartet advertises
-it, the bespoke resolvers below do not). Two extra up-front rules
+the PR #158 `eligible_view_types` schema field). Every
+`IViewPolicyCommand` publishes `eligible_view_types` — the quartet AND
+`duplicate_view`, `zoom_to_fit`, `export_element_snapshot`
+(`DuplicateViewHandler.cs:10`, `ZoomToFitHandler.cs:11`,
+`ExportElementSnapshotHandler.cs:13`; live schema 2026-12-06); the
+bespoke resolvers below (`set_section_box`, `export_view`,
+`create_view`, `apply_view_template`) do not. Two extra up-front rules
 landed in PR #143: a non-printable target (`CanBePrinted == false`:
 schedules, Project Browser, placeholder sheets) is refused before the
 Revit API is touched, and the target view itself cannot be in
@@ -20,9 +25,12 @@ schedules and browser rows fall to the generic refusal.
   levelId)` — all four plan types used to fail) → `{element_id,name,
   view_type,dry_run}` (FloorPlan / CeilingPlan / EngineeringPlan / AreaPlan
   / Section / ThreeD). Missing type → `Missing 'type' parameter. Supported:
-  ...`; bad type → `Unsupported view type: 'nope'. Supported: plan,
-  ceiling_plan, structural_plan, area_plan, section, 3d.`; missing/bad
-  level → `Failed to create view. Check level_id and view type.`. A taken
+  plan, section, ceiling_plan, structural_plan, area_plan, 3d.` (raw only —
+  typed, the client exits 1 `Error: --type is required`); bad type →
+  `Unsupported view type: 'nope'. Supported: plan, section,
+  ceiling_plan, structural_plan, area_plan, 3d.` (live order 2026-12-06);
+  missing/bad level → `Failed to create view. Check level_id and view
+  type.`. A taken
   `name` is swallowed by Revit (`Level 1(1)`), unlike `duplicate_view`.
   Dry-run: `dry_run:true`, `[DRY-RUN] View validated and rolled back.`,
   id gone.
@@ -34,8 +42,9 @@ schedules and browser rows fall to the generic refusal.
   guard rework). Template source → `View N is a view template. Pass a
   view that is not a template.` (the shared TemplateMessage, before the
   cannot-be-duplicated wording); taken name → exit 4
-  `Failed to duplicate view: Name must be unique.` (rolled back, no
-  duplicate left); activation failure → `View duplicated as 'X' (id N) but
+  `Failed to duplicate view: Name must be unique.` followed by
+  `\r\nParameter name: name` (rolled back, no duplicate left; live
+  2026-12-06); activation failure → `View duplicated as 'X' (id N) but
   could not be activated: ...` (not reachable in the rac sample; a
   duplicated schedule activates fine). Dependent duplicates get Revit's
   own `Level 1 - Dependent 1` name.
@@ -77,6 +86,8 @@ schedules and browser rows fall to the generic refusal.
   `{view_id,view_name,active}` ("Section box enabled./disabled.").
   Non-3D id → `Element with ID N is not a 3D view.`; non-3D active view →
   `Active view is not a 3D view. Provide view_id of a 3D view instead.`;
+  perspective → `Perspective views do not support section boxes.`
+  (`SetSectionBoxHandler.cs:187-188`, live 2026-12-06 on Kitchen 699851);
   `min >= max` → `Invalid bounds: each min coordinate must be less than
   the corresponding max coordinate.` Both support `--dry-run` with no
   marker in the message. `-ids` (the schema's short flag) IS bound by
@@ -87,13 +98,20 @@ schedules and browser rows fall to the generic refusal.
   --zoom_type --resolution --zoom_value]` → `{view_id,view_name,
   output_path,file_size,file_type,dpi,fit_direction,zoom_type,resolution,
   export_range,shadow_file_type}` (live 2026-12-03: PNG, file_size >
-  0). The ACTIVE view now goes through the guard before export
-  (ExportViewHandler.cs resolves it with `TryResolveView`), so a
-  template would answer `View 'X' cannot be exported.` with a
-  `rejection` — unreachable in practice, because the Revit API refuses
-  to make a template active in the first place (live: even `execute_raw`
+  0). The handler checks only `IsTemplate` on the ACTIVE view
+  (`ExportViewHandler.cs:43-48` — no `TryResolveView`, no printability
+  guard; the `cannot be exported` text is handed to `ViewRejected`, which
+  emits the shared template message for a Template verdict,
+  `HandlerUtilities.cs:203-205`) — unreachable live, because the Revit
+  API refuses to make a template active (live: even `execute_raw`
   setting `ActiveView` to a template throws "Cannot make a template view
-  active"). Name miss → `View 'X' not found in the document.` No
+  active"). By name, templates are EXCLUDED from the match (`:52-62`), so
+  a template name is a name miss: `View 'Architectural Reflected Ceiling
+  Plan' not found in the document.` (live 2026-12-06). Without
+  `--view_name` the active view is exported (live: file_size 83216). The
+  result echoes `export_range` (`CurrentView`) and `shadow_file_type`
+  (`PNG`) although neither is a declared parameter — as flags they are a
+  client exit 1 `Error: unknown parameter '--export_range'` (PR #168). No
   `CanBePrinted` guard: a schedule answer is Revit's deep ExportImage
   failure (product nit).
 - `export_element_snapshot --element_ids --view_id --output_path [--dpi
@@ -106,6 +124,9 @@ schedules and browser rows fall to the generic refusal.
   → `View 'Planting Schedule' (Schedule) cannot be exported as an
   image.`; sheet → `Snapshot export is not supported on sheet views.`; no
   valid element → `No valid elements found for the given element_ids.`
+  The typed `--element_ids 176804` flag works (int[] coercion) — `raw -j`
+  is optional; a perspective target exports with `section_box: null`
+  (live 2026-12-06).
 - `hide_elements` / `unhide_elements --element_ids [--view_id]` (two
   commands since PR #143; the old router alias made `unhide_elements`
   hide) → `{view_id,view_name,action,count,element_ids}`, "Hidden N
@@ -135,7 +156,8 @@ refuses early when the target cannot carry the operation.
 rac_basic ids: plan Level 1 = 312, level element = 311, sheet A102 =
 382617 ("Plans"), 3D {3D} = 960621, schedule Planting Schedule = 959491,
 Project Browser = 230, view template 9599, floor 176804, grids
-195169/195239. Nested params (`view_ids`) via `raw -j`.
+195169/195239. `view_ids` takes a typed comma list; `raw -j` is the
+alternative.
 
 ```powershell
 foreach ($t in 'plan','ceiling_plan','structural_plan','area_plan','section','3d') {
@@ -145,7 +167,7 @@ Run "cv-dry"   ($U + @("create_view","--type","plan","--level_id","311","--dry-r
 Run "cv-bad"   ($U + @("create_view","--type","plan"))                                  # "Failed to create view. Check level_id and view type."
 Run "avt-name" ($U + @("apply_view_template","--template_name","Architectural Elevation","--view_type","Elevation"))   # exit 0, template_id 9605, total 4
 Run "avt-all"   ($U + @("apply_view_template","--template_id","9599","--all_non_template","true"))                     # exit 0, rows for every non-template view
-Run "avt"      ($U + @("raw","-j",'{"command":"apply_view_template","parameters":{"template_id":9599,"view_ids":[<NEW_CEILING_PLAN_ID>]}}'))   # success_count 1
+Run "avt"      ($U + @("apply_view_template","--template_id","9599","--view_ids","<NEW_CEILING_PLAN_ID>"))   # typed int[] flag works (raw -j with "view_ids":[...] is equivalent) — success_count 1
 Run "dup"      ($U + @("duplicate_view","--view_id","312","--name","ZT dup","--activate","true"))   # activated true
 Run "dup-bogus" ($U + @("duplicate_view","--view_id","999999999"))                                  # exit 4 "View with ID 999999999 not found." + NotFound rejection
 Run "dup-taken" ($U + @("duplicate_view","--view_id","312","--name","ZT dup"))                     # exit 4 "Name must be unique."
@@ -165,7 +187,7 @@ Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312")
 Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s)"
 Run "iso"      ($U + @("isolate_elements","--view_id","382617","--element_ids","176804"))     # exit 0 on a sheet too
 Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))                      # cleared true
-# cleanup: delete_element on every id created above (create_view x6, duplicate_view)
+# cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view)
 ```
 
 ## Gotchas
@@ -185,12 +207,16 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
   guard, so a template is theoretically refused there — unreachable,
   see the export_view bullet.
 - `dry_run` appears in the result only for create_view; the other
-  dry-run commands (duplicate_view, hide/unhide, isolate, section box)
+  dry-run commands (duplicate_view, apply_view_template —
+  `ApplyViewTemplateHandler.cs:15`, hide/unhide, isolate, section box)
   commit-or-rollback silently with no field and no `[DRY-RUN]` text.
 - `set_active_view` declares `view_id` required although a `view_name`
   path exists; the Go client therefore rejects `--view_name` client-side.
 - `export_element_snapshot` restores the previous section box only when
   the 3D view had one before the snapshot (`if (useSectionBox && oldBox
-  is not null)`, ExportElementSnapshotHandler.cs); a 3D view that started
-  without a box may keep the snapshot box. Check with `execute_raw`:
+  is not null)`, `ExportElementSnapshotHandler.cs:287-296`); a 3D view
+  that started without a box may keep the snapshot box — live 2026-12-06
+  a NEW 3D view read `False` right after its snapshot, so also check
+  `GetSectionBox()` before claiming the bounds are gone. Check with
+  `execute_raw`:
   `return (doc.GetElement(new ElementId(960621)) as View3D).IsSectionBoxActive;`.

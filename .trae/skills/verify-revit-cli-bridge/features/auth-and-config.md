@@ -11,7 +11,8 @@
   `<addins>\<year>\RevitCliBridge\.config\cli_bridge_setting.json`
   (atomic write). A wrong key → 401 + `WWW-Authenticate: Bearer`; the
   client prints key-sync guidance (`configure setup`) and exits 2 on
-  execute paths — but `health`/`status`/`task` answer a 401 with exit 1.
+  execute paths; `status` and `task` answer the 401 with exit 1, while
+  `health` is public and exits 0 even with a bad key (live 2026-12-06).
 - Raw execution gate — `execute_raw` (aliases `raw_exec`, `eval`) is
   enabled by default (`allow_raw_execution: true` in code AND shipped
   config); `raw-mode --disable` / `--enable` toggles it in-memory for the
@@ -32,22 +33,27 @@
   key. The config is a singleton: edits need a Revit restart.
 - Deploy key preservation — `build.ps1 -Deploy` (and `configure setup`)
   read the deployed `api_key` before overwriting the config and re-add
-  it; **every other key resets to the template defaults** (the shipped
-  template `bridge\RevitCliBridge\.config\cli_bridge_setting.json`
-  carries SEVEN keys + `api_key` — the six below plus `schema_version`
-  — and `configure setup` writes eight incl.
-  `max_request_body_size_bytes`), so a verification deploy loses custom
-  `timeout_seconds`/`allow_raw_execution` edits. A manual
-  `robocopy /MIR /XF cli_bridge_setting.json` keeps the whole file (live
-  2026-12-03: eight keys — `allow_raw_execution, api_key, auto_port,
-  enabled, max_command_queue_size, max_request_body_size_bytes, port,
-  timeout_seconds`).
+  it; **every other key resets to the template**. The template a build
+  deploys is the per-version file `build.ps1` generates into `dist` —
+  SIX keys (`enabled`, `port` = the base port, `auto_port`,
+  `timeout_seconds`, `max_command_queue_size`, `allow_raw_execution`;
+  `build.ps1:246-256`) with no `schema_version`; the repo copy under
+  `bridge\RevitCliBridge\.config\` (seven keys incl. `schema_version`
+  and a null `api_key`) is overwritten in `dist` by it. So a
+  verification deploy loses custom `timeout_seconds`/`allow_raw_execution`
+  edits: the live 2026-12-06 deployed file was exactly those six +
+  `api_key`. A manual `robocopy /MIR /XF cli_bridge_setting.json` keeps
+  the whole file (eight keys on 2026-12-03 — the set `configure setup`
+  writes, incl. `max_request_body_size_bytes`; seven on 2026-12-06 after
+  a template reset).
 - HTTP shapes — `GET /api/auth/status` → `{auth_enabled,scheme:"Bearer",
   message}` (public); `GET /api/raw-mode` → `{allow_raw_execution}`
   (Bearer); `POST /api/raw-mode` with `{"enabled":bool}` → 200
   `{allow_raw_execution,message}` ("Raw execution disabled. execute_raw
   command is now blocked." / "Raw execution enabled. execute_raw
-  command is now available."); any other body → 400: `{}` → "Request
+  command is now available.") and gates `execute_raw` exactly like the
+  client toggle (live 2026-12-06: exit 4 refusal while false); any other
+  body → 400: `{}` → "Request
   body must contain 'enabled' field.", `{"enabled":"maybe"}` → "'enabled'
   must be a boolean (true/false).", malformed JSON → "Invalid request:
   {parser message}". No body at all is http.sys 411, not a bridge answer.
@@ -61,6 +67,15 @@
   skill update'" when the installed copy lags the build);
   `configure port [--json]` prints `5000+(year-2018)*10+1` per version
   with the live port/pid when one is running.
+- Instance directory — C# (`Hosting\InstanceRegistry.cs:189-226`):
+  `REVIT_CLI_DATA_DIR` → `%LOCALAPPDATA%\revit-cli\instances` →
+  `%USERPROFILE%\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
+  the Go client (`client\internal\client\discovery\cache.go:192-224`)
+  agrees on tiers 1-3 and ends at `<exe dir>\.revit-cli` (portable mode)
+  instead of `%APPDATA%`.
+- Client timeout — the Go client always sends `timeout_seconds`
+  (default 120; `client\internal\client\sseclient.go:33,97`), so the
+  config's 180 only reaches raw HTTP callers.
 
 ## How to get to it (user POV)
 
@@ -87,7 +102,7 @@ $env:REVIT_CLI_DATA_DIR = $dd
 Remove-Item Env:\REVIT_CLI_DATA_DIR         # else the next drives lose the registry discovery too
 
 Run "raw-on" ($U + @("execute_raw","--code","return 6*7;"))
-# exit 0, result 42 — proves raw is enabled by default (needs a document open)
+# exit 0, result "42" (always a string) — proves raw is enabled by default (needs a document open)
 Run "stdin"  ('return 2+2;' | & $cli @($U + @("execute_raw","--stdin"))) | Out-Null   # result "4" (a string)
 Run "mode-query" ($U + @("raw-mode"))                                 # {"allow_raw_execution":true}
 Run "mode-off" ($U + @("raw-mode","--disable"))
@@ -105,7 +120,7 @@ Run "configure-nope"  (@("configure","nope"))          # exit 1 "Unknown configu
 $cfg = Get-Content "$env:APPDATA\Autodesk\Revit\Addins\<YEAR>\RevitCliBridge\.config\cli_bridge_setting.json" -Raw | ConvertFrom-Json
 $cfg.api_key -cmatch '^[A-Za-z0-9_-]{43}$'                                                  # True
 (Get-Content "$env:LOCALAPPDATA\revit-cli\instances\revit-<YEAR>-<PID>.json" -Raw | ConvertFrom-Json).api_key -eq $cfg.api_key   # True
-$cfg.PSObject.Properties.Name   # enabled,port,timeout_seconds,max_command_queue_size,task_retention_seconds,allow_raw_execution,auto_port,max_request_body_size_bytes,api_key,allow_unsigned_plugins
+$cfg.PSObject.Properties.Name   # live 2026-12-06: allow_raw_execution,api_key,auto_port,enabled,max_command_queue_size,port,timeout_seconds (the six-key build template + api_key)
 Invoke-RestMethod "$B/api/auth/status"                                                      # auth_enabled True, scheme Bearer
 Invoke-RestMethod "$B/api/raw-mode" -Headers $hdr                                           # {allow_raw_execution}
 '{"enabled":false}' | Set-Content "$env:TEMP\rm.json" -NoNewline
