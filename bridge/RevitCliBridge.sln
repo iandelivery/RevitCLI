@@ -8,6 +8,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RevitCliBridge.Abstractions
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RevitCliBridge.Tests", "RevitCliBridge.Tests\RevitCliBridge.Tests.csproj", "{D3C4E5F6-A7B8-9012-CDEF-123456789012}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RevitCliBridge.ArchTests", "RevitCliBridge.ArchTests\RevitCliBridge.ArchTests.csproj", "{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug R19|x64 = Debug R19|x64
@@ -68,6 +70,22 @@ Global
 		{D3C4E5F6-A7B8-9012-CDEF-123456789012}.Release R21|x64.Build.0 = Release|Any CPU
 		{D3C4E5F6-A7B8-9012-CDEF-123456789012}.Release R22|x64.ActiveCfg = Release|Any CPU
 		{D3C4E5F6-A7B8-9012-CDEF-123456789012}.Release R22|x64.Build.0 = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R19|x64.ActiveCfg = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R19|x64.Build.0 = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R20|x64.ActiveCfg = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R20|x64.Build.0 = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R21|x64.ActiveCfg = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R21|x64.Build.0 = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R22|x64.ActiveCfg = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Debug R22|x64.Build.0 = Debug|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R19|x64.ActiveCfg = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R19|x64.Build.0 = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R20|x64.ActiveCfg = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R20|x64.Build.0 = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R21|x64.ActiveCfg = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R21|x64.Build.0 = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R22|x64.ActiveCfg = Release|Any CPU
+		{E5F6A7B8-C9D0-1234-5678-9ABCDEF01234}.Release R22|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

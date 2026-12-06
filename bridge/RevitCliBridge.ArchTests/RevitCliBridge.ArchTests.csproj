@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>RevitCliBridge.ArchTests</RootNamespace>
+    <AssemblyName>RevitCliBridge.ArchTests</AssemblyName>
+    <Configurations>Debug;Release</Configurations>
+    <Platforms>AnyCPU</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.5" />
+  </ItemGroup>
+
+  <!--
+    The rules read RevitCliBridge.dll as metadata with Mono.Cecil, so the
+    project must not reference the bridge assembly or project: its Revit
+    API dependencies and per-Revit configurations cannot be evaluated from
+    this project's plain Debug configuration. The target builds the bridge
+    in Debug R19 after this project and copies the DLL next to the tests.
+  -->
+  <Target Name="CopyBridgeAssembly" AfterTargets="Build">
+    <MSBuild Projects="..\RevitCliBridge\RevitCliBridge.csproj"
+             Targets="Restore;Build"
+             Properties="Configuration=Debug R19;Platform=x64" />
+    <MSBuild Projects="..\RevitCliBridge\RevitCliBridge.csproj"
+             Targets="GetTargetPath"
+             Properties="Configuration=Debug R19;Platform=x64">
+      <Output TaskParameter="TargetOutputs" ItemName="BridgeAssembly" />
+    </MSBuild>
+    <Copy SourceFiles="@(BridgeAssembly)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
