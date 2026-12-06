@@ -278,6 +278,13 @@ command name (`get_units --units length=ft` echoes ft — live 2026-12-06);
 keep the before-the-name form as the habit. Result id keys differ per
 command (`text_note_id`, `dimension_id`, `spot_id`, `filled_region_id`,
 `new_view_id`), so re-query with the key the handler actually returns.
+Transcript-helper traps (live 2026-12-06): PowerShell variable names are
+case-insensitive, so a `$ev = ...` in a drive script silently replaces
+the helper's `$EV` evidence path and every later transcript write fails —
+name result variables `$o` or `$res`; pass arguments as a real splatted
+array (`Run name $cli @U cmd --flag v`), because `@($cli) + $U + @(...)`
+in argument position runs the bare exe; and never tidy the evidence
+directory while a drive is recording — the counter reads that directory.
 
 ## Evidence
 
