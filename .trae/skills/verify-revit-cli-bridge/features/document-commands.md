@@ -17,7 +17,8 @@
   `doc_close` bare → exit 4 "Cannot close the active document via API.
   Use 'doc_close --all' to close other documents, or close the active
   document manually in Revit."; `doc_close --all` closes only NON-active
-  documents → `{closed_count,closed_documents[],failed_count,
+  documents (and skips linked ones — `DocCloseHandler.cs:61`; `--save`
+  saves before closing) → `{closed_count,closed_documents[],failed_count,
   skipped_active:true}` ("No documents were closed." when the active one
   is the only one).
 - Read — `get_levels` (id/name/elevation; `elevation` is RAW internal
@@ -43,19 +44,27 @@
   operator except `empty` (exit 4 "Missing 'param_value' parameter."),
   and an unknown operator is NOT rejected — it silently behaves as eq
   (live 2026-12-03: `greater_than` with `Base Offset` 0 returned the same
-  31 walls as `eq`; an earlier "matches nothing" note misread a count-0
-  result).
+  31 walls as `eq`; live 2026-12-06: `greater_than` with `Structural` 0
+  returned the same 45 as `eq`; an earlier "matches nothing" note misread
+  a count-0 result).
 - Mutate — `create_wall` (`start_x/start_y/end_x/end_y/level_id`, optional
   `height`, unit-converted and applied to `WALL_USER_HEIGHT_PARAM` inside
   the transaction). Omitted `height` → the wall type height (4000 in the
   rac sample, not 3000: the schema carries no default). The response
-  echoes the height read back from the wall, in request units.
+  echoes the height read back from the wall, in request units. A
+  `height` of 0 or less is silently ignored and leaves the type height
+  (`CreateWallHandler.cs:62`; live 2026-12-06: `--height 0` echoes 4000).
 - `undo` — posts Revit's Undo command; reports
   `{steps_requested, steps_posted}`. Revit accepts ONE queued undo per
-  call (`PostCommand` throws on the second), so `undo --count 2` posts 1
-  and says so in the message; repeat the command to undo more.
+  call (the loop stops when `CanPostCommand` turns false or the post
+  throws — `UndoHandler.cs:40-50`; source cannot say which fires), so
+  `undo --count 2` posts 1 and says so in the message; repeat the
+  command to undo more.
 - `--dry-run` — `DryRunTransaction` executes then rolls back; the
-  response says dry-run and the element must NOT exist afterwards.
+  response says dry-run and the element must NOT exist afterwards. On a
+  command that does not support it the client exits 1 first (`Error:
+  command 'undo' does not support --dry-run`, PR #168); the bridge's own
+  refusal is reachable only through `raw -j`.
 
 ## How to get to it (user POV)
 
@@ -69,6 +78,7 @@ Run "doc-open" ($U + @("doc_open","--path","$SCRATCH\model.rvt"))
 # doc_open can pop the "Default Family Template File Invalid" dialog ->
 # run the dialog sweep right after, before concluding a timeout.
 # first open of the rac sample: ~9 s; re-opening the same path ~1 s (exit 0 both)
+Run "doc-open-nopath" ($U + @("doc_open"))   # CLIENT exit 1 "Error: --path is required" (the bridge's "Missing 'path' parameter." needs raw -j)
 
 Run "levels" ($U + @("get_levels"))                 # e.g. Level 1 -> 311
 Run "levels-ft" ($U + @("--units","length=ft","get_levels"))   # SAME numbers (8.858 for Ceiling) — elevation is raw feet
@@ -89,6 +99,7 @@ Run "wall-h2000" ($U + @("create_wall",...,"--height","2000"))
 Run "box-h2000"  ($U + @("get_element_boxes","--element_ids","<ID>"))     # max_z 2000
 Run "wall-noh"   ($U + @("create_wall",...))                               # no --height
 Run "box-noh"    ($U + @("get_element_boxes","--element_ids","<ID>"))     # max_z 4000 (wall type)
+Run "wall-h0"    ($U + @("create_wall",...,"--height","0"))               # ignored silently -> height 4000 (live 2026-12-06)
 
 # undo --count 2 over two fresh walls (live 2026-11-26):
 Run "undo-2" ($U + @("undo","--count","2"))
@@ -101,6 +112,8 @@ Start-Sleep 2
 Run "gone-1st" ($U + @("get_element_by_id","--element_id","<FIRST_WALL>"))    # exit 4
 Run "undo-0"  ($U + @("undo","--count","0"))    # exit 4 "Steps must be between 1 and 20."
 Run "undo-21" ($U + @("undo","--count","21"))   # exit 4, same message
+Run "undo-steps" ($U + @("undo","--steps","1")) # CLIENT exit 1 "Error: unknown parameter '--steps' for 'undo'" (raw -j with "steps":1 still exits 0)
+Run "undo-dry"   ($U + @("undo","--dry-run"))   # CLIENT exit 1 "command 'undo' does not support --dry-run"
 
 # doc_open over a dirty active document + doc_close shapes (live 2026-12-02, after the wall/undo drives):
 Run "doc-open-again" ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # exit 0 even with is_modified:true on the active doc
@@ -123,9 +136,14 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   never fired in any drive; do not claim they protect anything until a
   drive shows one firing.
 - `search_elements` matches enum-backed parameters by label AND number
-  (live 2026-12-03, wall `Structural`: `eq "No"` → 48, `eq "Yes"` → 11,
-  `eq "0"` → 48 — the matcher compares `AsValueString` for non-string
-  storage). The rac sample's `Function` still returns 0 hits for every
+  (live 2026-12-06, `--category OST_Walls`, wall `Structural`: `eq "No"`
+  → 45, `eq "Yes"` → 11, `eq "0"` → 45 — the matcher compares
+  `AsValueString` for non-string storage; the 48 of 2026-12-03 counted
+  three walls that session had created — the pristine sample has 56).
+  `--category` takes the built-in name: `Walls` is `Invalid category:
+  Walls` (exit 4) here, while `get_elements --category Walls` silently
+  lists every element. The rac sample's `Function` still returns 0 hits
+  for every
   operator INCLUDING `contains "a"` — no element in the sample carries a
   Function value, so it is a data fact, not a matching failure; use
   `Structural` or a text parameter (`Comments`, `Mark`) for a positive
@@ -134,7 +152,10 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   the handler returns before the Revit UI thread runs them. Sleep ~2 s
   before the element-level proof, and re-query once if it still says found.
 - `steps` still works as a parameter name for `raw -j` callers, but the
-  schema declares only `count`.
+  schema declares only `count` — typed `undo --steps 1` is stopped by the
+  client (exit 1 `Error: unknown parameter '--steps' for 'undo'`, PR
+  #168). Same client-side stop for a missing `--path` on `doc_open`
+  (`Error: --path is required`).
 - The client injects schema defaults in REQUEST units from a 30-min cache;
   after a bridge upgrade run `commands --refresh` before trusting any
   default (a pre-fix cache still carries `height: 3000` for create_wall).

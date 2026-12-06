@@ -20,14 +20,19 @@
   API execution timed out."}`.
 - Async mode (`async:true`) — immediate `{task_id,status:"pending",
   message:"Task submitted. Poll GET /api/task/{task_id} for status."}`
-  receipt; poll `GET /api/task/{id}` until terminal; the task endpoint
+  receipt — only WITHOUT `Accept: text/event-stream`: `SseExecuteHandler`
+  never reads `async`, so an SSE request carrying `async:true` streams
+  normally (live 2026-12-06); poll `GET /api/task/{id}` until terminal;
+  the task endpoint
   returns `{task_id,command,status,progress,progress_message?,request_id,
   started_at,completed_at,result}` (`progress_message` only when a handler
   set one, e.g. `batch`; `result` ONLY when terminal), 404 after
   retention (completed 900 s = `task_retention_seconds`, failed/timeout
   3600 s fixed); `revit-cli task -ti <unknown>` exits 1 with the 404 body.
   `GET /api/task` (client `task` with no `-ti`; a `--json` flag is
-  silently ignored by the client) lists the newest 50 top-level as
+  silently ignored by the BUILTIN `task` — on a schema command such as
+  `get_views --json` it is a client exit 1 since PR #168) lists the
+  newest 50 top-level as
   `{count,tasks[{task_id,command,status,progress,created_at}]}`. Cleanup
   runs at the end of the next command execution, so a 404 needs a later
   command to trigger it.
@@ -95,6 +100,9 @@ Run "undo"  ($U + @("undo"))                          # clean up the wall
 Run "tasks" ($U + @("task"))                          # {tasks[<=50 newest first],count}
 Run "task-404" ($U + @("task","-ti","00000000-0000-0000-0000-000000000000"))   # 404 body, client exit 1
 # body: {error:"Task '<id>' not found.", hint:"Finished tasks are kept for 900 seconds; failed and timed-out tasks for 3600 seconds."}
+
+# a typo'd flag never reaches the pipe (PR #168): CLIENT exit 1, no task, no log line
+Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '--bogus' for 'create_wall'" + "Known parameters: start_x, ..."
 ```
 
 ## Gotchas
