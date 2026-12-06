@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using RevitCliBridge.Tasks;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Transport
 {
     /// <summary>
     /// Handles the SSE mode execute request: the client opts in with

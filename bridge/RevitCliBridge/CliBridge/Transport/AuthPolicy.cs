@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using RevitCliBridge.Models;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Transport
 {
     /// <summary>
     /// Authentication policy for the HTTP API: decides which paths require a

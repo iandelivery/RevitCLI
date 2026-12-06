@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using RevitCliBridge.Tasks;
+using RevitCliBridge.Transport;
 namespace RevitCliBridge
 {
     /// <summary>

@@ -6,7 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using RevitCliBridge.Models;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Transport
 {
     /// <summary>
     /// Shared HTTP/SSE response writers used by the server and the SSE

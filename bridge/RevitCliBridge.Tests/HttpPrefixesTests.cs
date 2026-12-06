@@ -1,7 +1,7 @@
 using System;
 using System.Linq;
-using RevitCliBridge;
 using Xunit;
+using RevitCliBridge.Transport;
 
 namespace RevitCliBridge.Tests
 {

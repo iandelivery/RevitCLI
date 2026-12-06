@@ -14,7 +14,7 @@ using System.Threading.Tasks;
 using RevitCliBridge.Models;
 using RevitCliBridge.Tasks;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Transport
 {
     public class CliHttpServer : IDisposable
     {
