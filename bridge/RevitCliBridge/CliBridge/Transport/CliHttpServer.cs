@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using RevitCliBridge.Models;
 using RevitCliBridge.Tasks;
+using RevitCliBridge.Discovery;
 
 namespace RevitCliBridge.Transport
 {

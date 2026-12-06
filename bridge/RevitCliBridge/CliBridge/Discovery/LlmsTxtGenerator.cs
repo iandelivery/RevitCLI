@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Discovery
 {
     /// <summary>
     /// Generates an llms.txt reference file that describes the raw Revit API
