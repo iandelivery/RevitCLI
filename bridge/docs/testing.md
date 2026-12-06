@@ -7,7 +7,7 @@
 
 `RevitCliBridge.Tests/` — net48 xUnit project. References only
 `RevitCliBridge.Abstractions.csproj` and links pure-logic sources via
-`<Compile Include="..\RevitCliBridge\CliBridge\TaskStateMachine.cs" />`.
+`<Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskStateMachine.cs" />`.
 
 The linked-sources pattern lets tests exercise production code that lives in the
 main `RevitCliBridge` project without taking a dependency on `Revit_API_x64`.
@@ -60,6 +60,18 @@ Revit-process dependencies, so they run identically locally and in CI/CD.
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
 | StaticStateTestCollection | `StaticStateTestCollection.cs` | — | xUnit `ICollectionFixture` that serializes tests touching static state (e.g., `CliLogger`'s static log file path). Prevents parallel-execution races without disabling parallelism for the whole suite. |
+
+### Architecture tests — module boundaries
+
+`RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil) reads the compiled
+`RevitCliBridge.dll` as metadata — the assembly is never loaded, so the
+Revit-typed types never enter the test host and the suite runs in CI without
+Revit. `ModuleBoundaryTests` turns every type into module-to-module edges and
+checks them against the allowed directions listed in
+[overview.md](overview.md#module-boundaries): the handlers never reference the
+HTTP adapter, and the three known back-edges are pinned to the type that
+carries them. The project builds the bridge in `Debug R19` after itself and
+copies the DLL next to the tests; it holds no project or assembly reference.
 
 ## Coverage strategy
 
@@ -128,6 +140,7 @@ Tests minimize setup cost:
 
 ```bash
 dotnet test bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
+dotnet test bridge/RevitCliBridge.ArchTests/RevitCliBridge.ArchTests.csproj
 ```
 
 Requires the net48 test host (Visual Studio or `dotnet test` with x64 net48
@@ -150,6 +163,9 @@ dotnet test bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj --filter "Fu
 The suite is CI-safe by construction:
 
 - **No external dependencies** — no Revit, no HTTP server, no database.
+- **Module boundaries enforced** — `RevitCliBridge.ArchTests` runs right after
+  the unit tests with `--no-build`, against the bridge the solution build
+  produced.
 - **Deterministic** — no `DateTime.Now` assertions, no `Thread.Sleep` racing.
 - **Fast** — 292 tests in ~700 ms; runs on every PR without gating.
 - **Independent** — tests can run in any order and in parallel (except the

@@ -6,7 +6,7 @@
 
 ## CliHttpServer — IPC Layer
 
-**File**: `CliBridge/CliHttpServer.cs`
+**File**: `CliBridge/Transport/CliHttpServer.cs`
 
 Lightweight `HttpListener` server on `localhost`. Concurrency is bounded by
 `SemaphoreSlim(10, 10)`; bodies over 10 MB return HTTP 413; queue full returns
@@ -25,7 +25,7 @@ Endpoints are listed in [api-reference.md](api-reference.md#endpoints).
 
 ## TaskRegistry + TaskStateMachine — Async-to-Sync Bridge
 
-**Files**: `CliBridge/TaskRegistry.cs` + `CliBridge/TaskStateMachine.cs`
+**Files**: `CliBridge/Tasks/TaskRegistry.cs` + `CliBridge/Tasks/TaskStateMachine.cs`
 
 `TaskRegistry` owns the global state (`Tasks` dictionary, `CommandQueue`,
 `RevitEvent`) and delegates transitions to `TaskStateMachine` (pure logic,
@@ -69,7 +69,7 @@ are ignored, so a timed-out task cannot flip back to completed.
 
 ## CliCommandHandler — Revit Main Thread Executor
 
-**File**: `CliBridge/CliCommandHandler.cs`
+**File**: `CliBridge/Tasks/CliCommandHandler.cs`
 
 Implements `IExternalEventHandler`. On each wake-up it drains the queue in a
 `while` loop, routing each command through `CommandRouter` and tracking the
@@ -103,7 +103,7 @@ See [commands.md](commands.md) for the full 52-command catalog and how to add on
 
 ## CliBridgeStateManager — Bridge State
 
-**File**: `CliBridge/CliBridgeStateManager.cs`
+**File**: `CliBridge/Hosting/CliBridgeStateManager.cs`
 
 Manages on/off state with `volatile _isEnabled` + `lock` for transitions.
 `Initialize(revitVersion)` starts the server if config `enabled`; `Toggle()`
@@ -191,7 +191,7 @@ Supported types: `int`, `int?`, `double`, `double?`, `string`, `int[]`, `bool`,
 
 ## Observability — Logging & Metrics
 
-**Files**: `CliBridge/CliLogger.cs` + `CliBridge/MetricsCollector.cs`
+**Files**: `CliBridge/CliLogger.cs` + `CliBridge/Hosting/MetricsCollector.cs`
 
 ### CliLogger
 
@@ -227,7 +227,7 @@ shape. No persistence — counters reset on bridge restart.
 
 ## BridgePluginLoader — Signature Gating
 
-**File**: `CliBridge/BridgePluginLoader.cs`
+**File**: `CliBridge/Hosting/BridgePluginLoader.cs`
 
 Loads third-party `IBridgeCommand` DLLs from `CliBridgePlugins/`. Before
 calling `Assembly.LoadFrom`, each DLL is checked for an Authenticode signature
