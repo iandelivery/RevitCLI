@@ -1,12 +1,24 @@
 ---
 name: verify-revit-cli-bridge-task-lifecycle
-description: Model-check the RevitCliBridge task lifecycle promise — TaskStateMachine (bridge/RevitCliBridge/CliBridge/TaskStateMachine.cs) ending a TaskInfo from the Revit main thread (CliCommandHandler) while the HTTP thread's timeout (SseExecuteHandler, CliHttpServer) ends the same task — with TLA+/TLC, and replay each bug path against the real C# TaskStateMachine. Use when a change touches TaskStateMachine.cs, TaskInfo.cs, TaskRegistry.cs, CliCommandHandler.cs, SseExecuteHandler.cs, the SetTimeout call in CliHttpServer.cs, or the linked files in RevitCliBridge.Tests.csproj; when someone reports a command that changed the model but the client printed "Revit API execution timed out." (exit 3) or the reverse, GET /api/task/{id} disagreeing with what the client printed, a retried command running twice, two end frames on one SSE stream, or when asked whether the task lifecycle is still verified.
+description: Model-check the RevitCliBridge task lifecycle promise — TaskStateMachine (bridge/RevitCliBridge/CliBridge/Tasks/TaskStateMachine.cs) ending a TaskInfo from the Revit main thread (CliCommandHandler) while the HTTP thread's timeout (SseExecuteHandler, CliHttpServer) ends the same task — with TLA+/TLC, and replay each bug path against the real C# TaskStateMachine. Use when a change touches TaskStateMachine.cs, TaskInfo.cs, TaskRegistry.cs, CliCommandHandler.cs, SseExecuteHandler.cs, the SetTimeout call in CliHttpServer.cs, or the linked files in RevitCliBridge.Tests.csproj; when someone reports a command that changed the model but the client printed "Revit API execution timed out." (exit 3) or the reverse, GET /api/task/{id} disagreeing with what the client printed, a retried command running twice, two end frames on one SSE stream, or when asked whether the task lifecycle is still verified.
 ---
 
 # Verify the bridge task lifecycle (formal)
 
 **Sync commit:** `667e5e93e17294070f3ea42f0b598d0c0519cfc5` (main, 2026-11-24, the merge of the fix
 in PR #115). The model and the replay were confirmed to describe the bridge code at that commit.
+
+**Paths re-based 2026-12-06** onto `refactor/clibridge-module-layout` (PR #173, tip
+`6aababd`): the task files moved to `bridge/RevitCliBridge/CliBridge/Tasks/` and the
+HTTP files to `bridge/RevitCliBridge/CliBridge/Transport/`. The move changed those
+files only in their `namespace` line and `using` lines, plus the removal of the
+`InvalidateSchemaCache` pass-through from `CliHttpServer.cs`. Every `File.cs:line`
+below is the new tip's numbering: against the sync commit the cited lines moved by
++1 in `CliCommandHandler.cs`, +1 in `SseExecuteHandler.cs` and +3 in `CliHttpServer.cs`,
+and not at all in the three `Task*` files; each shifted anchor was checked against the
+file at the new tip. The replay (`run.ps1 -SkipModel`) passed at `6aababd`; TLC was not
+re-run because `TaskLifecycle.tla` did not change, and the source was not re-read line
+by line against the action table.
 
 ## What is verified
 
@@ -29,7 +41,7 @@ Since PR #115 the promise is kept in one place. `TaskInfo.TrySetStatus`
 broadcast, so two threads cannot both pass the check, and no later frame can overtake the
 one the winner sends. `Status` has no setter (TaskInfo.cs:27-31). `SetRunning` returns
 false when the transition is refused, and `CliCommandHandler.Execute` skips the command
-instead of running it (CliCommandHandler.cs:26-33).
+instead of running it (CliCommandHandler.cs:27-34).
 
 Two rules, each in one sentence:
 
@@ -128,7 +140,7 @@ already there is left alone, so a drill can run through this command); then runs
      The harness aligns the two calls to within one clock tick; in production the two threads
      are milliseconds apart, so the trial count proves the torn states are reachable, not how
      often they happen.
-   - `tcs=` is what the sync JSON client (`CliHttpServer.cs:364`) and the SSE client's
+   - `tcs=` is what the sync JSON client (`CliHttpServer.cs:367`) and the SSE client's
      `WhenAny` see; `wire=` is the order of the frames the SSE client reads (it acts on the
      first end frame, `sseclient.go:317-330`).
 2. **Model.** Read `chart\report.md` with the `statechart` skill's `/statechart` reader. When
@@ -152,16 +164,16 @@ handler returned: ok or fail), `revitPc`, `httpPc`, `stream` (the frames sent, i
 
 | Model action | Code at the sync commit |
 |---|---|
-| `RevitStart` — one `TrySetStatus(Running, "progress", …)`: terminal → skip the command (`exit`); else `status' = Running` and the "progress" frame is sent | `CliCommandHandler.cs:16-17` (the earlier `IsTerminal` skip), `:26-33` (`if (!TaskRegistry.SetRunning(...)) continue;`) → `TaskRegistry.cs:37-40` → `TaskStateMachine.cs:32-40` → `TaskInfo.cs:39-49`. One lock over check, write, and broadcast (`TaskInfo.cs:41-48`); `StartedAt` (`TaskStateMachine.cs:38`) is not modelled |
-| `RevitFinishes` — the command returns ok or an error | `CliCommandHandler.cs:38-39` (`CommandRouter.Execute`, `IsErrorResult`); the `catch` at `:44-51` is the fail outcome |
+| `RevitStart` — one `TrySetStatus(Running, "progress", …)`: terminal → skip the command (`exit`); else `status' = Running` and the "progress" frame is sent | `CliCommandHandler.cs:17-18` (the earlier `IsTerminal` skip), `:27-34` (`if (!TaskRegistry.SetRunning(...)) continue;`) → `TaskRegistry.cs:37-40` → `TaskStateMachine.cs:32-40` → `TaskInfo.cs:39-49`. One lock over check, write, and broadcast (`TaskInfo.cs:41-48`); `StartedAt` (`TaskStateMachine.cs:38`) is not modelled |
+| `RevitFinishes` — the command returns ok or an error | `CliCommandHandler.cs:39-40` (`CommandRouter.Execute`, `IsErrorResult`); the `catch` at `:45-52` is the fail outcome |
 | `RevitEnd` — one `TrySetStatus(Completed|Failed, frame, …)`: terminal → keep it (`exit`); else `status' = Completed|Failed`, first writer records `winner`, and the end frame is sent | `TaskStateMachine.cs:66-67` (`SetCompleted`) / `:84-85` (`SetFailed`), both into `TaskInfo.cs:39-49` |
 | `RevitResultWrite` — `result' = outcome` | `TaskStateMachine.cs:69` / `:87` (`CompletedAt` at `:70` / `:88` is not modelled) |
 | `RevitTcsWrite` — `tcs' = IF tcs = None THEN outcome ELSE tcs` | `TaskStateMachine.cs:71` / `:90` (`Tcs.TrySetResult`) |
-| `HttpWakes` — the HTTP thread's wait ends (the timeout, or the result) | `SseExecuteHandler.cs:140-142` (`Task.Delay`, `Task.WhenAny`); `CliHttpServer.cs:357` |
-| `HttpEnd` — one `TrySetStatus(Timeout, "failed", …)`: terminal → no-op (`finalPending`); else `status' = Timeout`, first writer records `winner`, and the "failed" frame is sent | `TaskStateMachine.cs:101-102` (`SetTimeout`) into `TaskInfo.cs:39-49`, reached from `SseExecuteHandler.cs:146` and `CliHttpServer.cs:368` |
+| `HttpWakes` — the HTTP thread's wait ends (the timeout, or the result) | `SseExecuteHandler.cs:141-143` (`Task.Delay`, `Task.WhenAny`); `CliHttpServer.cs:360` |
+| `HttpEnd` — one `TrySetStatus(Timeout, "failed", …)`: terminal → no-op (`finalPending`); else `status' = Timeout`, first writer records `winner`, and the "failed" frame is sent | `TaskStateMachine.cs:101-102` (`SetTimeout`) into `TaskInfo.cs:39-49`, reached from `SseExecuteHandler.cs:147` and `CliHttpServer.cs:371` |
 | `HttpResultWrite` — `result' = timeout` | `TaskStateMachine.cs:104` |
 | `HttpTcsWrite` — `tcs' = IF tcs = None THEN timeout ELSE tcs` | `TaskStateMachine.cs:106` |
-| `HttpFinalFrame` — send the final frame and return | `SseExecuteHandler.cs:150-168` (final frame from `GetTask().Status` / `ResultJson`, heartbeat stop, `ClearSseSubscribers`); the sync path `CliHttpServer.cs:359-372` writes `Tcs.Task.Result` or the timeout error. The frame re-sends the registry, which `FirstTerminalWins` guards, so it is not put on the wire |
+| `HttpFinalFrame` — send the final frame and return | `SseExecuteHandler.cs:151-169` (final frame from `GetTask().Status` / `ResultJson`, heartbeat stop, `ClearSseSubscribers`); the sync path `CliHttpServer.cs:362-375` writes `Tcs.Task.Result` or the timeout error. The frame re-sends the registry, which `FirstTerminalWins` guards, so it is not put on the wire |
 | `Done` — both threads have returned | the end state, so that `NoDeadlock` has a step out of it |
 
 `TaskRegistry.cs:42-68` is the pass-through the handlers call for the other transitions;
@@ -180,14 +192,14 @@ handler returned: ok or fail), `revitPc`, `httpPc`, `stream` (the frames sent, i
   `Running` write; handler progress frames, heartbeats, and the final frame are not. None
   carries an outcome the registry does not already have.
 - `StartedAt` and `CompletedAt` are not modelled; no rule reads them.
-- `GET /api/task/{id}` (`CliHttpServer.cs:399-434`) reads status and result in separate locks;
+- `GET /api/task/{id}` (`CliHttpServer.cs:402-437`) reads status and result in separate locks;
   a poller can see `status: timeout` with no `result` for the microseconds between
   `TaskStateMachine.cs:101` and `:104`. `FirstTerminalWins` allows the winner's own in-progress
   write, so that transient is not a finding here and is not covered.
 - Not covered: `TaskRegistry.CreateTask` overwriting a task when a client reuses a `task_id`,
   the `FindByRequestId` dedup lookup (`TaskRegistry.cs:79-88`) which is itself a check-then-act
   across two requests with one `X-Request-Id`, `CleanupOldTasks`, the queue-full path in
-  `CliHttpServer.cs:315-335` (the task is created at `:315` before the 429 at `:329-335` and is
+  `CliHttpServer.cs:318-338` (the task is created at `:318` before the 429 at `:332-338` and is
   never enqueued, so it stays pending with no `CompletedAt` and is never cleaned up), concurrent
   writes to one SSE `OutputStream` from the heartbeat task and the HTTP thread, and
   `SetProgress` after a terminal state (no guard at `TaskStateMachine.cs:47-55`, but handlers
@@ -208,10 +220,14 @@ the two concurrent tests tear again.
 ## Does a change touch the verified code?
 
 ```powershell
-git diff --stat 667e5e93e17294070f3ea42f0b598d0c0519cfc5 -- bridge/RevitCliBridge/CliBridge/TaskStateMachine.cs bridge/RevitCliBridge/CliBridge/TaskInfo.cs bridge/RevitCliBridge/CliBridge/TaskRegistry.cs bridge/RevitCliBridge/CliBridge/CliCommandHandler.cs bridge/RevitCliBridge/CliBridge/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/CliHttpServer.cs bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
+# Changes since the paths were re-based (PR #173, tip 6aababd).
+git diff --stat 6aababd -- bridge/RevitCliBridge/CliBridge/Tasks/TaskStateMachine.cs bridge/RevitCliBridge/CliBridge/Tasks/TaskInfo.cs bridge/RevitCliBridge/CliBridge/Tasks/TaskRegistry.cs bridge/RevitCliBridge/CliBridge/Tasks/CliCommandHandler.cs bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
+
+# The window between the model-confirmed commit and the re-base, rename-aware.
+git diff --stat -M 667e5e93e17294070f3ea42f0b598d0c0519cfc5 6aababd -- bridge/RevitCliBridge/CliBridge/TaskStateMachine.cs bridge/RevitCliBridge/CliBridge/TaskInfo.cs bridge/RevitCliBridge/CliBridge/TaskRegistry.cs bridge/RevitCliBridge/CliBridge/CliCommandHandler.cs bridge/RevitCliBridge/CliBridge/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/CliHttpServer.cs bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
 ```
 
-A non-empty result for `TaskStateMachine.cs`, `TaskInfo.cs`, or `CliCommandHandler.cs` means
+A non-empty result from the first command for `TaskStateMachine.cs`, `TaskInfo.cs`, or `CliCommandHandler.cs` means
 the verification needs another look before it can be trusted on the new commit. The `.csproj`
 matters because the replay compiles the real `TaskStateMachine.cs`, `TaskInfo.cs` and
 `TaskStatus.cs` through its `<Compile Include>` links; if a file leaves that list, the replay

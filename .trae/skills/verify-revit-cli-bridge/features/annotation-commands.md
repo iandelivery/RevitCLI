@@ -61,13 +61,14 @@ there was not driven.
   --rotation --horizontal_alignment --vertical_alignment --leader
   none|straight|arc --leader_side --leader_end_x/y/z --elbow_x/y/z]` →
   `{text_note_id,view_id,owner_view_id,text,x,y,z,width,height,
-  leader_count,dry_run}`. `x/y/z/leader_*/elbow_*` are `unit_kind`
-  length and `rotation` is angle; **`width` is NOT converted — it is
-  millimetres whatever `--units` says** (300 → echoed `0.984` under
-  `length=ft`), with the type's allowed range enforced
-  (`width {n} mm is outside the allowed range {a} to {b} mm for text
-  type '{name}'.`; the 2.5 mm Arial minimum is ~0.3 mm, so `--width 1`
-  succeeds). `text` comes back with a trailing `\r`; `height` is 0 on
+  leader_count,dry_run}`. `x/y/z/leader_*/elbow_*/width` are `unit_kind`
+  length and `rotation` is angle. `width` follows `--units` since PR #172
+  (default mm): `--units length=ft --width 300` is refused with exit 4,
+  `width 300 ft is outside the allowed range 0.001 to 7 ft for text type
+  '2.5mm Arial'.`; with default units `--width 300` creates the note and
+  echoes `width: 300`. The type's allowed range is enforced in the
+  request unit (the 2.5 mm Arial minimum is ~0.3 mm, so `--width 1`
+  succeeds in mm). `text` comes back with a trailing `\r`; `height` is 0 on
   Revit 2019.
 - `create_detail_lines --view_id --points x,y,z,x,y,z,... [--close
   --line_style]` → `{curve_ids[],count,closed,owner_view_id,view_id,
@@ -234,8 +235,9 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   (a "4000 x 3000" loop became a 1,219,200 x 914,400 mm region); PR #141
   types `loops` as `double[][][]` with `unit_kind: length`. Expect the
   request unit now; the huge region is a regression.
-- `create_text_note.width` is millimetres on input in every unit mode and
-  converted on output; the other text-note lengths convert both ways.
+- `create_text_note.width` converts both ways like the other text-note
+  lengths since PR #172; before it was millimetres on input in every unit
+  mode and converted on output only.
 - Text notes are the only one of the five that accepts a sheet; spot
   dimensions and dimensions accept 3D; detail lines and filled regions
   accept neither.

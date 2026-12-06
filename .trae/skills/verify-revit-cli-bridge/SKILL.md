@@ -37,9 +37,17 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > + `template_id` in the result, `set_active_view` refusing schedules,
 > `search_elements` enum matching by label/number + `param_value` echo
 > + `--link`, the env-scoped API-key path losing its `revit-cli`
-> segment, and the config template carrying `schema_version`).
+> segment, and the config template carrying `schema_version`); maintained
+> 2026-12-06 on `refactor/clibridge-module-layout` (PR #173, on top of PR
+> #172: `CliBridge/` split into `Units/`, `HandlerSupport/`, `Tasks/`,
+> `Transport/`, `Discovery/`, `Hosting/`, one namespace per directory, no
+> behaviour change; `create_text_note --width` now follows `units.length`.
+> Driven live on a disposable Revit 2019: add-in loaded, `health`, `ping`,
+> the live `/api/commands` equal to the offline snapshot, and the two width
+> cases in `features/annotation-commands.md`. The eight features were not
+> re-driven in that pass).
 > Every feature file was re-read from source and re-driven live on a
-> disposable Revit 2019 in each pass.
+> disposable Revit 2019 in each pass before 2026-12-06.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -96,6 +104,10 @@ any HTTP caller.
   instances` → `~\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
   log `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_{date}.log`,
   AutoFlush, mutex-guarded.
+- **Layout**: `CliBridge/` has one namespace per module directory (`Units`,
+  `HandlerSupport`, `Tasks`, `Transport`, `Discovery`, `Hosting`); the
+  allowed directions are listed in `bridge/docs/overview.md` and enforced by
+  `RevitCliBridge.ArchTests`.
 
 ## Safety rules (non-negotiable)
 
@@ -123,6 +135,10 @@ New-Item -ItemType Directory -Force -Path $EV,$SCRATCH | Out-Null
 # 2. C# suite (pure logic; net48 host on Windows).
 dotnet test "$REPO\bridge\RevitCliBridge.Tests\RevitCliBridge.Tests.csproj" `
     --logger "trx;LogFileName=tests.trx" --results-directory "$EV"
+
+# 2b. Module boundaries (Mono.Cecil over the compiled DLL; no Revit either).
+dotnet test "$REPO\bridge\RevitCliBridge.ArchTests\RevitCliBridge.ArchTests.csproj" `
+    --logger "trx;LogFileName=arch.trx" --results-directory "$EV"
 
 # 3. Deploy dist -> addins. C:\Users is write-locked for the agent:
 #    direct Copy-Item fails; fall back to a scheduled-task robocopy, then
