@@ -5,7 +5,7 @@ using System.Linq;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Units
 {
     /// <summary>
     /// The JSON-facing half of the units middleware: converts declared-kind

@@ -5,7 +5,7 @@ using Autodesk.Revit.UI;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Units
 {
     /// <summary>
     /// The Revit-facing half of the units middleware: parses the request's

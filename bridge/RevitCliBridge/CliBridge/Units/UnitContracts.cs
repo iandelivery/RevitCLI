@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Newtonsoft.Json.Linq;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Units
 {
     /// <summary>
     /// The unit kinds of the units contract. A kind names what a number

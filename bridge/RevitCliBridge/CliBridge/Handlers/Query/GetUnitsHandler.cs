@@ -2,6 +2,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
 using System.Collections.Generic;
+using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Query
 {
