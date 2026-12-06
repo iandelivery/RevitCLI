@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Handlers.Parameters;
 
 namespace RevitCliBridge.Handlers.Annotation
 {
@@ -32,7 +33,7 @@ namespace RevitCliBridge.Handlers.Annotation
             new CommandParamSchema { Name = "y", Type = "double", Required = true, UnitKind = UnitKinds.Length, Description = "Note origin Y (request length unit, default mm)" },
             new CommandParamSchema { Name = "z", Type = "double", Required = false, UnitKind = UnitKinds.Length, Description = "Origin Z for section and elevation views (request length unit, default mm)", Default = 0 },
             new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "View or ViewSheet element ID (defaults to active view)" },
-            new CommandParamSchema { Name = "width", Type = "double", Required = false, Description = "Paper width in mm; wraps the text. Omit for one unwrapped line" },
+            new CommandParamSchema { Name = "width", Type = "double", Required = false, UnitKind = UnitKinds.Length, Description = "Paper width (request length unit, default mm); wraps the text. Omit for one unwrapped line" },
             new CommandParamSchema { Name = "type_id", Type = "int", Required = false, Description = "TextNoteType element ID (defaults to the document default text type)" },
             new CommandParamSchema { Name = "rotation", Type = "double", Required = false, UnitKind = UnitKinds.Angle, Description = "Rotation counter-clockwise (request angle unit, default deg)", Default = 0 },
             new CommandParamSchema { Name = "horizontal_alignment", Type = "string", Required = false, EnumValues = new[] { "left", "center", "right" }, Description = "Horizontal text alignment (default left)" },
@@ -80,16 +81,17 @@ namespace RevitCliBridge.Handlers.Annotation
             }
 
             double? widthFt = null;
-            if (p.Width is double widthMm)
+            if (p.Width is double requestedFt)
             {
                 var minFt = TextElement.GetMinimumAllowedWidth(doc, typeId);
                 var maxFt = TextElement.GetMaximumAllowedWidth(doc, typeId);
-                if (!TextNoteWidth.IsWithinLimits(widthMm, minFt, maxFt))
+                if (requestedFt < minFt || requestedFt > maxFt)
                 {
+                    var unit = ParameterUnits.UnitFor(cmd.ResolvedUnits, UnitKinds.Length);
                     return CommandResponse.Error(cmd.TaskId,
-                        $"width {widthMm} mm is outside the allowed range {TextNoteWidth.ToMm(minFt)} to {TextNoteWidth.ToMm(maxFt)} mm for text type '{doc.GetElement(typeId).Name}'.").ToJson();
+                        $"width {UnitContracts.FromInternal(UnitKinds.Length, unit, requestedFt)} {unit} is outside the allowed range {UnitContracts.FromInternal(UnitKinds.Length, unit, minFt)} to {UnitContracts.FromInternal(UnitKinds.Length, unit, maxFt)} {unit} for text type '{doc.GetElement(typeId).Name}'.").ToJson();
                 }
-                widthFt = TextNoteWidth.ToFeet(widthMm);
+                widthFt = requestedFt;
             }
 
             bool hasLeader = !string.IsNullOrWhiteSpace(p.Leader) &&
