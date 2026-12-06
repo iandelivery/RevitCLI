@@ -6,6 +6,7 @@ using Autodesk.Revit.UI;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Tasks;
 
 namespace RevitCliBridge.Handlers.Batch
 {

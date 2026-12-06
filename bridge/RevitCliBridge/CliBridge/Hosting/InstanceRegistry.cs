@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Hosting
 {
     /// <summary>
     /// Manages instance registry files in the revit-cli data directory.

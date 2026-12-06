@@ -1,4 +1,4 @@
-namespace RevitCliBridge
+namespace RevitCliBridge.Tasks
 {
     /// <summary>
     /// Status of a CLI bridge task. Named CliTaskStatus to avoid conflict

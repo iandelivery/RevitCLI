@@ -5,6 +5,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using RevitCliBridge.Tasks;
+using RevitCliBridge.Discovery;
+using RevitCliBridge.Hosting;
 namespace RevitCliBridge
 {
     /// <summary>
@@ -87,7 +90,7 @@ namespace RevitCliBridge
 
             if (_initialized)
             {
-                CliHttpServer.InvalidateSchemaCache();
+                CommandSchemaCache.Invalidate();
             }
         }
 

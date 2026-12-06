@@ -2,7 +2,7 @@ using System;
 using System.Net;
 using System.Net.Sockets;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Hosting
 {
     /// <summary>
     /// Allocates ports for bridge instances based on Revit version.

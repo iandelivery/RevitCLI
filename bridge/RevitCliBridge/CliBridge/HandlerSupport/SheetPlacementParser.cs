@@ -3,7 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.HandlerSupport
 {
     /// <summary>
     /// One entry of a `views` or `moves` array: an element ID plus optional

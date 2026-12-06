@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Transport
 {
     /// <summary>
     /// Loopback prefixes the bridge HTTP listener binds, so both host names

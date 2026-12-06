@@ -1,6 +1,6 @@
 using System;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Tasks
 {
     /// <summary>
     /// Pure-logic state machine for <see cref="TaskInfo"/> lifecycle transitions.

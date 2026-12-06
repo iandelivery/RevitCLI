@@ -63,24 +63,21 @@ revit-cli-opensource/
 │   │
 │   ├── RevitCliBridge/                   # Main project — multi-target R19–R22
 │   │   ├── BridgeApp.cs                  # IExternalApplication entry
-│   │   └── CliBridge/
+│   │   └── CliBridge/                    # One namespace per module directory
 │   │       ├── Models/                   # RevitCommandInput, CliBridgeConfig, WallEntry
 │   │       ├── Handlers/                 # 52 handlers in 10 category subfolders
 │   │       │   ├── BridgeCommandBase.cs  # Abstract base + TryBind<T>
 │   │       │   ├── DocumentCommandBase.cs
 │   │       │   ├── CliFailurePreprocessor.cs
 │   │       │   └── DryRunTransaction.cs
-│   │       ├── TaskRegistry.cs           # Global state (delegates to TaskStateMachine)
-│   │       ├── TaskStateMachine.cs       # Pure-logic task transitions
-│   │       ├── TaskInfo.cs               # Task model (lock-protected, SSE broadcast)
-│   │       ├── CliCommandHandler.cs      # IExternalEventHandler
+│   │       ├── Units/                    # UnitContracts, UnitsJson, UnitsContext
+│   │       ├── HandlerSupport/           # Pure helpers the handlers share
+│   │       ├── Tasks/                    # TaskRegistry, TaskStateMachine, TaskInfo, CliCommandHandler
+│   │       ├── Transport/                # CliHttpServer, SSE, HTTP I/O, auth
+│   │       ├── Discovery/                # CommandSchemaCache, LlmsTxtGenerator
+│   │       ├── Hosting/                  # State, ports, instance registry, plugin loader, metrics
 │   │       ├── CommandRouter.cs          # Routing (delegates to CommandNameResolver)
-│   │       ├── CliHttpServer.cs          # HTTP server + auth + concurrency
-│   │       ├── CliBridgeStateManager.cs  # On/off state (thread-safe)
-│   │       ├── PortAllocator.cs          # Version-based port allocation
-│   │       ├── InstanceRegistry.cs       # Discovery files (atomic writes)
-│   │       ├── BridgePluginLoader.cs     # 3rd-party plugin auto-discovery
-│   │       └── LlmsTxtGenerator.cs       # llms.txt API reference
+│   │       └── CliLogger.cs              # Structured file logger
 │   │
 │   ├── RevitCliBridge.Tests/             # xUnit, net48 — no Revit dependency
 │   │   ├── CommandNameResolverTests.cs   # 13 tests
@@ -89,12 +86,37 @@ revit-cli-opensource/
 │   │   ├── CommandResponseTests.cs       # 4 tests
 │   │   ├── PortAllocatorTests.cs         # 3 tests
 │   │   └── CliBridgeConfigAuthTests.cs   # 9 tests
+│   ├── RevitCliBridge.ArchTests/         # Module boundary rules over the compiled DLL
 │   └── docs/                             # This documentation
 │
 └── client/                               # Go CLI client
     ├── cmd/revit-cli/main.go
     └── internal/                         # abstractions, client, config, instance, models
 ```
+
+### Module boundaries
+
+`CliBridge/` is split into modules, one namespace per directory. The
+dependencies between them are enforced by `RevitCliBridge.ArchTests` (see
+[testing.md](testing.md#architecture-tests--module-boundaries)). "root" is the
+`RevitCliBridge` namespace (`CommandRouter`, `CliLogger` and the add-in
+entry files).
+
+| Module | May reference |
+|---|---|
+| `Units` | `Abstractions`, `Models` |
+| `HandlerSupport` | `Abstractions`, `Models` |
+| `Tasks` | `Abstractions`, `Models`, root, `HandlerSupport` |
+| `Transport` | `Abstractions`, `Models`, root, `HandlerSupport`, `Tasks`, `Discovery` |
+| `Discovery` | `Abstractions`, `Models`, root, `Handlers` (schema metadata) |
+| `Hosting` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks`, `Transport`, `Discovery` |
+| `Handlers` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks` |
+| root | `Abstractions`, `Models`, `Units`, `Tasks`, `Discovery`, `Hosting` |
+
+Three dependencies point the other way and are pinned to the type that
+carries them: `UnitsContext` reads a handler's response field kinds,
+`CliCommandHandler` hands the UI application to `Hosting`, and
+`CliHttpServer` reports to the bridge state and metrics.
 
 ## Key Design Principle: Pure-Logic Extraction
 

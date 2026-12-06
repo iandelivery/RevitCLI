@@ -1,6 +1,6 @@
 using System;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.HandlerSupport
 {
     /// <summary>
     /// An axis-aligned rectangle in sheet coordinates. Values carry the

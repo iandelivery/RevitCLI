@@ -12,8 +12,11 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using RevitCliBridge.Models;
+using RevitCliBridge.Tasks;
+using RevitCliBridge.Discovery;
+using RevitCliBridge.Hosting;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Transport
 {
     public class CliHttpServer : IDisposable
     {
@@ -714,15 +717,6 @@ namespace RevitCliBridge
                 Commands = new List<CommandDef>(CommandSchemaCache.GetDefs())
             };
             await HttpIo.WriteJsonResponseAsync(response, schema);
-        }
-
-        /// <summary>
-        /// Drops the cached command schema. Called when handlers are
-        /// registered at runtime (e.g. plugin loading).
-        /// </summary>
-        public static void InvalidateSchemaCache()
-        {
-            CommandSchemaCache.Invalidate();
         }
 
         /// <summary>

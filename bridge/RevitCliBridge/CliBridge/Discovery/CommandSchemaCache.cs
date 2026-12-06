@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Discovery
 {
     /// <summary>
     /// Cache of the command schema derived from the registered handlers,

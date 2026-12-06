@@ -29,19 +29,19 @@
   -->
   <ItemGroup>
     <Compile Include="..\RevitCliBridge\CliBridge\CliLogger.cs" Link="Linked\CliLogger.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\HttpPrefixes.cs" Link="Linked\HttpPrefixes.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\SheetBoundsCalculator.cs" Link="Linked\SheetBoundsCalculator.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\SheetPlacementParser.cs" Link="Linked\SheetPlacementParser.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\UnitContracts.cs" Link="Linked\UnitContracts.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\UnitsJson.cs" Link="Linked\UnitsJson.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\PortAllocator.cs" Link="Linked\PortAllocator.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\InstanceRegistry.cs" Link="Linked\InstanceRegistry.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Transport\HttpPrefixes.cs" Link="Linked\HttpPrefixes.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetBoundsCalculator.cs" Link="Linked\SheetBoundsCalculator.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetPlacementParser.cs" Link="Linked\SheetPlacementParser.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Units\UnitContracts.cs" Link="Linked\UnitContracts.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Units\UnitsJson.cs" Link="Linked\UnitsJson.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Hosting\PortAllocator.cs" Link="Linked\PortAllocator.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Hosting\InstanceRegistry.cs" Link="Linked\InstanceRegistry.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs" Link="Linked\CliBridgeConfig.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\TaskStatus.cs" Link="Linked\TaskStatus.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\TaskInfo.cs" Link="Linked\TaskInfo.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\TaskStateMachine.cs" Link="Linked\TaskStateMachine.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskStatus.cs" Link="Linked\TaskStatus.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskInfo.cs" Link="Linked\TaskInfo.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskStateMachine.cs" Link="Linked\TaskStateMachine.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />
   </ItemGroup>
 </Project>

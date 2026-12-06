@@ -1,4 +1,4 @@
-namespace RevitCliBridge.Handlers
+namespace RevitCliBridge.HandlerSupport
 {
     /// <summary>
     /// Pure comparison logic for search_elements, split from the handler so

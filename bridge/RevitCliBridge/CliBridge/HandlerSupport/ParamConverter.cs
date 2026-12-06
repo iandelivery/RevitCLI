@@ -1,6 +1,6 @@
 using System;
 
-namespace RevitCliBridge.Handlers
+namespace RevitCliBridge.HandlerSupport
 {
     /// <summary>
     /// Pure parameter conversion shared by handlers that read the raw
