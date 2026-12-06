@@ -1,4 +1,4 @@
-namespace RevitCliBridge.Handlers
+namespace RevitCliBridge.HandlerSupport
 {
     /// <summary>
     /// Which RevitLinkInstance a linked-document query targets: by instance
