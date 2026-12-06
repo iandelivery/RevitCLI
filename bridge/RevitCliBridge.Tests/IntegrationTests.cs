@@ -6,6 +6,7 @@ using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 using RevitCliBridge.Models;
 using Xunit;
+using RevitCliBridge.Tasks;
 
 namespace RevitCliBridge.Tests
 {

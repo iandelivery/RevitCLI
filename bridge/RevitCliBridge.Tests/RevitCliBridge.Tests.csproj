@@ -37,9 +37,9 @@
     <Compile Include="..\RevitCliBridge\CliBridge\PortAllocator.cs" Link="Linked\PortAllocator.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\InstanceRegistry.cs" Link="Linked\InstanceRegistry.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs" Link="Linked\CliBridgeConfig.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\TaskStatus.cs" Link="Linked\TaskStatus.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\TaskInfo.cs" Link="Linked\TaskInfo.cs" />
-    <Compile Include="..\RevitCliBridge\CliBridge\TaskStateMachine.cs" Link="Linked\TaskStateMachine.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskStatus.cs" Link="Linked\TaskStatus.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskInfo.cs" Link="Linked\TaskInfo.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskStateMachine.cs" Link="Linked\TaskStateMachine.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />

@@ -3,7 +3,7 @@ using System;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Tasks
 {
     public class CliCommandHandler : IExternalEventHandler
     {

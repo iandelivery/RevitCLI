@@ -5,7 +5,7 @@ using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
 using RevitCliBridge.Models;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Tasks
 {
     public static class TaskRegistry
     {

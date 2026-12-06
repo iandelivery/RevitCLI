@@ -3,7 +3,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace RevitCliBridge
+namespace RevitCliBridge.Tasks
 {
     public class TaskInfo
     {
