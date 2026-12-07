@@ -5,7 +5,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Handlers;
 using RevitCliBridge.Abstractions;
-using RevitCliBridge.Models;
 using RevitCliBridge.Units;
 using RevitCliBridge.Tasks;
 
@@ -30,7 +29,7 @@ namespace RevitCliBridge.Handlers.Creation
                     new CommandParamSchema { Name = "end_x", Type = "double", Required = true, UnitKind = UnitKinds.Length, Description = "End X (request length unit, default mm)" },
                     new CommandParamSchema { Name = "end_y", Type = "double", Required = true, UnitKind = UnitKinds.Length, Description = "End Y (request length unit, default mm)" },
                     new CommandParamSchema { Name = "level_id", Type = "int", Required = true, Description = "Level element ID" },
-                    new CommandParamSchema { Name = "height", Type = "double", Required = false, UnitKind = UnitKinds.Length, Description = "Wall height (request length unit, default mm)", Default = 3000 }
+                    new CommandParamSchema { Name = "height", Type = "double", Required = false, UnitKind = UnitKinds.Length, Description = "Wall height (request length unit; omit for the wall type height)" }
                 }
             }
         };
@@ -50,7 +49,7 @@ namespace RevitCliBridge.Handlers.Creation
             if (wallsList is null || wallsList.Count == 0)
                 return CommandResponse.Error(cmd.TaskId, "Walls array is empty or invalid.").ToJson();
 
-            var wallEntries = new List<WallEntry>();
+            var wallEntries = new List<WallItem>();
             foreach (var wallObj in wallsList)
             {
                 var wallDict = wallObj as JObject;
@@ -62,13 +61,13 @@ namespace RevitCliBridge.Handlers.Creation
                 double? endX = wallDict.TryGetValue("end_x", out var ex) ? (double?)ex : null;
                 double? endY = wallDict.TryGetValue("end_y", out var ey) ? (double?)ey : null;
                 int? levelId = wallDict.TryGetValue("level_id", out var lid) ? (int?)lid : null;
-                double height = wallDict.TryGetValue("height", out var h) ? (double)h : 3000.0.MillimeterToFeet();
+                double? height = wallDict.TryGetValue("height", out var h) ? (double?)h : null;
 
                 if (startX is null || startY is null || endX is null || endY is null || levelId is null)
                     return CommandResponse.Error(cmd.TaskId,
                         $"Missing required fields in wall entry. Required: start_x, start_y, end_x, end_y, level_id.").ToJson();
 
-                wallEntries.Add(new WallEntry
+                wallEntries.Add(new WallItem
                 {
                     StartX = startX.Value,
                     StartY = startY.Value,
@@ -103,6 +102,15 @@ namespace RevitCliBridge.Handlers.Creation
                         ElementIdCompat.FromValue(entry.LevelId),
                         false);
 
+                    if (entry.Height is > 0)
+                    {
+                        var heightParam = wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM);
+                        if (heightParam != null && !heightParam.IsReadOnly)
+                        {
+                            heightParam.Set(entry.Height.Value);
+                        }
+                    }
+
                     resultPairs.Add(new object[] { ElementIdCompat.ValueOf(wall.Id), entry.LevelId });
                 }
 
@@ -111,6 +119,16 @@ namespace RevitCliBridge.Handlers.Creation
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, resultPairs,
                     $"Created {resultPairs.Count} walls.", t.ResolvedFailures).ToJson();
             }
+        }
+
+        private sealed class WallItem
+        {
+            public double StartX { get; set; }
+            public double StartY { get; set; }
+            public double EndX { get; set; }
+            public double EndY { get; set; }
+            public int LevelId { get; set; }
+            public double? Height { get; set; }
         }
     }
 }
