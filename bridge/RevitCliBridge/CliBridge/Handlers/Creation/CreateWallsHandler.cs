@@ -5,7 +5,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Handlers;
 using RevitCliBridge.Abstractions;
-using RevitCliBridge.Models;
 using RevitCliBridge.Units;
 using RevitCliBridge.Tasks;
 
@@ -50,7 +49,7 @@ namespace RevitCliBridge.Handlers.Creation
             if (wallsList is null || wallsList.Count == 0)
                 return CommandResponse.Error(cmd.TaskId, "Walls array is empty or invalid.").ToJson();
 
-            var wallEntries = new List<WallEntry>();
+            var wallEntries = new List<WallItem>();
             foreach (var wallObj in wallsList)
             {
                 var wallDict = wallObj as JObject;
@@ -68,7 +67,7 @@ namespace RevitCliBridge.Handlers.Creation
                     return CommandResponse.Error(cmd.TaskId,
                         $"Missing required fields in wall entry. Required: start_x, start_y, end_x, end_y, level_id.").ToJson();
 
-                wallEntries.Add(new WallEntry
+                wallEntries.Add(new WallItem
                 {
                     StartX = startX.Value,
                     StartY = startY.Value,
@@ -111,6 +110,16 @@ namespace RevitCliBridge.Handlers.Creation
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, resultPairs,
                     $"Created {resultPairs.Count} walls.", t.ResolvedFailures).ToJson();
             }
+        }
+
+        private sealed class WallItem
+        {
+            public double StartX { get; set; }
+            public double StartY { get; set; }
+            public double EndX { get; set; }
+            public double EndY { get; set; }
+            public int LevelId { get; set; }
+            public double Height { get; set; }
         }
     }
 }
