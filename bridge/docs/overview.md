@@ -64,7 +64,7 @@ revit-cli-opensource/
 │   ├── RevitCliBridge/                   # Main project — multi-target R19–R22
 │   │   ├── BridgeApp.cs                  # IExternalApplication entry
 │   │   └── CliBridge/                    # One namespace per module directory
-│   │       ├── Models/                   # RevitCommandInput, CliBridgeConfig, WallEntry
+│   │       ├── Models/                   # RevitCommandInput, CliBridgeConfig
 │   │       ├── Handlers/                 # 52 handlers in 10 category subfolders
 │   │       │   ├── BridgeCommandBase.cs  # Abstract base + TryBind<T>
 │   │       │   ├── DocumentCommandBase.cs
