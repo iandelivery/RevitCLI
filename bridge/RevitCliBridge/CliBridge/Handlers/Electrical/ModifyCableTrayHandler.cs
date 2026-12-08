@@ -120,9 +120,7 @@ namespace RevitCliBridge.Handlers.Electrical
                 if (p.Height.HasValue && p.Height.Value > 0)
                     tray.get_Parameter(BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM)?.Set(p.Height.Value);
 
-                tx.Commit();
-
-                var result = CableTrayUtils.Default.Snapshot(tray, doc);
+                var result = tx.Commit(() => CableTrayUtils.Default.Snapshot(tray, doc));
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Cable tray modified successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)

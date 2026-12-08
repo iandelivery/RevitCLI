@@ -100,9 +100,7 @@ namespace RevitCliBridge.Handlers.Mechanical
                         duct.get_Parameter(BuiltInParameter.RBS_CURVE_HEIGHT_PARAM)?.Set(p.Height);
                 }
 
-                tx.Commit();
-
-                var result = DuctUtils.Default.Snapshot(duct, doc);
+                var result = tx.Commit(() => DuctUtils.Default.Snapshot(duct, doc));
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Duct created successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)

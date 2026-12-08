@@ -66,9 +66,7 @@ namespace RevitCliBridge.Handlers.Creation
                 var grid = Grid.Create(doc, line);
                 grid.Name = gridName;
 
-                t.Commit();
-
-                var result = new
+                var result = t.Commit(() => new
                 {
                     element_id = ElementIdCompat.ValueOf(grid.Id),
                     name = grid.Name,
@@ -76,7 +74,7 @@ namespace RevitCliBridge.Handlers.Creation
                     start_y = startY,
                     end_x = endX,
                     end_y = endY
-                };
+                });
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Grid created successfully.", t.ResolvedFailures).ToJson();
             }

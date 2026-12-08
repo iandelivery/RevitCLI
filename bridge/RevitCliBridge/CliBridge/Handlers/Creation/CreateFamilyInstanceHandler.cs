@@ -62,14 +62,12 @@ namespace RevitCliBridge.Handlers.Creation
                 var location = new XYZ(p.X, p.Y, p.Z);
                 var instance = doc.Create.NewFamilyInstance(location, symbol, level, structuralType);
 
-                t.Commit();
-
-                var result = new
+                var result = t.Commit(() => new
                 {
                     element_id = ElementIdCompat.ValueOf(instance?.Id),
                     symbol_id = p.SymbolId,
                     level_id = p.LevelId
-                };
+                });
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Family instance created successfully.", t.ResolvedFailures).ToJson();
             }

@@ -55,8 +55,6 @@ namespace RevitCliBridge.Handlers.Creation
 
             Room? room = null;
 
-            List<string> resolvedFailures;
-
             using (var t = new DryRunTransaction(doc, "CLI Create Room", cmd.DryRun))
             {
                 t.ConfigureFailureHandling();
@@ -84,23 +82,22 @@ namespace RevitCliBridge.Handlers.Creation
                     return CommandResponse.Error(cmd.TaskId, $"Failed to create room: {ex.Message}").ToJson();
                 }
 
-                t.Commit();
+                if (room is null)
+                {
+                    t.RollBack();
+                    return CommandResponse.Error(cmd.TaskId, "Failed to create room.").ToJson();
+                }
 
-                resolvedFailures = t.ResolvedFailures;
+                var result = t.Commit(() => new
+                {
+                    element_id = ElementIdCompat.ValueOf(room.Id),
+                    name = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name,
+                    number = room.Number,
+                    level_id = levelId.Value
+                });
+
+                return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Room created successfully.", t.ResolvedFailures).ToJson();
             }
-
-            if (room is null)
-                return CommandResponse.Error(cmd.TaskId, "Failed to create room.").ToJson();
-
-            var result = new
-            {
-                element_id = ElementIdCompat.ValueOf(room.Id),
-                name = room.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? room.Name,
-                number = room.Number,
-                level_id = levelId.Value
-            };
-
-            return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Room created successfully.", resolvedFailures).ToJson();
         }
 
         private Phase? GetLastPhase(Document doc)

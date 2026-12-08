@@ -68,6 +68,10 @@ namespace RevitCliBridge.Handlers.Views
 
             View newView;
 
+            string? duplicatedName;
+            long duplicatedId;
+            bool didActivate;
+
             List<string> resolvedFailures;
 
             using (var t = new DryRunTransaction(doc, "CLI Duplicate View", cmd.DryRun))
@@ -93,12 +97,16 @@ namespace RevitCliBridge.Handlers.Views
                     return CommandResponse.Error(cmd.TaskId, $"Failed to duplicate view: {ex.Message}").ToJson();
                 }
 
+                duplicatedName = newView.Name;
+                duplicatedId = ElementIdCompat.ValueOf(newView.Id);
+                didActivate = activate && !t.IsDryRun;
+
                 t.Commit();
 
                 resolvedFailures = t.ResolvedFailures;
             }
 
-            if (activate)
+            if (activate && !cmd.DryRun)
             {
                 try
                 {
@@ -107,19 +115,19 @@ namespace RevitCliBridge.Handlers.Views
                 catch (Exception ex)
                 {
                     return CommandResponse.Error(cmd.TaskId,
-                        $"View duplicated as '{newView.Name}' (id {ElementIdCompat.ValueOf(newView.Id)}) but could not be activated: {ex.Message}").ToJson();
+                        $"View duplicated as '{duplicatedName}' (id {duplicatedId}) but could not be activated: {ex.Message}").ToJson();
                 }
             }
 
             var result = new
             {
-                new_view_id = ElementIdCompat.ValueOf(newView.Id),
-                name = newView.Name,
+                new_view_id = duplicatedId,
+                name = duplicatedName,
                 mode = modeStr,
-                activated = activate
+                activated = didActivate
             };
 
-            return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, $"View duplicated as '{newView.Name}'.", resolvedFailures).ToJson();
+            return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, $"View duplicated as '{duplicatedName}'.", resolvedFailures).ToJson();
         }
     }
 }

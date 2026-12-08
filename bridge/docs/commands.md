@@ -196,7 +196,39 @@ public class MyCommandHandler : DocumentCommandBase
 
 2. No manual registration — `CommandRouter` auto-discovers via reflection.
 
-3. For third-party plugins: compile a DLL implementing `IBridgeCommand` and place
+3. To support `--dry-run`, set `SupportsDryRun => true`, wrap the writes in a
+   `DryRunTransaction`, and build the result **before** the commit:
+
+```csharp
+protected override string Execute(UIApplication app, Document doc,
+    Dictionary<string, object> parameters, QueuedCommand cmd)
+{
+    var p = TryBind<MyParams>(cmd, out var error);
+    if (p is null) return error!;
+
+    using var tx = new DryRunTransaction(doc, "CLI My Command", cmd.DryRun);
+    tx.ConfigureFailureHandling();
+
+    var element = CreateOrModify(doc, p);
+
+    var result = tx.Commit(() => new
+    {
+        element_id = ElementIdCompat.ValueOf(element.Id),
+        dry_run = tx.IsDryRun
+    });
+
+    return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
+        tx.Describe("[DRY-RUN] My command validated and rolled back.",
+                    "My command completed."), tx.ResolvedFailures).ToJson();
+}
+```
+
+`Commit(snapshot)` evaluates the snapshot while the element is still valid. A
+plain `tx.Commit()` rolls the element back first. Any later read of the element
+throws `InvalidObjectException`. For more, see
+[components.md](components.md#dryruntransaction--auto-rollback).
+
+4. For third-party plugins: compile a DLL implementing `IBridgeCommand` and place
    it in `CliBridgePlugins/` next to `RevitCliBridge.dll`. No recompilation of
    the bridge needed. By default the DLL must carry a valid Authenticode
    signature (publisher checked against `trusted_publishers` when configured);

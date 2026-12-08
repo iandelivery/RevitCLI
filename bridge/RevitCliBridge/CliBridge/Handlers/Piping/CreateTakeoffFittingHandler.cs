@@ -76,10 +76,10 @@ namespace RevitCliBridge.Handlers.Piping
             {
                 tx.ConfigureFailureHandling();
                 var fitting = doc.Create.NewTakeoffFitting(branchConnector, main);
-                tx.Commit();
+                var fittingId = tx.Commit(() => ElementIdCompat.ValueOf(fitting.Id));
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId,
-                    new { fitting_id = ElementIdCompat.ValueOf(fitting.Id) },
+                    new { fitting_id = fittingId },
                     "Takeoff fitting created successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)
