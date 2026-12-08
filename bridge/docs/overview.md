@@ -98,7 +98,7 @@ revit-cli-opensource/
 
 `CliBridge/` is split into modules, one namespace per directory. The
 dependencies between them are enforced by `RevitCliBridge.ArchTests` (see
-[testing.md](testing.md#architecture-tests--module-boundaries)). "root" is the
+[testing.md](testing.md#architecture-tests)). "root" is the
 `RevitCliBridge` namespace (`CommandRouter`, `CliLogger` and the add-in
 entry files).
 

@@ -61,21 +61,32 @@ Revit-process dependencies, so they run identically locally and in CI/CD.
 |-------|------|:-----:|--------|
 | StaticStateTestCollection | `StaticStateTestCollection.cs` | — | xUnit `ICollectionFixture` that serializes tests touching static state (e.g., `CliLogger`'s static log file path). Prevents parallel-execution races without disabling parallelism for the whole suite. |
 
-### Architecture tests — module boundaries
+### Architecture tests
 
 `RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil) reads the compiled
-`RevitCliBridge.dll` as metadata — the assembly is never loaded, so the
+`RevitCliBridge.dll` as metadata. The assembly is never loaded, so the
 Revit-typed types never enter the test host and the suite runs in CI without
-Revit. `ModuleBoundaryTests` turns every type into module-to-module edges and
-checks them against the allowed directions listed in
-[overview.md](overview.md#module-boundaries): the handlers never reference the
-HTTP adapter, and the three known back-edges are pinned to the type that
-carries them. The project builds the bridge in `Debug R19` after itself and
-copies the DLL next to the tests; it holds no project or assembly reference.
-A second rule requires every `Models` type to be referenced from a module
-other than the handlers, so handler-local and unreferenced types cannot
-accumulate in the shared data layer; the failure names the type and the
-modules that reference it.
+Revit. The project builds the bridge in `Debug R19` after itself and copies the
+DLL next to the tests. It holds no project or assembly reference.
+
+`ModuleBoundaryTests` holds two rules:
+
+- Every module references only the directions listed in
+  [overview.md](overview.md#module-boundaries). The handlers never reference
+  the HTTP adapter, and the three known back-edges are pinned to the type that
+  carries them.
+- Every `Models` type is referenced from a module other than the handlers, so
+  handler-local and unreferenced types cannot accumulate in the shared data
+  layer. The failure names the type and the modules that reference it.
+
+`DryRunCommitTests` holds the third rule: a handler that calls the
+parameterless `DryRunTransaction.Commit()` does not read the model afterwards.
+Under `--dry-run` that commit rolls the transaction back, so the read fails or
+returns the reverted state (see
+[components.md](components.md#dryruntransaction--auto-rollback)). The 22
+handlers that read only pre-existing elements after the commit are pinned in
+`DryRunCommitTests.PinnedSafe`, each with the reason they are safe. A second
+rule fails when a pin no longer matches a handler, so the list cannot go stale.
 
 ## Coverage strategy
 
