@@ -7,6 +7,41 @@ commits — feat/fix only). Do not edit released sections. Historical
 releases before v1.12.0 live on the
 [GitHub Releases page](https://github.com/iandelivery/RevitCLI/releases).
 
+## v2.4.0 (2026-12-08)
+
+- **`--dry-run` works on every command that declares it** — 28 handlers
+  failed with `InvalidObjectException` because they read the element after
+  `DryRunTransaction.Commit()` rolled the transaction back, and 7 more
+  returned the reverted state instead of the preview. All 35 now build the
+  result before the rollback, so a dry-run response shows what would
+  happen: `create_pipe`, `create_duct`, `create_cable_tray`, `create_grid`,
+  `create_door`, `create_window`, `create_family_instance`, `create_room`,
+  `create_sheet`, all 18 fitting commands, `create_mep_fitting`,
+  `duplicate_view`, `modify_pipe`, `modify_duct`, `modify_cable_tray`,
+  `modify_beam`, `modify_structural_column`, `move_element` and
+  `move_viewport`.
+- **`duplicate_view --dry-run` with `activate: true`** answers
+  `activated: false` instead of activating a view the rollback deleted.
+- **`create_walls` height is applied** — the handler parsed the value but
+  never set `WALL_USER_HEIGHT_PARAM`, and the schema advertised a `3000`
+  default the code ignored. Omitting `height` uses the wall type height.
+- **`create_text_note --width` honours the request length unit** — the
+  width was read in the request unit but applied as millimeters.
+- **The docs teach the one array-of-objects parsing pattern** — a pure
+  parser under `HandlerSupport` with `SheetPlacementParser` as the
+  template; item types stay private to their handler.
+- **Two new architecture rules** — every `Models` type must be referenced
+  from outside the handlers, and every dry-run handler must build its
+  result before the commit; both fail CI naming the offending handler.
+
+### Breaking change
+
+- **`JsonExtensions.ToJson` is removed.** The public extension in
+  `RevitCliBridge.Models` had no production caller; responses go through
+  `CommandResponse.ToJson()` or `HttpIo.WriteJsonResponseAsync`. An
+  `execute_raw` script or plugin that called it must switch to
+  `JsonConvert.SerializeObject(obj, Formatting.Indented)`.
+
 ## v2.3.0 (2026-12-04)
 
 - **Structured view rejections** — every view-guard refusal carries a

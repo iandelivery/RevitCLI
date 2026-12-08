@@ -160,7 +160,7 @@ if ($Clean -and (Test-Path $OutputDir)) {
 # ---------------------------------------------------------------------------
 # 1.5 Derive the semantic version from the latest v* tag
 # ---------------------------------------------------------------------------
-# Mirrors the Release workflow: tag v2.3.0 -> Major=2 Minor=3 Patch=0, so a
+# Mirrors the Release workflow: tag v2.4.0 -> Major=2 Minor=4 Patch=0, so a
 # local build stamps the same {RevitYear}.{Major}.{Minor}.{Patch} as the
 # released binaries instead of the stale csproj placeholder defaults. When no
 # tag is reachable (shallow clone, detached scratch), fall back to the csproj
