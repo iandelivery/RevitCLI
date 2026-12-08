@@ -74,16 +74,14 @@ namespace RevitCliBridge.Handlers.Creation
                 var location = new XYZ(locX, locY, 0);
                 var door = doc.Create.NewFamilyInstance(location, doorType, wall, StructuralType.NonStructural);
 
-                t.Commit();
-
-                var result = new
+                var result = t.Commit(() => new
                 {
                     element_id = ElementIdCompat.ValueOf(door.Id),
                     wall_id = wallId,
                     family_type_id = familyTypeId,
                     location_x = locX,
                     location_y = locY
-                };
+                });
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Door created successfully.", t.ResolvedFailures).ToJson();
             }

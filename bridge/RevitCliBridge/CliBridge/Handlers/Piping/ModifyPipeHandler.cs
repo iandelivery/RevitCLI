@@ -112,9 +112,7 @@ namespace RevitCliBridge.Handlers.Piping
                 if (p.Diameter.HasValue && p.Diameter.Value > 0)
                     pipe.get_Parameter(BuiltInParameter.RBS_PIPE_DIAMETER_PARAM)?.Set(p.Diameter.Value);
 
-                tx.Commit();
-
-                var result = PipeUtils.Default.Snapshot(pipe, doc);
+                var result = tx.Commit(() => PipeUtils.Default.Snapshot(pipe, doc));
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Pipe modified successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)

@@ -74,12 +74,12 @@ namespace RevitCliBridge.Handlers.Electrical
             {
                 tx.ConfigureFailureHandling();
                 var fitting = doc.Create.NewTransitionFitting(c1!, c2!);
-                tx.Commit();
+                var fittingId = tx.Commit(() => ElementIdCompat.ValueOf(fitting.Id));
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId,
                     new
                     {
-                        fitting_id = ElementIdCompat.ValueOf(fitting.Id),
+                        fitting_id = fittingId,
                         width_1 = w1,
                         height_1 = h1,
                         width_2 = w2,

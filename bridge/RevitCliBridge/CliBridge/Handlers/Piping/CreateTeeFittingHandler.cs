@@ -103,12 +103,12 @@ namespace RevitCliBridge.Handlers.Piping
             {
                 tx.ConfigureFailureHandling();
                 var fitting = doc.Create.NewTeeFitting(mainConnector, mainConnector, branchConnector);
-                tx.Commit();
+                var fittingId = tx.Commit(() => ElementIdCompat.ValueOf(fitting.Id));
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId,
                     new
                     {
-                        fitting_id = ElementIdCompat.ValueOf(fitting.Id),
+                        fitting_id = fittingId,
                         intersection = new
                         {
                             x = intersection.X,

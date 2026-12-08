@@ -60,8 +60,6 @@ namespace RevitCliBridge.Handlers.Creation
 
             ViewSheet? sheet = null;
 
-            List<string> resolvedFailures;
-
             using (var t = new DryRunTransaction(doc, "CLI Create Sheet", cmd.DryRun))
             {
                 t.ConfigureFailureHandling();
@@ -80,19 +78,15 @@ namespace RevitCliBridge.Handlers.Creation
                     return CommandResponse.Error(cmd.TaskId, $"Failed to create sheet: {ex.Message}").ToJson();
                 }
 
-                t.Commit();
+                var result = t.Commit(() => new
+                {
+                    element_id = ElementIdCompat.ValueOf(sheet.Id),
+                    name = sheet.Name,
+                    sheet_number = sheet.SheetNumber
+                });
 
-                resolvedFailures = t.ResolvedFailures;
+                return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Sheet created successfully.", t.ResolvedFailures).ToJson();
             }
-
-            var result = new
-            {
-                element_id = ElementIdCompat.ValueOf(sheet.Id),
-                name = sheet.Name,
-                sheet_number = sheet.SheetNumber
-            };
-
-            return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Sheet created successfully.", resolvedFailures).ToJson();
         }
     }
 }

@@ -128,9 +128,7 @@ namespace RevitCliBridge.Handlers.Structural
                         return CommandResponse.Error(cmd.TaskId, "Column does not support the Top Offset parameter.").ToJson();
                 }
 
-                tx.Commit();
-
-                var result = StructuralUtils.Default.SnapshotColumn(column, doc);
+                var result = tx.Commit(() => StructuralUtils.Default.SnapshotColumn(column, doc));
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Structural column modified successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)

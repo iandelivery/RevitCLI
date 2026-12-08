@@ -55,10 +55,10 @@ namespace RevitCliBridge.Handlers.Mechanical
             {
                 tx.ConfigureFailureHandling();
                 var fitting = doc.Create.NewElbowFitting(c1!, c2!);
-                tx.Commit();
+                var fittingId = tx.Commit(() => ElementIdCompat.ValueOf(fitting.Id));
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId,
-                    new { fitting_id = ElementIdCompat.ValueOf(fitting.Id) },
+                    new { fitting_id = fittingId },
                     "Elbow fitting created successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)

@@ -111,12 +111,12 @@ namespace RevitCliBridge.Handlers.Mechanical
             {
                 tx.ConfigureFailureHandling();
                 var fitting = doc.Create.NewCrossFitting(c1, c2, c3, c4);
-                tx.Commit();
+                var fittingId = tx.Commit(() => ElementIdCompat.ValueOf(fitting.Id));
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId,
                     new
                     {
-                        fitting_id = ElementIdCompat.ValueOf(fitting.Id),
+                        fitting_id = fittingId,
                         junction = new
                         {
                             x = junction.X,

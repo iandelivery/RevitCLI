@@ -64,6 +64,8 @@ namespace RevitCliBridge.Handlers.Views
 
             List<string> resolvedFailures;
 
+            List<object> moved;
+
             using (var t = new DryRunTransaction(doc, "CLI Move Viewports", cmd.DryRun))
             {
                 t.ConfigureFailureHandling();
@@ -86,21 +88,23 @@ namespace RevitCliBridge.Handlers.Views
                     return CommandResponse.Error(cmd.TaskId, $"Failed to move viewport: {ex.Message}").ToJson();
                 }
 
-                t.Commit();
+                moved = t.Commit(() =>
+                {
+                    var items = new List<object>();
+                    foreach (var viewport in viewports)
+                    {
+                        var center = viewport.GetBoxCenter();
+                        items.Add(new
+                        {
+                            viewport_id = ElementIdCompat.ValueOf(viewport.Id),
+                            x = center.X,
+                            y = center.Y
+                        });
+                    }
+                    return items;
+                });
 
                 resolvedFailures = t.ResolvedFailures;
-            }
-
-            var moved = new List<object>();
-            foreach (var viewport in viewports)
-            {
-                var center = viewport.GetBoxCenter();
-                moved.Add(new
-                {
-                    viewport_id = ElementIdCompat.ValueOf(viewport.Id),
-                    x = center.X,
-                    y = center.Y
-                });
             }
 
             var result = new

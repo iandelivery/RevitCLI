@@ -137,9 +137,7 @@ namespace RevitCliBridge.Handlers.Mechanical
                         return CommandResponse.Error(cmd.TaskId, "Cannot set diameter on a rectangular/oval duct; use width/height instead.").ToJson();
                 }
 
-                tx.Commit();
-
-                var result = DuctUtils.Default.Snapshot(duct, doc);
+                var result = tx.Commit(() => DuctUtils.Default.Snapshot(duct, doc));
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Duct modified successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)

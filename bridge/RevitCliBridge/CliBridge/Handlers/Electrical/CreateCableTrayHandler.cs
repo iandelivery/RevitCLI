@@ -88,9 +88,7 @@ namespace RevitCliBridge.Handlers.Electrical
                     h?.Set(p.Height);
                 }
 
-                tx.Commit();
-
-                var result = CableTrayUtils.Default.Snapshot(tray, doc);
+                var result = tx.Commit(() => CableTrayUtils.Default.Snapshot(tray, doc));
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Cable tray created successfully.", tx.ResolvedFailures).ToJson();
             }
             catch (Autodesk.Revit.Exceptions.ArgumentException ex)

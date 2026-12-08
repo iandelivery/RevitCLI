@@ -57,9 +57,7 @@ namespace RevitCliBridge.Handlers.Modification
                 var translation = new XYZ(p.Dx, p.Dy, p.Dz);
                 ElementTransformUtils.MoveElement(doc, element.Id, translation);
 
-                t.Commit();
-
-                var location = GetElementLocation(element);
+                var location = t.Commit(() => GetElementLocation(element));
 
                 var result = new
                 {

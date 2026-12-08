@@ -85,9 +85,7 @@ namespace RevitCliBridge.Handlers.Creation
                         sillParam.Set(sillHeight.Value);
                 }
 
-                t.Commit();
-
-                var result = new
+                var result = t.Commit(() => new
                 {
                     element_id = ElementIdCompat.ValueOf(window.Id),
                     wall_id = wallId,
@@ -95,7 +93,7 @@ namespace RevitCliBridge.Handlers.Creation
                     location_x = locX,
                     location_y = locY,
                     sill_height = sillHeight
-                };
+                });
 
                 return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, "Window created successfully.", t.ResolvedFailures).ToJson();
             }
