@@ -120,7 +120,7 @@ public class CreateWallParams
     [Param("end_x",   Required = true)] public double EndX { get; set; }
     [Param("end_y",   Required = true)] public double EndY { get; set; }
     [Param("level_id",Required = true)] public int LevelId { get; set; }
-    [Param("height",  Default = 3000.0)] public double Height { get; set; }
+    [Param("height")]                  public double? Height { get; set; }
 }
 ```
 
@@ -128,6 +128,42 @@ Supported types: `int`, `int?`, `double`, `double?`, `string`, `int[]`, `bool`,
 `bool?`. Nullable value types are optional. Missing required →
 `MissingParameterException`; bad type → `ParameterTypeException`. Both map to
 `CommandResponse.Error` via `BridgeCommandBase.TryBind<T>`.
+
+## Array-of-Objects Parameters
+
+`ParameterBinder` binds scalars and `int[]` only. A parameter that is an array
+of objects (`views: [{view_id, x, y}]`, `walls: [{start_x, ...}]`) is parsed by
+a pure static class under `CliBridge/HandlerSupport/`, never inline in the
+handler. `SheetPlacementParser` is the template, and `PlaceOnSheetHandler`
+shows the handler side:
+
+```csharp
+if (!SheetPlacementParser.TryParse(
+        parameters.TryGetValue("views", out var rawViews) ? rawViews : null,
+        "views", "view_id", false, out var items, out var parseError))
+    return CommandResponse.Error(cmd.TaskId, parseError!).ToJson();
+```
+
+A parser in this shape:
+
+- has no Revit API dependency, so `RevitCliBridge.Tests` links the file and
+  covers every error path without Revit;
+- accepts the raw value as `JArray`, `List<object>` or `object[]`;
+- returns `false` with an error that names the array and the item index
+  (`'views' item 2 needs numeric 'x' and 'y'.`) instead of throwing, so the
+  handler maps it straight to `CommandResponse.Error`;
+- returns immutable items with typed fields, nullable where the field is
+  optional; resolving Revit elements and building the response stay in the
+  handler;
+- relies on the schema for units: declare `UnitKind` on the array and on its
+  dimensional `Properties`, and `UnitsJson` converts the item fields before
+  the parser runs.
+
+Item types belong to the one handler that parses them as a private nested
+class (`CreateWallsHandler.WallItem`), or to `HandlerSupport` next to a shared
+parser (`PlacementItem`). Do not add them to `CliBridge/Models`: the
+architecture tests require every type there to be referenced from outside the
+handlers.
 
 ## Adding a New Command
 
