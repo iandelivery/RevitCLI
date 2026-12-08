@@ -395,7 +395,7 @@ Run without flags in a terminal for an interactive multi-select. For `skill show
 
 ## Features
 
-- **70+ built-in commands** — create walls/doors/windows, manage cable trays, ducts, and pipes, query elements, modify parameters, export views, manage documents
+- **111 built-in commands** — create walls/doors/windows, manage cable trays, ducts, and pipes, query elements, modify parameters, export views, manage documents
 - **Units contract** — an agent never sees a Revit internal unit: per-invocation units via `--units`, the `project` sentinel, `get_units`, and a `units` echo on every response
 - **SSE real-time streaming** — live progress updates for long-running operations
 - **Schema discovery** — the client auto-discovers available commands from the bridge
@@ -405,6 +405,7 @@ Run without flags in a terminal for an interactive multi-select. For `skill show
 - **Plugin system** — third-party command handlers via `IBridgeCommand` interface
 - **Multi-version support** — Revit 2019, 2020, 2021, 2022, 2023, 2024
 - **Dry-run mode** — preview operations without modifying the document
+- **Raw execution mode** — `execute_raw` runs ad-hoc C# against the Revit API (enabled by default), toggled at runtime with `raw-mode` without editing config or restarting Revit
 - **Automated setup** — `configure setup` installs the bridge across all detected Revit versions
 - **AI agent skill management** — `skill install` registers the bundled `SKILL.md` with Claude Code, Cursor, Trae, CodeBuddy, Kimi and other coding agents
 
