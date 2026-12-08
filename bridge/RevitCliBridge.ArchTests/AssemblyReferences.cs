@@ -52,12 +52,15 @@ namespace RevitCliBridge.ArchTests
             public IReadOnlyList<Edge> Edges { get; }
             public IReadOnlyList<string> Namespaces { get; }
             public IReadOnlyDictionary<Module, int> TypeCounts { get; }
+            public IReadOnlyList<(Module Module, string Name)> TopLevelTypes { get; }
 
-            public Graph(IReadOnlyList<Edge> edges, IReadOnlyList<string> namespaces, IReadOnlyDictionary<Module, int> typeCounts)
+            public Graph(IReadOnlyList<Edge> edges, IReadOnlyList<string> namespaces,
+                IReadOnlyDictionary<Module, int> typeCounts, IReadOnlyList<(Module, string)> topLevelTypes)
             {
                 Edges = edges;
                 Namespaces = namespaces;
                 TypeCounts = typeCounts;
+                TopLevelTypes = topLevelTypes;
             }
         }
 
@@ -69,8 +72,14 @@ namespace RevitCliBridge.ArchTests
         /// <summary>Every RevitCliBridge namespace declared in the assembly.</summary>
         internal static IReadOnlyList<string> Namespaces => GraphValue.Value.Namespaces;
 
-        /// <summary>How many types each module declares.</summary>
+        /// <summary>How many types each module declares, nested types included.</summary>
         internal static IReadOnlyDictionary<Module, int> TypeCounts => GraphValue.Value.TypeCounts;
+
+        /// <summary>
+        /// Every top-level type with its module, ordered by name. Nested types
+        /// count as part of their declaring type.
+        /// </summary>
+        internal static IReadOnlyList<(Module Module, string Name)> TopLevelTypes => GraphValue.Value.TopLevelTypes;
 
         /// <summary>The module a namespace belongs to, or External for anything outside RevitCliBridge.</summary>
         internal static Module ModuleOf(string ns)
@@ -98,6 +107,7 @@ namespace RevitCliBridge.ArchTests
             var edges = new Dictionary<string, Edge>(StringComparer.Ordinal);
             var namespaces = new SortedSet<string>(StringComparer.Ordinal);
             var typeCounts = new Dictionary<Module, int>();
+            var topLevelTypes = new List<(Module, string)>();
 
             using (var assembly = AssemblyDefinition.ReadAssembly(Path.Combine(AppContext.BaseDirectory, "RevitCliBridge.dll")))
             {
@@ -105,6 +115,9 @@ namespace RevitCliBridge.ArchTests
                 {
                     var module = ModuleOf(NamespaceOf(type));
                     typeCounts[module] = typeCounts.TryGetValue(module, out var count) ? count + 1 : 1;
+
+                    if (type.DeclaringType is null)
+                        topLevelTypes.Add((module, Name(type)));
 
                     var ns = NamespaceOf(type);
                     if (ns.StartsWith("RevitCliBridge", StringComparison.Ordinal))
@@ -118,7 +131,10 @@ namespace RevitCliBridge.ArchTests
                 .OrderBy(e => e.FromType, StringComparer.Ordinal)
                 .ThenBy(e => e.ToType, StringComparer.Ordinal)
                 .ToList();
-            return new Graph(orderedEdges, namespaces.ToList(), typeCounts);
+            var orderedTypes = topLevelTypes
+                .OrderBy(t => t.Item2, StringComparer.Ordinal)
+                .ToList();
+            return new Graph(orderedEdges, namespaces.ToList(), typeCounts, orderedTypes);
         }
 
         private static IEnumerable<TypeDefinition> AllTypes(IEnumerable<TypeDefinition> types)

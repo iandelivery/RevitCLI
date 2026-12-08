@@ -72,6 +72,10 @@ checks them against the allowed directions listed in
 HTTP adapter, and the three known back-edges are pinned to the type that
 carries them. The project builds the bridge in `Debug R19` after itself and
 copies the DLL next to the tests; it holds no project or assembly reference.
+A second rule requires every `Models` type to be referenced from a module
+other than the handlers, so handler-local and unreferenced types cannot
+accumulate in the shared data layer; the failure names the type and the
+modules that reference it.
 
 ## Coverage strategy
 

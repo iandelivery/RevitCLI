@@ -11,7 +11,9 @@ namespace RevitCliBridge.ArchTests
     /// only the modules listed for it; the handlers never reference the HTTP
     /// adapter. The few dependencies that point the other way are pinned to
     /// the single type that carries them (nested compiler-generated types
-    /// included), so a new back-edge fails.
+    /// included), so a new back-edge fails. Models is the shared data layer:
+    /// every type in it has to be used by a module other than the handlers,
+    /// so handler-local data and unreferenced types cannot settle there.
     /// </summary>
     public class ModuleBoundaryTests
     {
@@ -79,6 +81,34 @@ namespace RevitCliBridge.ArchTests
                 .ToList();
 
             Assert.True(unknown.Count == 0, "Namespaces outside every module: " + string.Join(", ", unknown));
+        }
+
+        [Fact]
+        public void ModelsTypes_AreReferencedOutsideTheHandlers()
+        {
+            var orphaned = AssemblyReferences.TopLevelTypes
+                .Where(t => t.Module == Module.Models)
+                .Where(t => !ReferencingModules(t.Name).Any(m => m != Module.Handlers))
+                .Select(t => $"{t.Name} <- {DescribeModules(t.Name)}")
+                .ToList();
+
+            Assert.True(orphaned.Count == 0,
+                "Models types referenced by no module outside Models and Handlers (or by nothing):" +
+                Environment.NewLine + string.Join(Environment.NewLine, orphaned));
+        }
+
+        private static IEnumerable<Module> ReferencingModules(string type)
+        {
+            return AssemblyReferences.Edges
+                .Where(e => e.To == Module.Models && IsOrIsNestedIn(e.ToType, type))
+                .Select(e => e.From)
+                .Distinct();
+        }
+
+        private static string DescribeModules(string type)
+        {
+            var modules = ReferencingModules(type).ToList();
+            return modules.Count == 0 ? "nothing" : string.Join(", ", modules);
         }
 
         private static bool IsKnownBackEdge(AssemblyReferences.Edge edge)

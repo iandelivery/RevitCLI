@@ -118,6 +118,12 @@ carries them: `UnitsContext` reads a handler's response field kinds,
 `CliCommandHandler` hands the UI application to `Hosting`, and
 `CliHttpServer` reports to the bridge state and metrics.
 
+`Models` is the data layer shared by the transport side and the handlers, so
+every type in it must be referenced from a module other than `Handlers`: a type
+only one handler uses belongs to that handler (`CreateWallsHandler.WallItem`),
+and a type nothing references is dead. `ModelsTypes_AreReferencedOutsideTheHandlers`
+fails naming the type and the modules that reference it.
+
 ## Key Design Principle: Pure-Logic Extraction
 
 Revit-coupled classes can't be unit-tested in isolation. To enable fast tests,
