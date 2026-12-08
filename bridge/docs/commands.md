@@ -277,11 +277,6 @@ revit-cli.exe modify_cable_tray --element-id 12345 --end-x 6000
 revit-cli.exe modify_cable_tray --element-id 12345 --width 300 --height 150
 ```
 
-Both commands accept `--dry-run`. Both currently fail with
-`InvalidObjectException` because the handler reads the tray after the rollback
-([#178](https://github.com/iandelivery/RevitCLI/issues/178)). To preview a
-change, run the command without `--dry-run`, then run `undo`.
-
 ### Fittings
 
 All fitting commands accept `--dry-run` to validate without committing.
@@ -369,10 +364,6 @@ revit-cli.exe modify_duct --element-id 12345 --end-x 6000
 # Change size (shape-aware: rejects diameter on a rectangular duct)
 revit-cli.exe modify_duct --element-id 12345 --width 500 --height 250
 ```
-
-Both commands accept `--dry-run`. Both currently fail with
-`InvalidObjectException` because the handler reads the duct after the rollback
-([#178](https://github.com/iandelivery/RevitCLI/issues/178)).
 
 ### Fittings
 
@@ -466,10 +457,6 @@ revit-cli.exe modify_pipe --element-id 12345 --end-x 6000
 # Change pipe type and diameter
 revit-cli.exe modify_pipe --element-id 12345 --pipe-type-id 6789 --diameter 150
 ```
-
-Both commands accept `--dry-run`. Both currently fail with
-`InvalidObjectException` because the handler reads the pipe after the rollback
-([#178](https://github.com/iandelivery/RevitCLI/issues/178)).
 
 ### Fittings
 
