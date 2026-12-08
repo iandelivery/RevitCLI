@@ -180,13 +180,20 @@ then commits or rolls back. `Describe(dryRunMessage, message)` picks the
 response text that matches what happened to the transaction. Only handlers that
 return nothing element-derived may call the parameterless `Commit()`.
 
-Never read an element after `Commit()`. Issue #178 records this fault in the
-six MEP create and modify handlers. Each one calls
-`*Utils.Default.Snapshot(element, doc)` after the commit, so
-`create_pipe`, `create_duct`, `create_cable_tray`, `modify_pipe`,
-`modify_duct`, and `modify_cable_tray` fail under `--dry-run` with
-`InvalidObjectException` instead of returning the preview. Their non-dry-run
-paths are unaffected.
+Never read an element after `Commit()`. Issue #178 records this fault in 36
+handlers. Each one builds its result from the element after the commit, so the
+command fails under `--dry-run` with `InvalidObjectException` instead of
+returning the preview. Non-dry-run paths are unaffected.
+
+| Reads after the commit | Commands |
+|---|---|
+| `Snapshot(element, doc)` | `create_pipe`, `modify_pipe`, `create_duct`, `modify_duct`, `create_cable_tray`, `modify_cable_tray`, `modify_beam`, `modify_structural_column` |
+| `element.Id` | `create_door`, `create_window`, `create_family_instance`, `create_grid`, `create_room`, `create_sheet`, `copy_element`, and the 18 fitting commands |
+| `element.Location` or `GetBoxCenter()` | `move_element`, `move_viewport` |
+| assigns the new view as active | `duplicate_view` when `activate` is true |
+
+Of the 66 handlers that support dry-run, the other 30 build their result
+before the commit or from request inputs alone.
 
 ## ParameterBinder — Typed Binding
 
