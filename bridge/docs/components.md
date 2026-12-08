@@ -149,15 +149,44 @@ collects every resolved error description; handlers pass it to
 Wraps `Transaction` so `Commit()` rolls back when `cmd.DryRun` is true. Handlers
 advertising `SupportsDryRun => true` use it to simulate modifications. Its
 `ConfigureFailureHandling()` populates `ResolvedFailures`, the descriptions the
-failure preprocessor resolved during the transaction:
+failure preprocessor resolved during the transaction.
+
+**Build the result before the commit.** In dry-run mode, `Commit()` rolls the
+transaction back. After that, every element the transaction created or
+modified is invalid, and reading one throws
+`Autodesk.Revit.Exceptions.InvalidObjectException`. Pass the result to the
+commit instead of reading the element afterwards:
 
 ```csharp
 using (var tx = new DryRunTransaction(doc, "Create Wall", cmd.DryRun))
 {
-    // ... Revit API ops ...
-    tx.Commit();  // rolls back if dry-run
+    var wall = Wall.Create(doc, line, levelId, false);
+    // ... set parameters ...
+
+    var result = tx.Commit(() => new
+    {
+        element_id = ElementIdCompat.ValueOf(wall.Id),
+        height = wall.get_Parameter(BuiltInParameter.WALL_USER_HEIGHT_PARAM)?.AsDouble() ?? 0
+    });
+
+    return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
+        tx.Describe("[DRY-RUN] Wall validated and rolled back.",
+                    "Wall created successfully."), tx.ResolvedFailures).ToJson();
 }
 ```
+
+`Commit(resultSnapshot)` evaluates the snapshot while the element is still live,
+then commits or rolls back. `Describe(dryRunMessage, message)` picks the
+response text that matches what happened to the transaction. Only handlers that
+return nothing element-derived may call the parameterless `Commit()`.
+
+Never read an element after `Commit()`. Issue #178 records this fault in the
+six MEP create and modify handlers. Each one calls
+`*Utils.Default.Snapshot(element, doc)` after the commit, so
+`create_pipe`, `create_duct`, `create_cable_tray`, `modify_pipe`,
+`modify_duct`, and `modify_cable_tray` fail under `--dry-run` with
+`InvalidObjectException` instead of returning the preview. Their non-dry-run
+paths are unaffected.
 
 ## ParameterBinder — Typed Binding
 
