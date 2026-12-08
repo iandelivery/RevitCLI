@@ -38,8 +38,9 @@
   SIX keys (`enabled`, `port` = the base port, `auto_port`,
   `timeout_seconds`, `max_command_queue_size`, `allow_raw_execution`;
   `build.ps1:246-256`) with no `schema_version`; the repo copy under
-  `bridge\RevitCliBridge\.config\` (seven keys incl. `schema_version`
-  and a null `api_key`) is overwritten in `dist` by it. So a
+  `bridge\RevitCliBridge\.config\` (eight keys incl. `schema_version`
+  and `max_command_queue_size: 100`, live-checked 2026-12-08) is
+  overwritten in `dist` by it. So a
   verification deploy loses custom `timeout_seconds`/`allow_raw_execution`
   edits: the live 2026-12-06 deployed file was exactly those six +
   `api_key`. A manual `robocopy /MIR /XF cli_bridge_setting.json` keeps
@@ -67,7 +68,8 @@
   skill update'" when the installed copy lags the build);
   `configure port [--json]` prints `5000+(year-2018)*10+1` per version
   with the live port/pid when one is running.
-- Instance directory — C# (`Hosting\InstanceRegistry.cs:189-226`):
+- Instance directory — C# (`Hosting\InstanceRegistry.cs:186-227`, the
+  `ResolveInstancesDir` method at `:194-227`):
   `REVIT_CLI_DATA_DIR` → `%LOCALAPPDATA%\revit-cli\instances` →
   `%USERPROFILE%\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
   the Go client (`client\internal\client\discovery\cache.go:192-224`)

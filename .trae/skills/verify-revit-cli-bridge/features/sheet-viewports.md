@@ -26,7 +26,8 @@
   (`sheet_id` REQUIRED) → `{sheet_id,sheet_number,viewport_count,
   overlap_count,has_overlaps,overlaps[{viewport_a,viewport_b,view_name_a,
   view_name_b,overlap{min_x..max_y},overlap_area}]}` (`overlap_area` in
-  area unit; `sheet_id`/`sheet_number` echo the request).
+  area unit; `sheet_id` echoes the request and `sheet_number` is read
+  from the resolved sheet).
   `check_sheet_bounds --sheet_id [--viewport_ids] [--margin*] [--titleblock_id]
   [--include_label]` → `{all_in_bounds,out_of_bounds_count,allowed_region,
   count,sheet_id,sheet_number,title_block_id,viewports[{viewport_id,
@@ -39,8 +40,10 @@
 - Move — `move_viewport --moves '[{viewport_id, x, y}]'` (nested array,
   unit_kind length, x/y required) → `{count,moved[{viewport_id,x,y}]}`.
   Under `--dry-run` the move is rolled back AND the echoed `moved[]`
-  coordinates are the ORIGINAL center (the result is built after the
-  rollback), not the requested one.
+  coordinates are the REQUESTED ones (the snapshot is evaluated inside
+  the transaction before the rollback — PR #179/#180; live 2026-12-08:
+  requesting {center.x + 1000, center.y} echoes exactly that), so the
+  rollback proof is the re-query, not the echo.
 - Remove — `remove_view_from_sheet --sheet_id --view_ids <int[]>` →
   `{sheet_id,removed_count,results[{view_id,viewport_id,removed,reason?}]}`.
   Removing a view that is not on the sheet is **exit 0** with
@@ -106,12 +109,14 @@ Run "move" ($U + @("raw","-j",(Get-Content "$SCRATCH\move.json" -Raw)))   # data
 Run "viewports2" ($U + @("get_sheet_viewports","--sheet_id","382617"))     # center == {2000,1200}
 Run "bounds2" ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit 0; all_in_bounds:false; overflow.right ~1417, top ~690
 
-# dry-run move: reports success, no dry_run field, and the echoed center is STILL {2000,1200}
-# (the ORIGINAL center — the result is built after the rollback), not the requested {100,200}
+# dry-run move: reports success, no dry_run field, and the echoed moved[]
+# coordinates are the REQUESTED {100,200} (the snapshot is built inside the
+# transaction before the rollback, PR #179/#180; live 2026-12-08) — NOT the
+# original center any more
 ('{"command":"move_viewport","parameters":{"moves":[{"viewport_id":{0},"x":100,"y":200}]},"dry_run":true}' -f $vpId) |
   Set-Content "$SCRATCH\movedry.json" -NoNewline
-Run "move-dry" ($U + @("raw","-j",(Get-Content "$SCRATCH\movedry.json" -Raw)))   # exit 0, "Moved 1 viewports.", moved[0] == {2000,1200}
-Run "viewports3" ($U + @("get_sheet_viewports","--sheet_id","382617"))           # center STILL {2000,1200}
+Run "move-dry" ($U + @("raw","-j",(Get-Content "$SCRATCH\movedry.json" -Raw)))   # exit 0, "Moved 1 viewports.", moved[0] == {100,200}
+Run "viewports3" ($U + @("get_sheet_viewports","--sheet_id","382617"))           # center STILL {2000,1200} — the rollback proof
 
 # foreign viewport id in a --viewport_ids filter (raw -j, both check commands):
 '{"command":"check_viewport_overlaps","parameters":{"sheet_id":382617,"viewport_ids":[1]}}' | Set-Content "$SCRATCH\badvp.json" -NoNewline

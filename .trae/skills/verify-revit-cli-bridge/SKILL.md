@@ -53,7 +53,22 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > PowerShell comma-list token, the stale sheet overlaps/bounds and
 > text-note ft examples, `search_elements` counts, the config-template
 > reset target, the `eligible_view_types` publishers, and the
-> `export_view` guard).
+> `export_view` guard); maintained 2026-12-08 against main `51b3592`
+> (tag v3.0.0 — bridge and client both stamp 3.0.0, a 2019 deploy reads
+> 2019.3.0; PRs #176-#182 re-read from source, all 8 features re-driven
+> live on a disposable Revit 2019, 505 unit + 7 arch tests green: doc
+> fixes for the post-#179/#180 dry-run snapshots — move_viewport/
+> place_on_sheet now echo the REQUESTED coords, create_view/
+> create_wall echo dangling ids with `dry_run:true`, while
+> create_walls' response stays word-for-word the real-run one — the
+> create_view bad-type order, duplicate_view's activate skip under
+> dry-run, `get_element_boxes` as an `eligible_view_types` publisher,
+> `export_element_snapshot`'s `file_type`, `doc_open`'s
+> `--detach/--audit`, the repo config template at eight keys, and
+> refreshed 2019.3.0 live values; product gaps recorded in
+> view-commands.md Gotchas: `export_view --view_name` fails on an open
+> transaction while the active-view path works, and bare
+> `toggle_section_box` does not flip an active box off).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -291,7 +306,8 @@ directory while a drive is recording — the counter reads that directory.
 `dist\verify-bridge-evidence\<stamp>\`: `deployed-version.txt`,
 `tests.trx`, `arch.trx`, `NNN-*.txt` transcripts with `[exit code: N]`,
 and `bridge-log.txt` (copy the daily log at the end — AutoFlushed, safe to
-copy after the session). Proof standards: drive the **deployed** build;
+copy after the session; a run that crosses local midnight spans TWO
+daily-log files, copy both). Proof standards: drive the **deployed** build;
 every run includes at least one real HTTP round-trip; prove undo/dry-run
 by element-level re-query; capture both sides (transcript + log).
 

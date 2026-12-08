@@ -58,7 +58,7 @@ $B   = "http://127.0.0.1:$PORT"
 
 # public trio, no auth:
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/health"        # 200 {"status":"ok"}
-Invoke-WebRequest "http://127.0.0.1:$PORT/api/identity"      # 200 pid/port/commands_count=111 (live 2026-12-02, main b373bfa)
+Invoke-WebRequest "http://127.0.0.1:$PORT/api/identity"      # 200 pid/port/commands_count=111 (live 2026-12-08, main 51b3592)
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/auth/status"   # 200 auth_enabled:true
 
 # protected without header -> 401 + WWW-Authenticate: Bearer:
@@ -71,7 +71,7 @@ Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" -Headers ($hdr + @{ 'If-
 
 # client-side index:
 Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 111 command lines
-Run "catalog"  ($U + @("catalog"))         # "Bridge version: <bridgeVersion>" (catalog_version; 2019.2.3 live 2026-12-06) + 111 lines
+Run "catalog"  ($U + @("catalog"))         # "Bridge version: <bridgeVersion>" (catalog_version; 2019.3.0 live 2026-12-08, tag v3.0.0) + 111 lines
 Run "schema404" ($U + @("schema","definitely_not_a_command"))   # exit 1
 Run "llms"      ($U + @("llms"))           # exit 0, "# Revit CLI Bridge - API Reference" + category table (document optional)
 Run "documents" ($U + @("raw","-j",'{"command":"doc_list"}'))  # or GET /api/documents

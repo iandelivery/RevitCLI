@@ -8,9 +8,11 @@ resolves its view through `HandlerUtilities.TryResolveView` +
 `ViewEligibility` (see annotation-commands.md for the policy matrix and
 the PR #158 `eligible_view_types` schema field). Every
 `IViewPolicyCommand` publishes `eligible_view_types` — the quartet AND
-`duplicate_view`, `zoom_to_fit`, `export_element_snapshot`
-(`DuplicateViewHandler.cs:10`, `ZoomToFitHandler.cs:11`,
-`ExportElementSnapshotHandler.cs:13`; live schema 2026-12-06); the
+`duplicate_view`, `zoom_to_fit`, `export_element_snapshot`,
+`get_element_boxes` (`DuplicateViewHandler.cs:10`, `ZoomToFitHandler.cs:11`,
+`ExportElementSnapshotHandler.cs:13`, `GetElementBoxesHandler.cs:10-12`;
+live schema 2026-12-08: `get_element_boxes` publishes the widest list,
+20 view types); the
 bespoke resolvers below (`set_section_box`, `export_view`,
 `create_view`, `apply_view_template`) do not. Two extra up-front rules
 landed in PR #143: a non-printable target (`CanBePrinted == false`:
@@ -27,13 +29,17 @@ schedules and browser rows fall to the generic refusal.
   / Section / ThreeD). Missing type → `Missing 'type' parameter. Supported:
   plan, section, ceiling_plan, structural_plan, area_plan, 3d.` (raw only —
   typed, the client exits 1 `Error: --type is required`); bad type →
-  `Unsupported view type: 'nope'. Supported: plan, section,
-  ceiling_plan, structural_plan, area_plan, 3d.` (live order 2026-12-06);
+  `Unsupported view type: 'nope'. Supported: plan, ceiling_plan,
+  structural_plan, area_plan, section, 3d.` (live order 2026-12-08,
+  `CreateViewHandler.cs:84`);
   missing/bad level → `Failed to create view. Check level_id and view
   type.`. A taken
   `name` is swallowed by Revit (`Level 1(1)`), unlike `duplicate_view`.
   Dry-run: `dry_run:true`, `[DRY-RUN] View validated and rolled back.`,
-  id gone.
+  and the result still carries the rolled-back `element_id`, `name` and
+  `view_type` (the snapshot is evaluated inside the transaction before
+  the rollback, PR #180; live 2026-12-08) — the id does NOT exist
+  afterwards, so prove the rollback by re-querying it.
 - `duplicate_view --view_id [--mode duplicate|with_detailing|as_dependent
   --name --template_id --activate]` → `{new_view_id,name,mode,activated}`.
   Missing id → `View with ID N not found.` with a `rejection`
@@ -115,7 +121,7 @@ schedules and browser rows fall to the generic refusal.
   `CanBePrinted` guard: a schedule answer is Revit's deep ExportImage
   failure (product nit).
 - `export_element_snapshot --element_ids --view_id --output_path [--dpi
-  --resolution --with_section_box]` → `{view_id,view_name,output_path,
+  --resolution --file_type --with_section_box]` → `{view_id,view_name,output_path,
   file_size,isolated_count,section_box{min_x..max_z}|null}` (section_box
   non-null only on a non-perspective 3D target). Template → `View 9599
   is a view template. Pass a view that is not a template.` with
@@ -181,7 +187,7 @@ Run "sb-off"   ($U + @("toggle_section_box","--view_id","960621","--enable","fal
 Run "snap-3d"  ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":960621,"output_path":"<SCRATCH>\\s.png","dpi":"72"}}'))   # section_box non-null, file written
 Run "snap-tpl" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":9599}}'))      # exit 4 "View 9599 is a view template. ..." + Template rejection
 Run "snap-sched" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":959491}}'))  # "cannot be exported as an image."
-Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72"))   # file_size > 0
+Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72"))   # v3.0.0: exit 4 "Cannot change the active view ... transaction curently open" (see Gotchas); export the ACTIVE view (no --view_name) for file_size > 0
 Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s)"
 Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312"))              # "... cannot hide itself ..."
 Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s)"
@@ -210,6 +216,26 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
   dry-run commands (duplicate_view, apply_view_template —
   `ApplyViewTemplateHandler.cs:15`, hide/unhide, isolate, section box)
   commit-or-rollback silently with no field and no `[DRY-RUN]` text.
+  One exception to "silently": `duplicate_view --dry-run --activate true`
+  SKIPS the activation (`didActivate = activate && !t.IsDryRun`,
+  `DuplicateViewHandler.cs:102`) and answers `activated:false` — live
+  2026-12-08, the active view is unchanged after a dry-run duplicate.
+- `export_view --view_name` fails on v3.0.0 (live 2026-12-08, 3/3):
+  `Failed to export view: Cannot change the active view of a modifiable
+  document (with a transaction curently open).` — the name path switches
+  the active view while a transaction is open (Revit API refuses).
+  Export the ACTIVE view instead (no `--view_name`): that path exported
+  fine the same session. Product gap, not a doc wording issue.
+- Bare `toggle_section_box` on a view whose section box is ALREADY active
+  answers `Section box enabled.` with `active:true` again (live
+  2026-12-08, 3 consecutive drives) — it does not flip off. To turn the
+  box off, pass `--enable false` (live proven 2026-12-03 as
+  "Section box disabled."). Product gap candidate; re-drive before
+  trusting either way.
+- `set_section_box` element boxes: a WALL id answered `No bounding boxes
+  found for the given element IDs. Skipped: [195169]` (live 2026-12-08)
+  while the floor 176804 set real bounds — pick a floor or furniture
+  element for the section-box drive.
 - `set_active_view` declares `view_id` required although a `view_name`
   path exists; the Go client therefore rejects `--view_name` client-side.
 - `export_element_snapshot` restores the previous section box only when

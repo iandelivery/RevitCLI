@@ -2,10 +2,14 @@
 
 ## Sub-features
 
-- Document lifecycle — `doc_open --path` (validates existence and the
+- Document lifecycle — `doc_open --path [--detach --audit]` (validates
+  existence and the
   `.rvt/.rte/.rfa` extension: `File not found: <path>`, `Unsupported
   file type: <ext>. Expected .rvt, .rte, or .rfa.`; answers `{title,path,is_family,is_modified,is_readonly,
-  is_workshared}`). The "Cannot open document while the active document
+  is_workshared}`; `--detach` opens detached from the central model
+  (worksets preserved), `--audit` runs the audit path —
+  `DocOpenHandler.cs:19-20,55-67`; live 2026-12-08 drove the plain
+  path only). The "Cannot open document while the active document
   has uncommitted transactions" branch never fired in six live drives
   (2026-12-02): opening a second model over a CLEAN or a DIRTY active
   document succeeds, and opening an already-open path just re-activates
@@ -54,14 +58,30 @@
   echoes the height read back from the wall, in request units. A
   `height` of 0 or less is silently ignored and leaves the type height
   (`CreateWallHandler.cs:62`; live 2026-12-06: `--height 0` echoes 4000).
+- `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
+  (batch in ONE transaction; `height` optional per entry, same rule as
+  `create_wall` — live 2026-12-08: entry `height 2000` → `max_z 2000`,
+  no-height entry → type height) → `[element_id, level_id]` pairs
+  (`[[id,level],…]`, `CreateWallsHandler.cs:114,119`) with message
+  `Created N walls.` and per-wall progress events. `--dry-run` supported
+  (pinned in `DryRunCommitTests.cs:28`): the message and the pairs look
+  IDENTICAL to a real run — no `dry_run` field, no `[DRY-RUN]` marker —
+  so prove the rollback by re-querying a paired id (`CreateWallsHandler.cs`
+  uses a bare `t.Commit()`; the result is built before the commit, so the
+  ids are dangling; live 2026-12-08: re-query → `Element with ID N not
+  found.`).
 - `undo` — posts Revit's Undo command; reports
   `{steps_requested, steps_posted}`. Revit accepts ONE queued undo per
   call (the loop stops when `CanPostCommand` turns false or the post
   throws — `UndoHandler.cs:40-50`; source cannot say which fires), so
   `undo --count 2` posts 1 and says so in the message; repeat the
   command to undo more.
-- `--dry-run` — `DryRunTransaction` executes then rolls back; the
-  response says dry-run and the element must NOT exist afterwards. On a
+- `--dry-run` — `DryRunTransaction` executes then rolls back; on
+  `create_wall` the response says dry-run (`dry_run:true`, a
+  `[DRY-RUN] … rolled back.` message and a dangling id echo —
+  PR #179/#180 build the result before the rollback) and the element
+  must NOT exist afterwards. `create_walls` is the exception: its
+  response is word-for-word the real-run one (see its bullet). On a
   command that does not support it the client exits 1 first (`Error:
   command 'undo' does not support --dry-run`, PR #168); the bridge's own
   refusal is reachable only through `raw -j`.
