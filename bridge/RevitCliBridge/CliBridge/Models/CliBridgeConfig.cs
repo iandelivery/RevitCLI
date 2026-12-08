@@ -115,17 +115,6 @@ namespace RevitCliBridge.Models
     }
 
     /// <summary>
-    /// Extension methods for serializing command objects to JSON.
-    /// </summary>
-    public static class JsonExtensions
-    {
-        public static string ToJson(this object obj)
-        {
-            return JsonConvert.SerializeObject(obj, Formatting.Indented);
-        }
-    }
-
-    /// <summary>
     /// Loads CLI bridge configuration from JSON file.
     /// </summary>
     public static class CliBridgeConfigLoader

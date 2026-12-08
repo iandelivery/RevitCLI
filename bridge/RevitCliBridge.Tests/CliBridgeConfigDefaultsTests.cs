@@ -1,4 +1,3 @@
-using System;
 using RevitCliBridge.Models;
 using Xunit;
 
@@ -108,16 +107,6 @@ namespace RevitCliBridge.Tests
             Assert.True(c.AllowUnsignedPlugins);
             Assert.Equal(new[] { "CN=MyCorp" }, c.TrustedPublishers);
             Assert.Equal("1", c.SchemaVersion);
-        }
-
-        [Fact]
-        public void JsonExtensions_ToJson_ReturnsIndentedJson()
-        {
-            var c = new CliBridgeConfig { Port = 5041 };
-            var json = c.ToJson();
-            Assert.Contains(Environment.NewLine, json);
-            Assert.Contains("  \"", json);
-            Assert.Contains("\"port\": 5041", json);
         }
     }
 }
