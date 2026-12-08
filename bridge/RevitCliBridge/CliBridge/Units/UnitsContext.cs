@@ -29,8 +29,6 @@ namespace RevitCliBridge.Units
 
             /// <summary>Effective unit per known kind.</summary>
             public IReadOnlyDictionary<string, string> Effective = CanonicalMap();
-
-            public bool AnyConversions => Selection is not null && !Selection.IsCanonical;
         }
 
         internal static Prepared Prepare(UIApplication app, QueuedCommand cmd)

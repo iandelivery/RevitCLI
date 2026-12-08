@@ -172,7 +172,7 @@ and the binder handles lookup, defaults, type conversion, and structured errors.
 public class CreateWallParams
 {
     [Param("start_x", Required = true)] public double StartX { get; set; }
-    [Param("height", Default = 3000.0)]  public double Height { get; set; }
+    [Param("height")]                  public double? Height { get; set; }
 }
 
 // In the handler:
@@ -183,7 +183,9 @@ if (p is null) return error!;  // missing/type-mismatch response already built
 Supported types: `int`, `int?`, `double`, `double?`, `string`, `int[]`, `bool`,
 `bool?`. Nullable value types are optional. Exceptions map to responses:
 `MissingParameterException` → "Missing required parameter: {name}";
-`ParameterTypeException` → conversion error.
+`ParameterTypeException` → conversion error. Arrays of objects are not bound;
+they go through a `HandlerSupport` parser, see
+[commands.md](commands.md#array-of-objects-parameters).
 
 **Migration status**: 3 handlers migrated as reference (`create_wall`,
 `move_element`, `create_family_instance`); the rest use legacy
