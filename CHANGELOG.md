@@ -7,7 +7,7 @@ commits — feat/fix only). Do not edit released sections. Historical
 releases before v1.12.0 live on the
 [GitHub Releases page](https://github.com/iandelivery/RevitCLI/releases).
 
-## v2.4.0 (2026-12-08)
+## v3.0.0 (2026-12-08)
 
 - **`--dry-run` works on every command that declares it** — 28 handlers
   failed with `InvalidObjectException` because they read the element after
