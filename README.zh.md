@@ -387,7 +387,7 @@ revit-cli.exe skill uninstall --target <dir>   # 自定义 skills 根目录
 
 ## 功能特性
 
-- **70+ 内置命令** — 创建墙体/门/窗、管理电缆桥架、风管和水管、查询元素、修改参数、导出视图、管理文档
+- **111 内置命令** — 创建墙体/门/窗、管理电缆桥架、风管和水管、查询元素、修改参数、导出视图、管理文档
 - **单位契约** — Agent 永远接触不到 Revit 内部单位：`--units` 按次选择单位、`project` 哨兵、`get_units` 查询、每个响应携带 `units` 回显
 - **SSE 实时流** — 长时间运行操作的实时进度更新
 - **Schema 发现** — 客户端自动从桥接器发现可用命令
@@ -397,6 +397,7 @@ revit-cli.exe skill uninstall --target <dir>   # 自定义 skills 根目录
 - **插件系统** — 通过 `IBridgeCommand` 接口支持第三方命令处理器
 - **多版本支持** — Revit 2019、2020、2021、2022、2023、2024
 - **试运行模式** — 预览操作而不修改文档
+- **原始执行模式** — `execute_raw` 可对 Revit API 运行临时 C# 代码（默认启用），通过 `raw-mode` 在运行时切换，无需修改配置文件或重启 Revit
 - **自动安装** — `configure setup` 可在所有检测到的 Revit 版本中安装桥接器
 - **AI Agent skill 管理** — `skill install` 把内置 `SKILL.md` 注册到 Claude Code、Cursor、Trae、CodeBuddy、Kimi 等编程 Agent
 
