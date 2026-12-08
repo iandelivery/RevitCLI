@@ -184,7 +184,8 @@ Never read an element that the transaction created or modified after
 `Commit()`. Under dry-run the element no longer exists, and the read throws
 `Autodesk.Revit.Exceptions.InvalidObjectException` instead of returning the
 preview. Pass the read to `Commit(resultSnapshot)`, as shown above, so it runs
-while the element is still valid.
+while the element is still valid. `DryRunCommitTests` fails the build when a
+handler breaks this rule.
 
 ## ParameterBinder — Typed Binding
 
