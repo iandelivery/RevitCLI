@@ -11,10 +11,11 @@ namespace RevitCliBridge.Handlers.Electrical
     /// reading, and snapshot projection. All geometry/connector/fitting math
     /// lives in the shared <see cref="MepCurveGeometry"/> and
     /// <see cref="MepFittingResolver"/> — this class only knows what is
-    /// CableTray-specific. Implements the shared capability interfaces (SOLID)
-    /// for uniform, open/closed extension across all MEP disciplines.
+    /// CableTray-specific. Handlers call the concrete <see cref="Default"/>
+    /// instance directly; there is deliberately no shared MEP capability
+    /// interface on top of the three facades.
     /// </summary>
-    internal sealed class CableTrayUtils : IMepTypeResolver, IMepSnapshotter
+    internal sealed class CableTrayUtils
     {
         public static CableTrayUtils Default { get; } = new();
         private CableTrayUtils() { }
@@ -81,9 +82,5 @@ namespace RevitCliBridge.Handlers.Electrical
                 length = curve?.Length ?? 0.0
             };
         }
-
-        Element? IMepTypeResolver.ResolveType(Document doc, int? typeId) => ResolveType(doc, typeId);
-
-        object IMepSnapshotter.Snapshot(MEPCurve element, Document doc) => Snapshot((CableTray)element, doc);
     }
 }

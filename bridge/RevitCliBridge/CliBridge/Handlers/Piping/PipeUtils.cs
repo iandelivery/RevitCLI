@@ -10,13 +10,11 @@ namespace RevitCliBridge.Handlers.Piping
     /// Thin per-discipline facade for Pipe: type/system resolution, diameter
     /// reading, and snapshot projection. All geometry/connector math is
     /// delegated to the shared <see cref="MepCurveGeometry"/>; this class only
-    /// knows what is Pipe-specific. Implements the shared capability
-    /// interfaces (SOLID) so it can be swapped/additively extended like the
-    /// Duct and CableTray facades. Pipe command handlers are added in a later
-    /// milestone; this facade is created now to keep the three disciplines
-    /// structurally parallel.
+    /// knows what is Pipe-specific. Handlers call the concrete
+    /// <see cref="Default"/> instance directly; there is deliberately no
+    /// shared MEP capability interface on top of the three facades.
     /// </summary>
-    internal sealed class PipeUtils : IMepTypeResolver, IMepSnapshotter
+    internal sealed class PipeUtils
     {
         public static PipeUtils Default { get; } = new();
         private PipeUtils() { }
@@ -93,9 +91,5 @@ namespace RevitCliBridge.Handlers.Piping
                 length = curve?.Length ?? 0.0
             };
         }
-
-        Element? IMepTypeResolver.ResolveType(Document doc, int? typeId) => ResolveType(doc, typeId);
-
-        object IMepSnapshotter.Snapshot(MEPCurve element, Document doc) => Snapshot((Pipe)element, doc);
     }
 }

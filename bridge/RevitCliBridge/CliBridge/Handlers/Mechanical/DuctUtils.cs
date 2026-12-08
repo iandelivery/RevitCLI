@@ -11,10 +11,11 @@ namespace RevitCliBridge.Handlers.Mechanical
     /// reading, and snapshot projection. All geometry/connector/fitting math
     /// lives in the shared <see cref="MepCurveGeometry"/> and
     /// <see cref="MepFittingResolver"/> — this class only knows what is
-    /// Duct-specific. Implements the shared capability interfaces (SOLID) for
-    /// uniform, open/closed extension across all MEP disciplines.
+    /// Duct-specific. Handlers call the concrete <see cref="Default"/>
+    /// instance directly; there is deliberately no shared MEP capability
+    /// interface on top of the three facades.
     /// </summary>
-    internal sealed class DuctUtils : IMepTypeResolver, IMepSnapshotter
+    internal sealed class DuctUtils
     {
         public static DuctUtils Default { get; } = new();
         private DuctUtils() { }
@@ -115,9 +116,5 @@ namespace RevitCliBridge.Handlers.Mechanical
                 length = curve?.Length ?? 0.0
             };
         }
-
-        Element? IMepTypeResolver.ResolveType(Document doc, int? typeId) => ResolveType(doc, typeId);
-
-        object IMepSnapshotter.Snapshot(MEPCurve element, Document doc) => Snapshot((Duct)element, doc);
     }
 }
