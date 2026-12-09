@@ -2,6 +2,22 @@
 
 一个命令行接口工具包，使 AI Agent和自动化脚本能够通过 HTTP API 驱动 Autodesk Revit。支持 **Revit 2019、2020、2021、2022、2023、2024**。
 
+## 功能特性
+
+- **111 内置命令** — 创建墙体/门/窗、管理电缆桥架、风管和水管、查询元素、修改参数、导出视图、管理文档
+- **单位契约** — Agent 永远接触不到 Revit 内部单位：`--units` 按次选择单位、`project` 哨兵、`get_units` 查询、每个响应携带 `units` 回显
+- **SSE 实时流** — 长时间运行操作的实时进度更新
+- **Schema 发现** — 客户端自动从桥接器发现可用命令
+- **多实例支持** — 同时运行多个 Revit 版本，自动端口分配
+- **实例发现** — `--revit`、`--pid` 和 `list` 命令用于定位特定实例
+- **llms.txt API 参考** — AI 代理可发现原始 Revit API 元素，使用 `execute_raw` 作为回退
+- **插件系统** — 通过 `IBridgeCommand` 接口支持第三方命令处理器
+- **多版本支持** — Revit 2019、2020、2021、2022、2023、2024
+- **试运行模式** — 预览操作而不修改文档
+- **原始执行模式** — `execute_raw` 可对 Revit API 运行临时 C# 代码（默认启用），通过 `raw-mode` 在运行时切换，无需修改配置文件或重启 Revit
+- **自动安装** — `configure setup` 可在所有检测到的 Revit 版本中安装桥接器
+- **AI Agent skill 管理** — `skill install` 把内置 `SKILL.md` 注册到 Claude Code、Cursor、Trae、CodeBuddy、Kimi 等编程 Agent
+
 ## 架构
 
 ```
@@ -384,22 +400,6 @@ revit-cli.exe skill uninstall --target <dir>   # 自定义 skills 根目录
 | `--list` / `--json` | 仅列出候选目标 / 机器可读输出 |
 
 在终端中不带参数运行会进入交互式多选。`skill show` / `skill update` / `skill uninstall` 参见[安装、卸载与更新](#安装卸载与更新)。
-
-## 功能特性
-
-- **111 内置命令** — 创建墙体/门/窗、管理电缆桥架、风管和水管、查询元素、修改参数、导出视图、管理文档
-- **单位契约** — Agent 永远接触不到 Revit 内部单位：`--units` 按次选择单位、`project` 哨兵、`get_units` 查询、每个响应携带 `units` 回显
-- **SSE 实时流** — 长时间运行操作的实时进度更新
-- **Schema 发现** — 客户端自动从桥接器发现可用命令
-- **多实例支持** — 同时运行多个 Revit 版本，自动端口分配
-- **实例发现** — `--revit`、`--pid` 和 `list` 命令用于定位特定实例
-- **llms.txt API 参考** — AI 代理可发现原始 Revit API 元素，使用 `execute_raw` 作为回退
-- **插件系统** — 通过 `IBridgeCommand` 接口支持第三方命令处理器
-- **多版本支持** — Revit 2019、2020、2021、2022、2023、2024
-- **试运行模式** — 预览操作而不修改文档
-- **原始执行模式** — `execute_raw` 可对 Revit API 运行临时 C# 代码（默认启用），通过 `raw-mode` 在运行时切换，无需修改配置文件或重启 Revit
-- **自动安装** — `configure setup` 可在所有检测到的 Revit 版本中安装桥接器
-- **AI Agent skill 管理** — `skill install` 把内置 `SKILL.md` 注册到 Claude Code、Cursor、Trae、CodeBuddy、Kimi 等编程 Agent
 
 ## 端口分配
 

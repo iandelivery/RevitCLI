@@ -5,6 +5,22 @@
 
 A command-line interface toolkit that enables AI agents and automation scripts to drive Autodesk Revit through an HTTP API. Supports **Revit 2019, 2020, 2021, 2022, 2023, and 2024**.
 
+## Features
+
+- **111 built-in commands** — create walls/doors/windows, manage cable trays, ducts, and pipes, query elements, modify parameters, export views, manage documents
+- **Units contract** — an agent never sees a Revit internal unit: per-invocation units via `--units`, the `project` sentinel, `get_units`, and a `units` echo on every response
+- **SSE real-time streaming** — live progress updates for long-running operations
+- **Schema discovery** — the client auto-discovers available commands from the bridge
+- **Multi-instance support** — run multiple Revit versions simultaneously with auto port allocation
+- **Instance discovery** — `--revit`, `--pid`, and `list` commands for targeting specific instances
+- **llms.txt API reference** — AI agents can discover raw Revit API elements and use `execute_raw` as fallback
+- **Plugin system** — third-party command handlers via `IBridgeCommand` interface
+- **Multi-version support** — Revit 2019, 2020, 2021, 2022, 2023, 2024
+- **Dry-run mode** — preview operations without modifying the document
+- **Raw execution mode** — `execute_raw` runs ad-hoc C# against the Revit API (enabled by default), toggled at runtime with `raw-mode` without editing config or restarting Revit
+- **Automated setup** — `configure setup` installs the bridge across all detected Revit versions
+- **AI agent skill management** — `skill install` registers the bundled `SKILL.md` with Claude Code, Cursor, Trae, CodeBuddy, Kimi and other coding agents
+
 ## Architecture
 
 ```
@@ -392,22 +408,6 @@ Installation copies `SKILL.md` into `<agent>/skills/revit-cli/` and stages a mac
 | `--list` / `--json` | List candidates / machine-readable output |
 
 Run without flags in a terminal for an interactive multi-select. For `skill show` / `skill update` / `skill uninstall`, see [Install, Uninstall, and Update](#install-uninstall-and-update).
-
-## Features
-
-- **111 built-in commands** — create walls/doors/windows, manage cable trays, ducts, and pipes, query elements, modify parameters, export views, manage documents
-- **Units contract** — an agent never sees a Revit internal unit: per-invocation units via `--units`, the `project` sentinel, `get_units`, and a `units` echo on every response
-- **SSE real-time streaming** — live progress updates for long-running operations
-- **Schema discovery** — the client auto-discovers available commands from the bridge
-- **Multi-instance support** — run multiple Revit versions simultaneously with auto port allocation
-- **Instance discovery** — `--revit`, `--pid`, and `list` commands for targeting specific instances
-- **llms.txt API reference** — AI agents can discover raw Revit API elements and use `execute_raw` as fallback
-- **Plugin system** — third-party command handlers via `IBridgeCommand` interface
-- **Multi-version support** — Revit 2019, 2020, 2021, 2022, 2023, 2024
-- **Dry-run mode** — preview operations without modifying the document
-- **Raw execution mode** — `execute_raw` runs ad-hoc C# against the Revit API (enabled by default), toggled at runtime with `raw-mode` without editing config or restarting Revit
-- **Automated setup** — `configure setup` installs the bridge across all detected Revit versions
-- **AI agent skill management** — `skill install` registers the bundled `SKILL.md` with Claude Code, Cursor, Trae, CodeBuddy, Kimi and other coding agents
 
 ## Port Allocation
 
