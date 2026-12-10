@@ -101,70 +101,74 @@ namespace RevitCliBridge.Handlers.Views
             if (!Directory.Exists(directory))
                 Directory.CreateDirectory(directory);
 
-            using (Transaction t = new Transaction(doc, "CLI Export View"))
+            var imageExportOptions = new ImageExportOptions
             {
-                t.Start();
-                t.ConfigureFailureHandling();
+                ExportRange = exportRange,
+                FilePath = outputPath,
+                FitDirection = fitDirection,
+                ImageResolution = dpi,
+                HLRandWFViewsFileType = fileType,
+                ShadowViewsFileType = shadowFileType,
+                ViewName = targetView.Name,
+                ZoomType = zoomType,
+                Zoom = (int)zoomValue
+            };
 
-                try
+            if (resolution.HasValue && zoomType == ZoomFitType.FitToPage)
+                imageExportOptions.PixelSize = resolution.Value;
+
+            var previousActiveView = doc.ActiveView;
+            bool switchedView = false;
+
+            try
+            {
+                if (!targetView.Id.Equals(previousActiveView?.Id))
                 {
-                    var imageExportOptions = new ImageExportOptions
-                    {
-                        ExportRange = exportRange,
-                        FilePath = outputPath,
-                        FitDirection = fitDirection,
-                        ImageResolution = dpi,
-                        HLRandWFViewsFileType = fileType,
-                        ShadowViewsFileType = shadowFileType,
-                        ViewName = targetView.Name,
-                        ZoomType = zoomType,
-                        Zoom = (int)zoomValue
-                    };
+                    uiDoc.ActiveView = targetView;
+                    switchedView = true;
+                }
 
-                    if (resolution.HasValue && zoomType == ZoomFitType.FitToPage)
-                        imageExportOptions.PixelSize = resolution.Value;
-
-                    var previousActiveView = doc.ActiveView;
-                    if (!targetView.Id.Equals(previousActiveView?.Id))
-                        uiDoc.ActiveView = targetView;
+                using (Transaction t = new Transaction(doc, "CLI Export View"))
+                {
+                    t.Start();
+                    t.ConfigureFailureHandling();
 
                     try
                     {
                         doc.ExportImage(imageExportOptions);
+                        t.Commit();
                     }
-                    finally
+                    catch (Exception ex)
                     {
-                        if (previousActiveView is not null && !targetView.Id.Equals(previousActiveView.Id))
-                            uiDoc.ActiveView = previousActiveView;
+                        t.RollBack();
+                        return CommandResponse.Error(cmd.TaskId,
+                            $"Failed to export view: {ex.Message}").ToJson();
                     }
-
-                    t.Commit();
-
-                    var fileInfo = new FileInfo(outputPath);
-                    var result = new
-                    {
-                        view_name = targetView.Name,
-                        view_id = ElementIdCompat.ValueOf(targetView.Id),
-                        output_path = outputPath,
-                        file_size = fileInfo.Exists ? fileInfo.Length : 0,
-                        fit_direction = fitDirection.ToString(),
-                        zoom_type = zoomType.ToString(),
-                        dpi = dpi.ToString(),
-                        file_type = fileType.ToString(),
-                        shadow_file_type = shadowFileType.ToString(),
-                        resolution = resolution,
-                        export_range = exportRange.ToString()
-                    };
-
-                    return CommandResponse.Success(cmd.TaskId, result, "View exported successfully.").ToJson();
-                }
-                catch (Exception ex)
-                {
-                    t.RollBack();
-                    return CommandResponse.Error(cmd.TaskId,
-                        $"Failed to export view: {ex.Message}").ToJson();
                 }
             }
+            finally
+            {
+                if (switchedView && previousActiveView is not null)
+                    uiDoc.ActiveView = previousActiveView;
+            }
+
+            var fileInfo = new FileInfo(outputPath);
+            var result = new
+            {
+                view_name = targetView.Name,
+                view_id = ElementIdCompat.ValueOf(targetView.Id),
+                output_path = outputPath,
+                file_size = fileInfo.Exists ? fileInfo.Length : 0,
+                fit_direction = fitDirection.ToString(),
+                zoom_type = zoomType.ToString(),
+                dpi = dpi.ToString(),
+                file_type = fileType.ToString(),
+                shadow_file_type = shadowFileType.ToString(),
+                resolution = resolution,
+                export_range = exportRange.ToString()
+            };
+
+            return CommandResponse.Success(cmd.TaskId, result, "View exported successfully.").ToJson();
         }
 
         private ImageFileType ParseImageFileType(string value)
