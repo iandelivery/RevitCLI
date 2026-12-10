@@ -41,9 +41,13 @@
   `value` to the request unit (`raw` when the contract does not convert
   that spec — ids, enums, integers). A 5000 x 2500 mm wall reads
   `Length 5000` / `Unconnected Height 2500` in mm and `16.404` / `8.202`
-  in ft, while `Area 12.5` / `Volume 1.5` stay in m2 / m3. The list
-  merges element and type parameters, so a name can appear twice
-  ("Category").
+  in ft, while `Area 12.5` / `Volume 1.5` stay in m2 / m3. The list is
+  the ELEMENT's own parameter map — type parameters are NOT merged in
+  (live 2026-12-10: a wall answered 32 entries and none of its type's
+  25 type-only names such as `Width`, `Function`, `Structure`;
+  `get_parameters --element_id <type id>` returns those). A name can
+  still appear twice ("Category"): Revit's own parameter map lists it
+  twice, and so does the type's.
 
 ## How to get to it (user POV)
 
@@ -142,5 +146,17 @@ Run "units-dryrun"     ($U + @("get_units","--dry-run"))              # CLIENT e
   (16.404 mm in → 16.404 mm out echoes the same number). Assert on
   `units.length` AND `data.height` (13.123 ft vs 4000 mm) or re-read the
   geometry (`max_x` 16.404 vs 0.054).
+- `batch` does NOT pass the request `units` to its sub-commands
+  (`BatchHandler.cs:78-85,108`): with `"units":{"length":"m"}` a
+  `create_wall` operation with `end_x: 5` built a 5 MM wall while the
+  batch response echoed `"length":"m"` and its sub-result read
+  `height: 4000` (live 2026-12-10). Send sub-command numbers in project
+  units and expect unconverted echoes.
+- Client-side shape checks stop two mistakes before any HTTP call (live
+  2026-12-10): `--units project --units length=ft ...` exits 1 `cannot
+  mix 'project' with kind=unit pairs in --units` (`main.go:229-233`),
+  and a `units` that is some other string reaches the bridge and
+  answers exit 4 `'units' must be an object of kind-to-unit pairs or
+  the string "project".` (`UnitContracts.cs:201,212`).
 - Schema `unit_kind` is visible in `schema <command>` and in dynamic
   `--help` as `[unit kind: <kind>]`.

@@ -9,7 +9,8 @@
   `progress_message`) → `heartbeat {}` every 15 s on long runs → terminal
   `completed|failed {task_id,status,result}` (the broadcast frame)
   followed by the **final frame**: the raw `CommandResponse`
-  (`task_id,status,message,data`) with no `result` envelope, same event
+  (`task_id,status,message,data,units` — the units echo rides on this
+  frame too, live 2026-12-10) with no `result` envelope, same event
   name. A completed command therefore appears twice. A timeout ends with
   TWO `failed` events: the broadcast frame carries `status:"timeout"`
   with the error `result`, the final frame is the bare CommandResponse
@@ -117,6 +118,9 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   one; a 6 s one yields none. Do not fake them with a short command.
 - Dedup replay arrives as plain JSON on the SSE path; the client's
   Content-Type dispatch handles it (prints snapshot, exits by embedded
-  status).
+  status). A replay whose task is still RUNNING prints the `running`
+  snapshot and exits 0 WITHOUT polling for the outcome (live 2026-12-10;
+  `sseclient.go:211-226`) — after such a print, poll `task -ti <id>`
+  yourself before trusting the result.
 - Retention means "poll much later" journeys fail with 404 — that is the
   contract, record it as such.

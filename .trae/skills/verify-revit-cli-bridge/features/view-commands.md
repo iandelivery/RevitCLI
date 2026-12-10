@@ -103,23 +103,38 @@ schedules and browser rows fall to the generic refusal.
 - `export_view --view_name [--output_path --file_type --dpi --fit_direction
   --zoom_type --resolution --zoom_value]` → `{view_id,view_name,
   output_path,file_size,file_type,dpi,fit_direction,zoom_type,resolution,
-  export_range,shadow_file_type}` (live 2026-12-03: PNG, file_size >
-  0). The handler checks only `IsTemplate` on the ACTIVE view
+  export_range,shadow_file_type}` and "View exported successfully."
+  (live 2026-12-10, after PR #187: by name it exits 0, `--dpi 72` echoes
+  `dpi:"DPI_72"`, file_size 98225). The handler checks only `IsTemplate`
+  on the view that is ACTIVE when the command starts
   (`ExportViewHandler.cs:43-48` — no `TryResolveView`, no printability
   guard; the `cannot be exported` text is handed to `ViewRejected`, which
   emits the shared template message for a Template verdict,
   `HandlerUtilities.cs:203-205`) — unreachable live, because the Revit
   API refuses to make a template active (live: even `execute_raw`
   setting `ActiveView` to a template throws "Cannot make a template view
-  active"). By name, templates are EXCLUDED from the match (`:52-62`), so
-  a template name is a name miss: `View 'Architectural Reflected Ceiling
-  Plan' not found in the document.` (live 2026-12-06). Without
-  `--view_name` the active view is exported (live: file_size 83216). The
+  active"). By name, templates are EXCLUDED from the match and the
+  comparison is case-insensitive, first match wins (`:50-63`): `level 1`
+  exports Level 1, and a template name is a name miss: `View
+  'Architectural Reflected Ceiling Plan' not found in the document.`
+  (live 2026-12-06 and 2026-12-10). With a name the handler switches the
+  active view to the target BEFORE opening the transaction (`:120-129`)
+  and restores the previous one in a `finally` (`:149-153`), so the
+  active view is unchanged afterwards — also after a failed export (live
+  2026-12-10: {3D} and Level 2 both survived). Without `--view_name` the
+  active view is exported. `--output_path` defaults to
+  `<temp>\revit_export.png` (`:65-66`); `--dpi` defaults to `300` →
+  `dpi:"DPI_300"` (72/150/300/600 are recognised, anything else is 300,
+  `:84-91`). The
   result echoes `export_range` (`CurrentView`) and `shadow_file_type`
   (`PNG`) although neither is a declared parameter — as flags they are a
-  client exit 1 `Error: unknown parameter '--export_range'` (PR #168). No
-  `CanBePrinted` guard: a schedule answer is Revit's deep ExportImage
-  failure (product nit).
+  client exit 1 `Error: unknown parameter '--export_range'` (PR #168).
+  `--dry-run` is refused on both paths: client exit 1 `command
+  'export_view' does not support --dry-run`, raw exit 4 `Command
+  'export_view' does not support --dry-run`. No `CanBePrinted` guard: a
+  schedule is Revit's own refusal, wrapped by the handler — exit 4
+  `Failed to export view: The current view cannot be exported as an
+  image\r\nParameter name: options` (live 2026-12-10).
 - `export_element_snapshot --element_ids --view_id --output_path [--dpi
   --resolution --file_type --with_section_box]` → `{view_id,view_name,output_path,
   file_size,isolated_count,section_box{min_x..max_z}|null}` (section_box
@@ -187,7 +202,10 @@ Run "sb-off"   ($U + @("toggle_section_box","--view_id","960621","--enable","fal
 Run "snap-3d"  ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":960621,"output_path":"<SCRATCH>\\s.png","dpi":"72"}}'))   # section_box non-null, file written
 Run "snap-tpl" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":9599}}'))      # exit 4 "View 9599 is a view template. ..." + Template rejection
 Run "snap-sched" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":959491}}'))  # "cannot be exported as an image."
-Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72"))   # v3.0.0: exit 4 "Cannot change the active view ... transaction curently open" (see Gotchas); export the ACTIVE view (no --view_name) for file_size > 0
+Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72"))   # live 2026-12-10 (main 187bca7): exit 0, "View exported successfully.", view_name "Level 1", file_size > 0 — and the previous ACTIVE view is restored (read it back with execute_raw)
+Run "ev-miss"   ($U + @("export_view","--view_name","nope"))                    # exit 4 "View 'nope' not found in the document."
+Run "ev-sched"  ($U + @("export_view","--view_name","Planting Schedule"))        # exit 4 "Failed to export view: The current view cannot be exported as an image ..."; the active view still survives
+Run "ev-dry"    ($U + @("export_view","--view_name","Level 1","--dry-run"))     # CLIENT exit 1 "command 'export_view' does not support --dry-run"
 Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s)"
 Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312"))              # "... cannot hide itself ..."
 Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s)"
@@ -209,9 +227,10 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
   export_element_snapshot AND set_active_view (`View 'X' (Schedule) is
   not a printable view.`); hide/isolate/clear say `cannot carry this
   operation` (also on a schedule target — the guard fires before the
-  temporary-visibility code); export_view's active view passes the same
-  guard, so a template is theoretically refused there — unreachable,
-  see the export_view bullet.
+  temporary-visibility code); export_view applies only the template
+  check to the view active at call time
+  (`ExportViewHandler.cs:46`) — a template is theoretically refused
+  there, which stays unreachable; see the export_view bullet.
 - `dry_run` appears in the result only for create_view; the other
   dry-run commands (duplicate_view, apply_view_template —
   `ApplyViewTemplateHandler.cs:15`, hide/unhide, isolate, section box)
@@ -220,12 +239,14 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
   SKIPS the activation (`didActivate = activate && !t.IsDryRun`,
   `DuplicateViewHandler.cs:102`) and answers `activated:false` — live
   2026-12-08, the active view is unchanged after a dry-run duplicate.
-- `export_view --view_name` fails on v3.0.0 (live 2026-12-08, 3/3):
-  `Failed to export view: Cannot change the active view of a modifiable
-  document (with a transaction curently open).` — the name path switches
-  the active view while a transaction is open (Revit API refuses).
-  Export the ACTIVE view instead (no `--view_name`): that path exported
-  fine the same session. Product gap, not a doc wording issue.
+- `export_view --view_name` used to fail through v3.0.0 (live
+  2026-12-08, 3/3: `Failed to export view: Cannot change the active view
+  of a modifiable document (with a transaction curently open).` — the
+  name path switched the active view while a transaction was open). PR
+  #187 moved the switch before the transaction and the restore into a
+  `finally`; live 2026-12-10 on main `187bca7` the by-name export exits
+  0 and the previous view is back afterwards. A 4 with that text is now
+  a REGRESSION.
 - Bare `toggle_section_box` on a view whose section box is ALREADY active
   answers `Section box enabled.` with `active:true` again (live
   2026-12-08, 3 consecutive drives) — it does not flip off. To turn the
