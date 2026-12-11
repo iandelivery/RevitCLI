@@ -28,8 +28,8 @@ namespace RevitCliBridge.Handlers.Documents
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
 
-            bool save = parameters.ContainsKey("save");
-            bool closeAll = parameters.ContainsKey("all");
+            bool save = HandlerUtilities.GetBoolOrNull(parameters, "save") ?? false;
+            bool closeAll = HandlerUtilities.GetBoolOrNull(parameters, "all") ?? false;
 
             var activeDoc = app.ActiveUIDocument?.Document;
             var allDocs = app.Application.Documents

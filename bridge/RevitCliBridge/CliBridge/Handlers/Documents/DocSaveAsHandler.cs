@@ -41,9 +41,9 @@ namespace RevitCliBridge.Handlers.Documents
             if (string.IsNullOrEmpty(path))
                 return CommandResponse.Error(cmd.TaskId, "Missing 'path' parameter.").ToJson();
 
-            bool overwrite = parameters.ContainsKey("overwrite");
-            bool compact = parameters.ContainsKey("compact");
-            bool saveAsCentral = parameters.ContainsKey("save_as_central");
+            bool overwrite = HandlerUtilities.GetBoolOrNull(parameters, "overwrite") ?? false;
+            bool compact = HandlerUtilities.GetBoolOrNull(parameters, "compact") ?? false;
+            bool saveAsCentral = HandlerUtilities.GetBoolOrNull(parameters, "save_as_central") ?? false;
             int? previewViewId = HandlerUtilities.GetIntOrNull(parameters, "preview_view_id");
 
             if (!overwrite && File.Exists(path))

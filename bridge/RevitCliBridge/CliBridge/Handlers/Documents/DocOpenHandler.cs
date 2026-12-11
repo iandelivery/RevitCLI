@@ -41,8 +41,8 @@ namespace RevitCliBridge.Handlers.Documents
             if (ext != ".rvt" && ext != ".rte" && ext != ".rfa")
                 return CommandResponse.Error(cmd.TaskId, $"Unsupported file type: {ext}. Expected .rvt, .rte, or .rfa.").ToJson();
 
-            bool detach = parameters.ContainsKey("detach");
-            bool audit = parameters.ContainsKey("audit");
+            bool detach = HandlerUtilities.GetBoolOrNull(parameters, "detach") ?? false;
+            bool audit = HandlerUtilities.GetBoolOrNull(parameters, "audit") ?? false;
 
             var activeDoc = app.ActiveUIDocument?.Document;
             if (activeDoc is not null && activeDoc.IsModifiable)
