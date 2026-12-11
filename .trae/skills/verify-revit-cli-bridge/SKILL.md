@@ -106,7 +106,19 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > auth-and-config re-verified clean. One journey not re-proven this
 > pass: SSE heartbeats (no command ran longer than 15 s; the
 > 2026-12-10 proof stands). Follow-up product gaps tracked as issues
-> #210-#213).
+> #210-#213); maintained 2026-12-12 against main `85e077a` (batch-2
+> PRs #215-#218 re-read from source, every feature re-driven live on a
+> disposable Revit 2019 against the deployed build whose DLL hash
+> matched the merged tree, 505 unit + 7 arch tests green. Doc fixes —
+> annotation/view-commands/document-commands record the PR #215
+> measured seven-name AnyPrintableView table replacing the twenty-type
+> over-advertisement; sheet-viewports records A001 readable since the
+> PR #217 catch (exit 0, five viewports, labels null, A102 labels
+> intact); sse-and-tasks and http-protocol record the PR #218 SSE
+> 429 parity with the live proof — a 30 s execute_raw sleep holds the
+> Revit main thread, 130 concurrent async pings answered 98x200 +
+> 30x429, and the SSE probe ping answered exit 4 queue-full.
+> view-guard.md rows corrected in the product PR #216 itself).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 

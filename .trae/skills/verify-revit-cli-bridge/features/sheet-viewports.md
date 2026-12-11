@@ -169,8 +169,10 @@ only the primary names appear in `revit-cli commands`.
 - Dialogs opened by `doc_open` can stall the whole journey — sweep, then
   re-drive; do not weaken the coordinates to "approximately".
 - `get_sheet_viewports` on the sample's Title Sheet A001 (959510, five
-  viewports) exits 4 with `InternalException: Unable to compute outline
-  for viewport label.` (`Viewport.GetLabelOutline()` via
-  `SheetViewportHelpers.LabelRect`) — a product gap seen live 2026-12-10
-  on the untouched sample. Drive A102 / A104 and record A001 as not
-  readable; that 4 is not a harness fault.
+  viewports) now exits 0 with `Retrieved 5 viewports from sheet A001.`
+  and `"label": null` on every row — Revit throws
+  `InternalException: Unable to compute outline for viewport label.`
+  for EACH of the five, and the catch in `SheetViewportHelpers.LabelRect`
+  names `Autodesk.Revit.Exceptions.ApplicationException` since PR #217
+  (live 2026-12-12; the old dead `System`-typed catch answered exit 4).
+  A102 still returns label objects on both rows.

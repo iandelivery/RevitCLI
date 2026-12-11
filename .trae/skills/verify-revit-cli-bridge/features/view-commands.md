@@ -11,8 +11,8 @@ the PR #158 `eligible_view_types` schema field). Every
 `duplicate_view`, `zoom_to_fit`, `export_element_snapshot`,
 `get_element_boxes` (`DuplicateViewHandler.cs:10`, `ZoomToFitHandler.cs:11`,
 `ExportElementSnapshotHandler.cs:13`, `GetElementBoxesHandler.cs:10-12`;
-live schema 2026-12-08: `get_element_boxes` publishes the widest list,
-20 view types); the
+live schema 2026-12-12: `get_element_boxes` publishes the seven-name
+AnyPrintableView measured table, PR #215); the
 bespoke resolvers below (`set_section_box`, `export_view`,
 `create_view`, `apply_view_template`) do not. Two extra up-front rules
 landed in PR #143: a non-printable target (`CanBePrinted == false`:
