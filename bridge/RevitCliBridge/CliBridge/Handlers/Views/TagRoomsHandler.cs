@@ -18,8 +18,9 @@ namespace RevitCliBridge.Handlers.Views
 
         public override CommandParamSchema[] Parameters => new[]
         {
-            new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "View element ID (defaults to active view)" },
-            new CommandParamSchema { Name = "tag_type_id", Type = "int", Required = false, Description = "RoomTagType element ID (uses default if omitted)" }
+            new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "View element ID (defaults to active view). Without room_ids, only the rooms visible in this view are tagged" },
+            new CommandParamSchema { Name = "tag_type_id", Type = "int", Required = false, Description = "RoomTagType element ID (uses default if omitted)" },
+            new CommandParamSchema { Name = "room_ids", Type = "int[]", Required = false, Description = "Room element IDs to tag (overrides the view-scoped default set)" }
         };
 
         public override string[] Examples => new[]
@@ -43,7 +44,7 @@ namespace RevitCliBridge.Handlers.Views
                 return HandlerUtilities.ViewRejected(cmd, ViewPolicy, rejection, activeView, failure,
                     () => $"Room tags cannot be placed in view '{activeView!.Name}' ({activeView.ViewType}).").ToJson();
 
-            var rooms = ResolveRooms(doc, roomIds);
+            var rooms = ResolveRooms(doc, activeView!, roomIds);
             if (rooms.Count == 0)
                 return CommandResponse.Error(cmd.TaskId, "No rooms found to tag.").ToJson();
 
@@ -132,7 +133,7 @@ namespace RevitCliBridge.Handlers.Views
                 message, resolvedFailures).ToJson();
         }
 
-        private List<Room> ResolveRooms(Document doc, int[]? roomIds)
+        private List<Room> ResolveRooms(Document doc, View view, int[]? roomIds)
         {
             if (roomIds is not null && roomIds.Length > 0)
             {
@@ -146,7 +147,7 @@ namespace RevitCliBridge.Handlers.Views
                 return rooms;
             }
 
-            return new FilteredElementCollector(doc)
+            return new FilteredElementCollector(doc, view.Id)
                 .OfCategory(BuiltInCategory.OST_Rooms)
                 .WhereElementIsNotElementType()
                 .Cast<Room>()
