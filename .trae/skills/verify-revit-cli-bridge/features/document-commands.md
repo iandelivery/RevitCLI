@@ -10,7 +10,10 @@
   (worksets preserved), `--audit` runs the audit path —
   `DocOpenHandler.cs:19-20,55-67`; live 2026-12-10 drove both flag
   paths: each opens AND activates the document, and a non-workshared
-  copy reports `is_detached:false` either way). The "Cannot open document while the active document
+  copy reports `is_detached:false` either way). Bool flags are read by
+  VALUE, not by key presence, since PR #207 (`DocOpenHandler.cs:44-45`
+  via `HandlerUtilities.GetBoolOrNull`): `--detach false --audit false`
+  is a plain open, a bare flag is true. The "Cannot open document while the active document
   has uncommitted transactions" branch never fired in six live drives
   (2026-12-02) nor in the 2026-12-10 drives, which re-opened over a
   document reporting `is_modified:true`: it tests
@@ -29,7 +32,15 @@
   documents (and skips linked ones — `DocCloseHandler.cs:61`; `--save`
   saves before closing) → `{closed_count,closed_documents[],failed_count,
   skipped_active:true}` ("No documents were closed." when the active one
-  is the only one).
+  is the only one). Bool flags read by value since PR #207
+  (`DocCloseHandler.cs:31-32`): `doc_close --all false --save false`
+  answers the SAME "Cannot close the active document via API." refusal
+  as a bare `doc_close` (pre-#207 an explicit false was read as true and
+  closed-and-saved the other documents; live 2026-12-11 with two
+  documents open, `doc_list` still showed both afterwards).
+  `doc_save_as --overwrite false` onto an existing path exits 4
+  `File already exists: <path>. Use --overwrite to replace.`
+  (`DocSaveAsHandler.cs:44-50`, live 2026-12-11).
 - Read — `get_levels` (id/name/elevation; `elevation` is RAW internal
   feet — no `ResponseFieldKinds` — so "Ceiling" reads 8.858 under a mm
   echo whatever `--units` says), `get_elements --category` (paginated:

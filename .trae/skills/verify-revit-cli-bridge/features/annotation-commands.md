@@ -115,17 +115,25 @@ there was not driven.
   `lower_value_string` (both value strings empty; live 2026-12-06 keys:
   dry_run, element_id, leader, lower_value_string, spot_id, value_string,
   view_id, x, y, z).
-- `tag_rooms --view_id [--tag_type_id]` → `{total,success_count,
-  fail_count,tag_type_id,view_id,results[{room_id,success,tag_id}]}` —
-  "Tag rooms: 14 succeeded, 0 failed." on Level 1 of the rac sample.
-  The scope is DOCUMENT-wide, not the view's level: the Level 2 plan
-  tags the same 14 rooms again (live 2026-12-10). `room_ids` narrows
-  the set but is not declared in the schema (`raw -j` only). `--dry-run`
-  is accepted with no `dry_run` key and no marker — the message is
-  word-for-word the real run's, so prove the rollback by counting
-  `OST_RoomTags` (14 → 42 after two real runs, still 42 after the dry
-  one). An unresolvable `--tag_type_id` falls back silently to the
-  default tag type (857184 in rac).
+- `tag_rooms --view_id [--tag_type_id] [--room_ids <int[]>]` →
+  `{view_id,tag_type_id,total,success_count,fail_count,dry_run,
+  results[{room_id,success,tag_id,error?}]}` (PR #209). The default set
+  is the rooms VISIBLE in the resolved view
+  (`FilteredElementCollector(doc, view.Id)`, `TagRoomsHandler.cs:150-156`,
+  cap 500): the Level 1 plan answers "Tag rooms: 6 succeeded, 0 failed."
+  and the Level 2 plan scopes to its own 8 rooms — the
+  `get_rooms --level_id 245423` count (live 2026-12-11). `room_ids` IS
+  declared in the schema (`int[]`; typed flag or `raw -j`). `--dry-run`
+  carries `dry_run:true` and `[DRY-RUN] Room tags validated and rolled
+  back.`; real runs `dry_run:false` with the counts message — the
+  rollback proof stays the `OST_RoomTags` count (14 → 20 after a real
+  run on plan 312, unchanged after the dry one; live 2026-12-11). An
+  unresolvable explicit `--tag_type_id` exits 4 `Room tag type with ID N
+  not found.`; only an OMITTED id keeps the default type (857184 in
+  rac). Guard order: rooms resolve FIRST, so a view with an empty
+  visible-room set answers `No rooms found to tag.` even with a bad
+  `tag_type_id` (live 2026-12-11 — run the bad-type check with an
+  explicit plan `view_id`).
 - `create_dimensions --element_ids <grid ids> [--view_id --offset
   --line_start_x/y --line_end_x/y]` (element_ids REQUIRED, grids only)
   → `{dimension_id,view_id,element_ids,line{start_x,start_y,end_x,

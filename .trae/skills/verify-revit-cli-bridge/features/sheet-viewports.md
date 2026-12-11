@@ -21,11 +21,15 @@
   placeholder and cannot carry views. Assign a title block to it first.`
   (PR #143, `PlaceOnSheetHandler.cs:57-59` — source-verified only: no
   sample ships a placeholder and the CLI cannot make one on Revit 2019.
-  `create_sheet --titleblock_id <unknown id>` exits 0 and leaves the
-  sheet WITHOUT a title block, yet `get_sheets` reports
-  `is_placeholder:false` for it; `place_on_sheet` then accepts a free
-  view (`Placed 1 views on sheet ZT9.`) and only `check_sheet_bounds`
-  refuses — `Sheet 'ZT9' has no title block.` (live 2026-12-10)).
+  `create_sheet --titleblock_id <unknown id>` exits 4 BEFORE the
+  transaction — `Title block type with ID <id> not found. Omit
+  titleblock_id to use the first available, or list valid ids with
+  get_family_symbols --category OST_TitleBlocks.` — with no `data` and
+  no sheet row in `get_sheets` (PR #205, `CreateSheetHandler.cs:44-52`;
+  live 2026-12-11). An OMITTED id still picks the first
+  `OST_TitleBlocks` type; only a project with no title block type at
+  all produces a title-block-less sheet that `check_sheet_bounds`
+  refuses — `Sheet '<number>' has no title block.`).
 - Check — `check_viewport_overlaps --sheet_id [--viewport_ids]`
   (`sheet_id` REQUIRED) → `{sheet_id,sheet_number,viewport_count,
   overlap_count,has_overlaps,overlaps[{viewport_a,viewport_b,view_name_a,
@@ -56,7 +60,7 @@
   gets the same exit-0 shape with `reason:"View with ID N not found."`.
   None of these carry a `rejection` object — `place_on_sheet` guards
   itself via `Viewport.CanAddViewToSheet` with a plain error, and none
-  of the eight commands implements `IViewPolicyCommand`.
+  of these commands implements `IViewPolicyCommand`.
 - `--dry-run` — place/move/remove support it; their results carry NO
   `dry_run` field (unlike create_wall), so prove the rollback by
   re-querying `get_sheet_viewports` (count and centers unchanged). The

@@ -146,12 +146,17 @@ Run "units-dryrun"     ($U + @("get_units","--dry-run"))              # CLIENT e
   (16.404 mm in → 16.404 mm out echoes the same number). Assert on
   `units.length` AND `data.height` (13.123 ft vs 4000 mm) or re-read the
   geometry (`max_x` 16.404 vs 0.054).
-- `batch` does NOT pass the request `units` to its sub-commands
-  (`BatchHandler.cs:78-85,108`): with `"units":{"length":"m"}` a
-  `create_wall` operation with `end_x: 5` built a 5 MM wall while the
-  batch response echoed `"length":"m"` and its sub-result read
-  `height: 4000` (live 2026-12-10). Send sub-command numbers in project
-  units and expect unconverted echoes.
+- `batch` DOES pass the request `units` to every sub-command (PR #206:
+  `BatchHandler.cs:78-87` copies `Units = cmd.Units` into each
+  `QueuedCommand`, so each sub-command's `Prepare` fills its own
+  `ResolvedUnits`): with `"units":{"length":"m"}` a `create_wall`
+  operation with `end_x: 5` builds a 5 M wall and the sub-result reads
+  `height: 4` under the batch's `"length":"m"` echo (live 2026-12-11;
+  `get_element_boxes --units length=m` re-read `max_x: 5`). A
+  `$0.data.<field>` reference converts ONCE (the producer's Finish
+  already rewrote the field, the consumer's ApplyInputs converts it back
+  under the shared map). Send sub-command numbers in REQUEST units —
+  canonical numbers under a `units` map convert twice (1000x for m).
 - Client-side shape checks stop two mistakes before any HTTP call (live
   2026-12-10): `--units project --units length=ft ...` exits 1 `cannot
   mix 'project' with kind=unit pairs in --units` (`main.go:229-233`),
