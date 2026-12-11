@@ -73,6 +73,8 @@ namespace RevitCliBridge.Handlers.Views
             int successCount = 0;
             int failCount = 0;
 
+            bool isDryRun;
+            string message;
             List<string> resolvedFailures;
 
             using (var t = new DryRunTransaction(doc, "CLI Tag Rooms", cmd.DryRun))
@@ -109,6 +111,9 @@ namespace RevitCliBridge.Handlers.Views
 
                 t.Commit();
 
+                isDryRun = t.IsDryRun;
+                message = t.Describe("[DRY-RUN] Room tags validated and rolled back.",
+                    $"Tag rooms: {successCount} succeeded, {failCount} failed.");
                 resolvedFailures = t.ResolvedFailures;
             }
 
@@ -119,11 +124,12 @@ namespace RevitCliBridge.Handlers.Views
                 total = rooms.Count,
                 success_count = successCount,
                 fail_count = failCount,
+                dry_run = isDryRun,
                 results = results
             };
 
             return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result,
-                $"Tag rooms: {successCount} succeeded, {failCount} failed.", resolvedFailures).ToJson();
+                message, resolvedFailures).ToJson();
         }
 
         private List<Room> ResolveRooms(Document doc, int[]? roomIds)
