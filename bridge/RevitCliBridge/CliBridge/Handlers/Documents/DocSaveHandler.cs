@@ -39,7 +39,7 @@ namespace RevitCliBridge.Handlers.Documents
             if (doc.IsReadOnlyFile)
                 return CommandResponse.Error(cmd.TaskId, "Document file is read-only. Use 'doc_save_as' to save to a different location.").ToJson();
 
-            bool compact = parameters.ContainsKey("compact");
+            bool compact = HandlerUtilities.GetBoolOrNull(parameters, "compact") ?? false;
             int? previewViewId = HandlerUtilities.GetIntOrNull(parameters, "preview_view_id");
 
             try

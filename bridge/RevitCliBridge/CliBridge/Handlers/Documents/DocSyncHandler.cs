@@ -37,7 +37,7 @@ namespace RevitCliBridge.Handlers.Documents
                 return CommandResponse.Error(cmd.TaskId, "Cannot synchronize while there are uncommitted transactions.").ToJson();
 
             string? comment = HandlerUtilities.GetStringOrNull(parameters, "comment");
-            bool relinquish = parameters.ContainsKey("relinquish");
+            bool relinquish = HandlerUtilities.GetBoolOrNull(parameters, "relinquish") ?? false;
 
             bool saveLocal = true;
             if (parameters.TryGetValue("save_local", out var saveLocalObj) && saveLocalObj is not null)
