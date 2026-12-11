@@ -104,6 +104,10 @@ orthographic 3D.
 Three open issues describe the gaps. Each one traces to a decision that
 was reasonable when it was made and no longer holds.
 
+This section describes the guard before commit `9893c04`. Read every
+"today" and "now" below as that commit. The rework in the next section
+changed each behavior.
+
 ### An unknown policy admits every view
 
 `ViewEligibility.Evaluate` ends with a `default` branch that returns
@@ -153,7 +157,7 @@ Revit 2019 on 2026-12-02. Commit `1efb29a` landed later that day and
 changed two of the seven, so the current state differs from the issue
 text.
 
-| Command | Resolves by | Template today | Source |
+| Command | Resolves by | Template before the rework | Source |
 |---|---|---|---|
 | `get_element_boxes` | `view_id` or model space | Own message, "has no bounding box space" | `Query/GetElementBoxesHandler.cs` |
 | `get_symbol_instances` | `view_id` or whole document | Not checked. The collector throws and the text leaks. | `Query/GetSymbolInstancesHandler.cs` |
@@ -228,7 +232,11 @@ when no id is given and judges an explicit id under the policy.
 
 `set_active_view` and `export_view` resolve by name as well as id, so
 they keep their lookups and route refusals through `ViewRejected`. A
-template active view is refused for `export_view`. Neither implements
+template active view is refused for `export_view`. That is the only
+check on the active view. `export_view` does not read `CanBePrinted`,
+so a schedule that is active reaches `doc.ExportImage`, and Revit
+refuses it with `Failed to export view: The current view cannot be
+exported as an image`. Neither implements
 `IViewPolicyCommand`, because its name path bypasses the policy and an
 advertised `eligible_view_types` list would overclaim.
 
