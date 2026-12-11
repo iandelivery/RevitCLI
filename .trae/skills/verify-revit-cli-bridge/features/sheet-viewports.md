@@ -19,9 +19,13 @@
   only, and schedules are placed as ScheduleSheetInstance, not viewports."
   A placeholder sheet is refused before that with `Sheet '<number>' is a
   placeholder and cannot carry views. Assign a title block to it first.`
-  (PR #143, `PlaceOnSheetHandler.cs` — source-verified: no sample ships a
-  placeholder and `create_sheet` always attaches a title block, so the
-  branch is not drivable from the CLI).
+  (PR #143, `PlaceOnSheetHandler.cs:57-59` — source-verified only: no
+  sample ships a placeholder and the CLI cannot make one on Revit 2019.
+  `create_sheet --titleblock_id <unknown id>` exits 0 and leaves the
+  sheet WITHOUT a title block, yet `get_sheets` reports
+  `is_placeholder:false` for it; `place_on_sheet` then accepts a free
+  view (`Placed 1 views on sheet ZT9.`) and only `check_sheet_bounds`
+  refuses — `Sheet 'ZT9' has no title block.` (live 2026-12-10)).
 - Check — `check_viewport_overlaps --sheet_id [--viewport_ids]`
   (`sheet_id` REQUIRED) → `{sheet_id,sheet_number,viewport_count,
   overlap_count,has_overlaps,overlaps[{viewport_a,viewport_b,view_name_a,
@@ -55,7 +59,10 @@
   of the eight commands implements `IViewPolicyCommand`.
 - `--dry-run` — place/move/remove support it; their results carry NO
   `dry_run` field (unlike create_wall), so prove the rollback by
-  re-querying `get_sheet_viewports` (count and centers unchanged).
+  re-querying `get_sheet_viewports` (count and centers unchanged). The
+  typed flag behaves like `raw -j` (live 2026-12-10: place and remove
+  answer their real-run messages — `Placed 1 views on sheet A102.`,
+  `Removed 1 views from sheet A102. ...` — and the count does not move).
 
 ## How to get to it (user POV)
 
@@ -134,7 +141,8 @@ Run "remove-again" ($U + @("raw","-j",(Get-Content "$SCRATCH\rm.json" -Raw)))
 # get_sheet_viewports --sheet_id 99999999 -> exit 4, "Sheet with ID 99999999 not found."
 # check_viewport_overlaps without --sheet_id -> client exit 1 "--sheet_id is required"
 # viewport_ids [1] on either check -> exit 4 "Viewport 1 is not on this sheet."
-# placeholder sheet -> exit 4 "Sheet 'N' is a placeholder ..." — source-verified only (no drivable placeholder)
+# placeholder sheet -> exit 4 "Sheet 'N' is a placeholder ..." — source-verified only: neither the samples
+# nor create_sheet yield a sheet that reports is_placeholder:true on Revit 2019 (live 2026-12-10; see Sub-features)
 ```
 
 Aliases (handler-level, still routed after PR #143 removed the router
@@ -156,3 +164,9 @@ only the primary names appear in `revit-cli commands`.
   transcript file back when extracting ids, or the regex sees an array.
 - Dialogs opened by `doc_open` can stall the whole journey — sweep, then
   re-drive; do not weaken the coordinates to "approximately".
+- `get_sheet_viewports` on the sample's Title Sheet A001 (959510, five
+  viewports) exits 4 with `InternalException: Unable to compute outline
+  for viewport label.` (`Viewport.GetLabelOutline()` via
+  `SheetViewportHelpers.LabelRect`) — a product gap seen live 2026-12-10
+  on the untouched sample. Drive A102 / A104 and record A001 as not
+  readable; that 4 is not a harness fault.

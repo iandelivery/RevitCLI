@@ -8,12 +8,17 @@
   file type: <ext>. Expected .rvt, .rte, or .rfa.`; answers `{title,path,is_family,is_modified,is_readonly,
   is_workshared}`; `--detach` opens detached from the central model
   (worksets preserved), `--audit` runs the audit path —
-  `DocOpenHandler.cs:19-20,55-67`; live 2026-12-08 drove the plain
-  path only). The "Cannot open document while the active document
+  `DocOpenHandler.cs:19-20,55-67`; live 2026-12-10 drove both flag
+  paths: each opens AND activates the document, and a non-workshared
+  copy reports `is_detached:false` either way). The "Cannot open document while the active document
   has uncommitted transactions" branch never fired in six live drives
-  (2026-12-02): opening a second model over a CLEAN or a DIRTY active
-  document succeeds, and opening an already-open path just re-activates
-  it — treat `doc_open` as never refused. `doc_list` →
+  (2026-12-02) nor in the 2026-12-10 drives, which re-opened over a
+  document reporting `is_modified:true`: it tests
+  `activeDoc.IsModifiable` — an OPEN transaction
+  (`DocOpenHandler.cs:47-49`), not a merely modified document — and
+  opening an already-open path just re-activates
+  it — treat `doc_open` as never refused outside an open
+  transaction. `doc_list` →
   `{documents[{title,path,is_active,is_modified,is_readonly,
   is_readonly_file,is_detached,is_family,is_linked,is_workshared,
   file_size,last_write_time}],active_count,total_count,modified_count}`;
@@ -36,7 +41,8 @@
   length units or `{found:false,id}`; a template `view_id` is refused
   with the shared `View <id> is a view template. Pass a view that is not
   a template.` + `rejection` {kind:"Product",reason:"Template",
-  policy:"AnyPrintableView"} — live 2026-12-03; the old "has no bounding
+  policy:"AnyPrintableView",view_id,view_type,eligible_view_types[20]}
+  — live 2026-12-03, the extra keys 2026-12-10; the old "has no bounding
   box space" text is gone),
   `search_elements --category --param_name [--param_value
   --param_operator eq|neq|contains|gt|lt|empty|notempty --limit
@@ -176,9 +182,13 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   client (exit 1 `Error: unknown parameter '--steps' for 'undo'`, PR
   #168). Same client-side stop for a missing `--path` on `doc_open`
   (`Error: --path is required`).
-- The client injects schema defaults in REQUEST units from a 30-min cache;
-  after a bridge upgrade run `commands --refresh` before trusting any
-  default (a pre-fix cache still carries `height: 3000` for create_wall).
+- Typed dispatch reads each command's schema LIVE (`GET
+  /api/commands/{name}`, `fetcher.go:53-96`) in every process; the 30-min
+  disk cache is only the fallback when the bridge is unreachable. Live
+  2026-12-10: a cache edited to carry `height` default 9999 was ignored
+  (the typed wall still got the type height 4000), and with the bridge
+  stopped the same cache served `commands`, `schema` and command
+  resolution (the live schema declares no `height` default).
 - Undo proofs must be element-level: `get_elements` wall counts flatline
   at the 500 page size on sample models.
 - The sample model is never saved: mutations ride the session and vanish

@@ -68,7 +68,26 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > refreshed 2019.3.0 live values; product gaps recorded in
 > view-commands.md Gotchas: `export_view --view_name` fails on an open
 > transaction while the active-view path works, and bare
-> `toggle_section_box` does not flip an active box off).
+> `toggle_section_box` does not flip an active box off — the FIRST of
+> those two is closed, see the 2026-12-10 entry); maintained 2026-12-10
+> against main `187bca7` (PR #187 re-read from source and all 8 features
+> re-driven live on a disposable Revit 2019, bridge 2019.3.0.0, 505 unit
+> + 7 arch tests green. Doc fixes — `export_view --view_name` works
+> again: #187 switches the active view before the transaction and
+> restores it in a `finally`, so the by-name export exits 0 and the
+> previous view survives even a failed export; the schedule, name-miss,
+> default-path and `--dry-run` texts of `export_view`; typed dispatch
+> reads the live schema and the disk cache is only the fallback (keyed
+> by host string); `llms.txt` on a fresh bridge; the SSE final frame
+> carries `units` and a RUNNING dedup replay never polls;
+> `get_parameters` does not merge type parameters; `batch` ignores
+> request units; the `--close` two-point rule and the non-numeric
+> `view_id` fallback; `tag_rooms` is document-wide with an unmarked
+> dry-run; `AnyPrintableView` over-advertises `eligible_view_types`;
+> `create_sheet` with an unknown titleblock id yields a sheet with no
+> title block that still accepts views; `get_sheet_viewports` on A001
+> throws. New product gaps recorded in the feature files, none fixed
+> here).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 

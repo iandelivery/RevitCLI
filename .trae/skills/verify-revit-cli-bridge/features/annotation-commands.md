@@ -11,7 +11,14 @@ afterwards), and share one view gate (`HandlerUtilities.TryResolveView`
 every guarded handler declares a `ViewPolicy` property and passes it to
 the gate, and the schema publishes that same policy as
 `eligible_view_types` per command, derived by
-`ViewEligibility.EligibleViewTypes` over `HandlerUtilities.ViewTypeNames`).
+`ViewEligibility.EligibleViewTypes` over `HandlerUtilities.ViewTypeNames`;
+for `AnyPrintableView` that list over-advertises — ALL 20 view types are
+published, `Schedule`/`Report`/`Walkthrough`/`Rendering` included,
+although the runtime refuses every non-printable one (live 2026-12-10:
+`create_dimensions` and `hide_elements` publish 20, and
+`create_dimensions` on 959491 answers `Product/NotPrintable`;
+`ViewEligibility.cs:166-179`) — read it as the policy's ceiling, not a
+promise).
 A
 view-TEMPLATE id resolves as a View and fails AT the policy with the
 shared `View <id> is a view template. Pass a view that is not a
@@ -19,8 +26,11 @@ template.` and `rejection` {kind:"Product",reason:"Template",policy,
 view_type,view_id} (live 2026-12-03 for `create_text_note` — 9599
 "Architectural Reflected Ceiling Plan", one of the rac sample's nine
 templates, hidden from `get_views` unless `--is_template true`; PR #165).
-An unknown id still gives `View with ID N not found.` (kind NotFound).
-The policies are:
+An unknown id still gives `View with ID N not found.` (kind NotFound);
+a NON-NUMERIC `view_id` is not an id error — it resolves as "no id" and
+the ACTIVE view is used (live 2026-12-10: `create_detail_lines --view_id
+abc` answered `Detail lines cannot be placed in view 'Title Sheet'. Use
+a 2D view.`). The policies are:
 
 | `ViewPolicy` | Commands | Rule (in order) | Live refusal text |
 |---|---|---|---|
@@ -77,7 +87,10 @@ there was not driven.
   length array (10 ft in → segment `end_x:10` under `length=ft`),
   `closed` is the plain `--close` flag echo (defaults `false`);
   coinciding endpoints never set it. With `--close`, the final segment
-  closes the loop — pass only the distinct triplets (a repeated first
+  closes the loop — but only above two points: `--close` on exactly two
+  points echoes `closed:true` and creates ONE segment
+  (`CreateDetailLinesHandler.cs:86`, live 2026-12-10). Pass only the
+  distinct triplets (a repeated first
   point at the end plus `--close` produces a zero-length segment and
   Revit rejects it: "Curve length is too small for Revit's tolerance").
 - `create_filled_region --view_id --loops [[x,y,z],...] [--type_id]` →
@@ -95,6 +108,9 @@ there was not driven.
   value_string,leader,view_id,x,y,z,dry_run}`; the point is the centre of
   the element's top face found by a downward ray (`x:4061.932,
   y:-201.594` for element 176804), `elevation:0`, `value_string:"0"`.
+  The element is resolved BEFORE the view: a missing `element_id`
+  answers `Element with ID N not found.` even when the view would be
+  refused too, and a lone `--x` or `--y` is accepted (live 2026-12-10).
   `create_spot_coordinate` → the same fields minus `elevation`, plus
   `lower_value_string` (both value strings empty; live 2026-12-06 keys:
   dry_run, element_id, leader, lower_value_string, spot_id, value_string,
@@ -102,6 +118,14 @@ there was not driven.
 - `tag_rooms --view_id [--tag_type_id]` → `{total,success_count,
   fail_count,tag_type_id,view_id,results[{room_id,success,tag_id}]}` —
   "Tag rooms: 14 succeeded, 0 failed." on Level 1 of the rac sample.
+  The scope is DOCUMENT-wide, not the view's level: the Level 2 plan
+  tags the same 14 rooms again (live 2026-12-10). `room_ids` narrows
+  the set but is not declared in the schema (`raw -j` only). `--dry-run`
+  is accepted with no `dry_run` key and no marker — the message is
+  word-for-word the real run's, so prove the rollback by counting
+  `OST_RoomTags` (14 → 42 after two real runs, still 42 after the dry
+  one). An unresolvable `--tag_type_id` falls back silently to the
+  default tag type (857184 in rac).
 - `create_dimensions --element_ids <grid ids> [--view_id --offset
   --line_start_x/y --line_end_x/y]` (element_ids REQUIRED, grids only)
   → `{dimension_id,view_id,element_ids,line{start_x,start_y,end_x,
@@ -117,7 +141,9 @@ there was not driven.
   two commands, no longer an alias) → `{view_id,view_name,action,count,
   element_ids}` with "Hidden N element(s) in view 'X'." / "Unhidden N
   element(s) ..."; no `dry_run` field and the dry-run message carries no
-  marker. The target view itself in `element_ids` → `View 'X' (id) cannot
+  marker. Unknown ids in `element_ids` are dropped silently — one valid
+  + one missing answers `Hidden 1 element(s)`, only-missing answers exit
+  4 `No valid elements found.` (live 2026-12-10). The target view itself in `element_ids` → `View 'X' (id) cannot
   hide itself; remove it from element_ids.` See view-commands.md.
 - Re-guarded older commands — `isolate_elements --view_id <sheet>`
   works ("Isolated 1 element(s) in view 'Plans'."), a schedule is

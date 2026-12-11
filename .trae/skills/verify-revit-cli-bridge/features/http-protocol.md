@@ -70,10 +70,10 @@ $etag = $r1.Headers.ETag
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" -Headers ($hdr + @{ 'If-None-Match' = $etag })   # 304
 
 # client-side index:
-Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 111 command lines
+Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 111 command lines; also served from a disk cache under 30 min old when the bridge is unreachable (live 2026-12-10)
 Run "catalog"  ($U + @("catalog"))         # "Bridge version: <bridgeVersion>" (catalog_version; 2019.3.0 live 2026-12-08, tag v3.0.0) + 111 lines
 Run "schema404" ($U + @("schema","definitely_not_a_command"))   # exit 1
-Run "llms"      ($U + @("llms"))           # exit 0, "# Revit CLI Bridge - API Reference" + category table (document optional)
+Run "llms"      ($U + @("llms"))           # exit 0, "# Revit CLI Bridge - API Reference"; the "## BuiltIn Categories" table appears only AFTER a command ran — a fresh bridge prints "# Note: Full reference requires at least one command execution." on line 3 instead (live 2026-12-10)
 Run "documents" ($U + @("raw","-j",'{"command":"doc_list"}'))  # or GET /api/documents
 
 # status-code matrix (curl.exe, one line each; the registry file carries the key):
@@ -109,3 +109,10 @@ $A = @("-H","Authorization: Bearer $key")
   spelling works.
 - Port ownership shows as PID 4 (http.sys) — identity is proven via
   `/api/identity` + client `list` reachable, not `Get-NetTCPConnection`.
+- The client's disk schema cache
+  (`%LOCALAPPDATA%\revit-cli\cache\servers\schema-cache_<host>_<port>.json`)
+  is keyed by the HOST STRING. With the bridge stopped, `--url
+  http://localhost:<port> commands` and `schema <name>` print from a cache
+  under 30 min old (exit 0, identical output); the same calls through
+  `http://127.0.0.1:<port>` miss that cache and exit 1 `Cannot fetch
+  command schema from bridge.` (live 2026-12-10).
