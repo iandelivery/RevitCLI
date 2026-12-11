@@ -191,13 +191,13 @@ guard smaller or stricter, never larger.
 name. The `default` branch is gone. A fifth policy that forgets a case
 fails at the first call in a test, not in a user's Revit session.
 
-`EligibleViewTypes` stopped deriving the list from `IdealFacts` for the
-three constrained policies. Each reads a table of the view types the
-matrix measured. The `Annotation2D` list dropped from eighteen entries
-to eight, and `Schedule` left every constrained list.
-`AnyPrintableView` keeps the derived list, because its run-time rule is
-`CanBePrinted` alone and that fact is real for any view. A measured
-table there would make the schema lie about views the guard admits.
+`EligibleViewTypes` reads a measured table for every policy. The three
+constrained policies list the view types the matrix measured. The
+`Annotation2D` list dropped from eighteen entries to eight, and `Schedule`
+left every constrained list. `AnyPrintableView` lists the view types
+measured printable in kind (issue #190), so `Schedule` left that list too.
+Its run-time rule is still `CanBePrinted` on the view instance, so a view
+of an advertised type is refused when it is a template or cannot be printed.
 
 ### Let the policy answer for templates
 
