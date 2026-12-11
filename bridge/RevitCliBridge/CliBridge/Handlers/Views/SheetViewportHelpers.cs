@@ -68,7 +68,8 @@ namespace RevitCliBridge.Handlers.Views
         /// <summary>
         /// The viewport label outline in millimeters, or null when the
         /// viewport carries no label, which Revit reports as an outline
-        /// whose minimum exceeds its maximum.
+        /// whose minimum exceeds its maximum, or when Revit throws while
+        /// it computes the label outline.
         /// </summary>
         internal static SheetRect? LabelRect(Viewport viewport)
         {
@@ -77,7 +78,7 @@ namespace RevitCliBridge.Handlers.Views
             {
                 outline = viewport.GetLabelOutline();
             }
-            catch (InvalidOperationException)
+            catch (Autodesk.Revit.Exceptions.ApplicationException)
             {
                 return null;
             }
