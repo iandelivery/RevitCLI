@@ -99,14 +99,10 @@ namespace RevitCliBridge.Abstractions
 
     public static class ViewEligibility
     {
-        private const string SheetViewType = "DrawingSheet";
-
         /// <summary>
-        /// The view types each constrained policy admits, measured on Revit 2019.2.6
-        /// (issue #147). A type missing from a policy's table is refused before the
-        /// API is called, so an unmeasured type is never advertised as eligible.
-        /// AnyPrintableView has no table: its run-time rule is CanBePrinted, which
-        /// Revit answers for any view.
+        /// The view types each policy admits, measured on Revit 2019.2.6
+        /// (issues #147 and #190). A type missing from a policy's table is not
+        /// advertised.
         /// </summary>
         private static readonly Dictionary<ViewPolicy, string[]> AdmittedViewTypes =
             new Dictionary<ViewPolicy, string[]>
@@ -125,6 +121,11 @@ namespace RevitCliBridge.Abstractions
             {
                 "FloorPlan", "CeilingPlan", "AreaPlan", "EngineeringPlan",
                 "Section", "Elevation", "Detail", "DraftingView", "ThreeD"
+            },
+            [ViewPolicy.AnyPrintableView] = new[]
+            {
+                "FloorPlan", "Elevation", "ThreeD", "DrawingSheet",
+                "Section", "Detail", "Rendering"
             },
         };
 
@@ -159,23 +160,13 @@ namespace RevitCliBridge.Abstractions
 
         /// <summary>
         /// The subset of <paramref name="viewTypeNames"/> that <paramref name="policy"/>
-        /// admits, in order. Constrained policies read their measured table; the
-        /// advertised list and the run-time guard share one source. CanBePrinted and
-        /// IsPerspective still apply to the actual view at run time.
+        /// admits, in order, from its measured table. The table does not decide at
+        /// run time: <see cref="Evaluate"/> reads the view instance, so a view of an
+        /// advertised type is still refused when it is a template or cannot be printed.
         /// </summary>
         public static string[] EligibleViewTypes(ViewPolicy policy, IEnumerable<string> viewTypeNames)
         {
-            if (AdmittedViewTypes.TryGetValue(policy, out var admitted))
-                return viewTypeNames.Where(admitted.Contains).ToArray();
-
-            return viewTypeNames
-                .Where(name => Evaluate(policy, IdealFacts(name)) == ViewRejection.None)
-                .ToArray();
-        }
-
-        private static ViewFacts IdealFacts(string viewType)
-        {
-            return new ViewFacts(viewType, false, true, viewType == SheetViewType, false);
+            return viewTypeNames.Where(AdmittedViewTypes[policy].Contains).ToArray();
         }
 
         /// <summary>

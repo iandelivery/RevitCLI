@@ -162,9 +162,13 @@ namespace RevitCliBridge.Tests
         public class EligibleViewTypes
         {
             [Fact]
-            public void AnyPrintableView_IsEveryViewType()
+            public void AnyPrintableView_ListsOnlyPrintableViewTypes()
             {
-                Assert.Equal(RevitViewTypes, ViewEligibility.EligibleViewTypes(ViewPolicy.AnyPrintableView, RevitViewTypes));
+                var eligible = ViewEligibility.EligibleViewTypes(ViewPolicy.AnyPrintableView, RevitViewTypes);
+
+                Assert.Equal(
+                    new[] { "FloorPlan", "Section", "Elevation", "Detail", "ThreeD", "DrawingSheet", "Rendering" },
+                    eligible);
             }
 
             [Fact]
@@ -192,12 +196,6 @@ namespace RevitCliBridge.Tests
                 Assert.Contains("ThreeD", eligible);
                 Assert.Contains("FloorPlan", eligible);
                 Assert.DoesNotContain("DrawingSheet", eligible);
-            }
-
-            [Fact]
-            public void AnyPrintableView_AdmitsEveryPrintableType()
-            {
-                Assert.Equal(RevitViewTypes, ViewEligibility.EligibleViewTypes(ViewPolicy.AnyPrintableView, RevitViewTypes));
             }
 
             [Theory]
