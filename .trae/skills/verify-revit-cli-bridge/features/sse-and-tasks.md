@@ -112,8 +112,13 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   appears in the stream data twice (broadcast + final); assert on the
   last frame. The broadcast frame carries `{task_id,status,result}`; the
   final frame is the bare CommandResponse.
-- Sync and async execute return 429 when the queue is at
-  `max_command_queue_size`; the SSE path has no check and never does.
+- Sync, async, AND the SSE path return 429 when the queue is at
+  `max_command_queue_size` (PR #218 added the SSE check after dedup,
+  before the headers, so a refused request leaves no task). Live
+  2026-12-12: a 30 s `execute_raw` sleep DOES hold the Revit main thread
+  (pings queue behind it); 130 concurrent async pings during the hold
+  answered 98×200 + 30×429, and the SSE probe ping answered exit 4
+  `Command queue is full (100). Try again later.`
 - Heartbeats are 15 s apart — a 16 s `execute_raw` sleep yields exactly
   one; a 6 s one yields none. Do not fake them with a short command.
 - Dedup replay arrives as plain JSON on the SSE path; the client's

@@ -94,8 +94,11 @@ $A = @("-H","Authorization: Bearer $key")
   from http.sys before any bridge route runs — that is a curl artifact,
   not a route answer. Always pass `-d ''` on method-mismatch probes.
 - 429 (queue full) needs `max_command_queue_size` concurrent tasks —
-  drive it only with a targeted script, else record as not-driven. The
-  sync and `async:true` paths return it; the SSE path never does.
+  drive it only with a targeted script, else record as not-driven. All
+  three paths return it: sync, `async:true`, and SSE (PR #218 added the
+  SSE check; live 2026-12-12 the SSE probe answered 429 with the same
+  `Command queue is full (100). Try again later.` body during a full
+  queue).
 - In a pwsh script, `\"` inside a `-d`/`-j` value reaches the exe as a
   literal backslash (400 "Invalid property identifier character"). Write
   the JSON to a file and pass `--data-binary "@$file"` / `(Get-Content

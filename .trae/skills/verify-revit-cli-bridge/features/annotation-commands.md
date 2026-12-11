@@ -10,15 +10,17 @@ afterwards), and share one view gate (`HandlerUtilities.TryResolveView`
 — moved from CliBridge by PR #158, which also added `IViewPolicyCommand`:
 every guarded handler declares a `ViewPolicy` property and passes it to
 the gate, and the schema publishes that same policy as
-`eligible_view_types` per command, derived by
-`ViewEligibility.EligibleViewTypes` over `HandlerUtilities.ViewTypeNames`;
-for `AnyPrintableView` that list over-advertises — ALL 20 view types are
-published, `Schedule`/`Report`/`Walkthrough`/`Rendering` included,
-although the runtime refuses every non-printable one (live 2026-12-10:
-`create_dimensions` and `hide_elements` publish 20, and
-`create_dimensions` on 959491 answers `Product/NotPrintable`;
-`ViewEligibility.cs:166-179`) — read it as the policy's ceiling, not a
-promise).
+`eligible_view_types` per command, read by
+`ViewEligibility.EligibleViewTypes` from the policy's measured table
+(PR #215, issue #190): `AnyPrintableView` publishes the seven types
+measured printable in kind on Revit 2019.2.6 — FloorPlan, Elevation,
+ThreeD, DrawingSheet, Section, Detail, Rendering — and
+`Schedule`/`Report`/browser types left the list (live 2026-12-12:
+`create_dimensions` publishes exactly those seven, and
+`create_dimensions` on 959491 still answers `Product/NotPrintable`
+with the narrowed list in the `rejection`). Twelve types have no view
+in the sample and stay unadvertised; read the list as the policy's
+ceiling, not a promise).
 A
 view-TEMPLATE id resolves as a View and fails AT the policy with the
 shared `View <id> is a view template. Pass a view that is not a

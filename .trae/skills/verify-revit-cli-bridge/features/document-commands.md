@@ -52,7 +52,8 @@
   length units or `{found:false,id}`; a template `view_id` is refused
   with the shared `View <id> is a view template. Pass a view that is not
   a template.` + `rejection` {kind:"Product",reason:"Template",
-  policy:"AnyPrintableView",view_id,view_type,eligible_view_types[20]}
+  policy:"AnyPrintableView",view_id,view_type,eligible_view_types[7]}
+  (PR #215: the list is the seven-name measured AnyPrintableView table)
   — live 2026-12-03, the extra keys 2026-12-10; the old "has no bounding
   box space" text is gone),
   `search_elements --category --param_name [--param_value
