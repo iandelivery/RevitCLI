@@ -39,6 +39,20 @@ namespace RevitCliBridge.Tests
             }
         }
 
+        public class Ambiguity
+        {
+            [Fact]
+            public void AmbiguousNameMessage_NamesViewAndCandidates()
+            {
+                var msg = ViewEligibility.AmbiguousNameMessage("Level 1",
+                    new[] { "312 Level 1 (FloorPlan)", "960621 Level 1 (ThreeD)", "99 Level 1 (Section)" });
+                Assert.Contains("Level 1", msg);
+                Assert.Contains("312 Level 1 (FloorPlan)", msg);
+                Assert.Contains("960621 Level 1 (ThreeD)", msg);
+                Assert.Contains("99 Level 1 (Section)", msg);
+            }
+        }
+
         public class Annotation2D
         {
             [Fact]

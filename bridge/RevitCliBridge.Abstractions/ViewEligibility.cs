@@ -187,6 +187,14 @@ namespace RevitCliBridge.Abstractions
             $"View {viewId} is a view template. Pass a view that is not a template.";
 
         /// <summary>
+        /// The caller-facing message for a view-name lookup that matched more
+        /// than one non-template view. Lists every candidate so the caller can
+        /// retry with a unique name or target a view by id.
+        /// </summary>
+        public static string AmbiguousNameMessage(string requestedName, IReadOnlyList<string> candidates) =>
+            $"More than one view is named '{requestedName}'. Pass a unique view name. Candidates: {string.Join("; ", candidates)}";
+
+        /// <summary>
         /// The <see cref="ViewRejectionKind"/> of a non-None verdict from
         /// <see cref="Evaluate"/>. Only SpotDimensionView refuses sheets and
         /// perspectives: NewSpotElevation faults on a perspective and throws on a
