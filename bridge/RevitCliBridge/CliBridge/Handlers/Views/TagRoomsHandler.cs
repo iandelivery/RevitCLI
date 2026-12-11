@@ -53,6 +53,10 @@ namespace RevitCliBridge.Handlers.Views
                 tagType = doc.GetElement(ElementIdCompat.FromValue(tagTypeId.Value)) as FamilySymbol;
             }
 
+            if (tagType is null && tagTypeId.HasValue)
+                return CommandResponse.Error(cmd.TaskId,
+                    $"Room tag type with ID {tagTypeId.Value} not found.").ToJson();
+
             if (tagType is null)
             {
                 tagType = new FilteredElementCollector(doc)
