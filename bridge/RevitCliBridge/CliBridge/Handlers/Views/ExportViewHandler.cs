@@ -51,15 +51,19 @@ namespace RevitCliBridge.Handlers.Views
             Autodesk.Revit.DB.View targetView = activeView;
             if (!string.IsNullOrWhiteSpace(viewNameParam))
             {
-                var matchedView = new FilteredElementCollector(doc)
+                var matches = new FilteredElementCollector(doc)
                     .OfClass(typeof(Autodesk.Revit.DB.View))
                     .Cast<Autodesk.Revit.DB.View>()
-                    .FirstOrDefault(v => v.Name.Equals(viewNameParam, StringComparison.OrdinalIgnoreCase)
-                                         && !v.IsTemplate);
-                if (matchedView is null)
+                    .Where(v => v.Name.Equals(viewNameParam, StringComparison.OrdinalIgnoreCase)
+                                && !v.IsTemplate)
+                    .ToList();
+                if (matches.Count == 0)
                     return CommandResponse.Error(cmd.TaskId,
                         $"View '{viewNameParam}' not found in the document.").ToJson();
-                targetView = matchedView;
+                if (matches.Count > 1)
+                    return CommandResponse.Error(cmd.TaskId,
+                        ViewEligibility.AmbiguousNameMessage(viewNameParam!, Candidates(matches))).ToJson();
+                targetView = matches[0];
             }
 
             string outputPath = HandlerUtilities.GetStringOrNull(parameters, "output_path")
@@ -169,6 +173,11 @@ namespace RevitCliBridge.Handlers.Views
             };
 
             return CommandResponse.Success(cmd.TaskId, result, "View exported successfully.").ToJson();
+        }
+
+        private static List<string> Candidates(List<Autodesk.Revit.DB.View> views)
+        {
+            return views.Select(v => $"{ElementIdCompat.ValueOf(v.Id)} {v.Name} ({v.ViewType})").ToList();
         }
 
         private ImageFileType ParseImageFileType(string value)
