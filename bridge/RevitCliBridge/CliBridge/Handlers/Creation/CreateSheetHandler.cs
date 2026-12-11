@@ -44,8 +44,11 @@ namespace RevitCliBridge.Handlers.Creation
             if (titleblockId.HasValue && titleblockId.Value > 0)
             {
                 var tbElement = doc.GetElement(ElementIdCompat.FromValue(titleblockId.Value));
-                if (tbElement is not null)
-                    tbId = tbElement.Id;
+                if (tbElement is null)
+                    return CommandResponse.Error(cmd.TaskId,
+                        $"Title block type with ID {titleblockId.Value} not found. Omit titleblock_id to use the first available, " +
+                        "or list valid ids with get_family_symbols --category OST_TitleBlocks.").ToJson();
+                tbId = tbElement.Id;
             }
             else
             {
