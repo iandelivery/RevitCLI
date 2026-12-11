@@ -65,6 +65,15 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
+            var config = CliBridgeConfigLoader.Config;
+            if (TaskRegistry.CommandQueue.Count >= config.MaxCommandQueueSize)
+            {
+                response.StatusCode = 429;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, $"Command queue is full ({config.MaxCommandQueueSize}). Try again later."));
+                return;
+            }
+
             response.ContentType = "text/event-stream";
             response.Headers.Add("Cache-Control", "no-cache");
             response.Headers.Add("Connection", "keep-alive");
