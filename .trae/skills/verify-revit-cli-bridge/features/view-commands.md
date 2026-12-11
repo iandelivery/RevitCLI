@@ -114,18 +114,26 @@ schedules and browser rows fall to the generic refusal.
   API refuses to make a template active (live: even `execute_raw`
   setting `ActiveView` to a template throws "Cannot make a template view
   active"). By name, templates are EXCLUDED from the match and the
-  comparison is case-insensitive, first match wins (`:50-63`): `level 1`
-  exports Level 1, and a template name is a name miss: `View
+  comparison is case-insensitive over ALL non-template views
+  (`ExportViewHandler.cs:52-67`): exactly one match exports (`level 1`
+  exports Level 1), zero matches keep the name miss `View
   'Architectural Reflected Ceiling Plan' not found in the document.`
-  (live 2026-12-06 and 2026-12-10). With a name the handler switches the
-  active view to the target BEFORE opening the transaction (`:120-129`)
-  and restores the previous one in a `finally` (`:149-153`), so the
+  (live 2026-12-06 and 2026-12-10), and MORE THAN ONE match refuses with
+  exit 4 `More than one view is named '<name>'. Pass a unique view name.
+  Candidates: <id> <name> (<view_type>); ...` listing every candidate
+  (PR #208, `ViewEligibility.AmbiguousNameMessage`,
+  ViewEligibility.cs:194-195; live 2026-12-11: rac 'Kitchen' lists
+  `699851 Kitchen (ThreeD); 998189 Kitchen (Rendering)`). The refusal is
+  a plain error — NO structured `rejection` object. With a name the
+  handler switches the active view to the target BEFORE opening the
+  transaction (`:124-133`) and restores the previous one in a `finally`
+  (`:153-157`), so the
   active view is unchanged afterwards — also after a failed export (live
   2026-12-10: {3D} and Level 2 both survived). Without `--view_name` the
   active view is exported. `--output_path` defaults to
-  `<temp>\revit_export.png` (`:65-66`); `--dpi` defaults to `300` →
+  `<temp>\revit_export.png` (`:69-70`); `--dpi` defaults to `300` →
   `dpi:"DPI_300"` (72/150/300/600 are recognised, anything else is 300,
-  `:84-91`). The
+  `:88-95`). The
   result echoes `export_range` (`CurrentView`) and `shadow_file_type`
   (`PNG`) although neither is a declared parameter — as flags they are a
   client exit 1 `Error: unknown parameter '--export_range'` (PR #168).

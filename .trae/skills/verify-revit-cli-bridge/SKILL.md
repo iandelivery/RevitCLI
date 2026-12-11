@@ -87,7 +87,26 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > `create_sheet` with an unknown titleblock id yields a sheet with no
 > title block that still accepts views; `get_sheet_viewports` on A001
 > throws. New product gaps recorded in the feature files, none fixed
-> here).
+> here); maintained 2026-12-11 against main `6ef43b8` (PRs #205-#209
+> re-read from source, all 8 features re-driven live on a disposable
+> Revit 2019, deployed build hash-matched to a fresh main build, 506
+> unit tests green. Doc fixes for the merged product PRs —
+> units-contract batch section now records the PR #206 sub-command
+> units pass (height 4 m, `max_x` 5 m, `$0.data` converts once);
+> sheet-viewports create_sheet records the PR #205 bad-titleblock
+> error before the transaction; annotation tag_rooms records the
+> PR #209 fixes — view-scoped default, `room_ids int[]` in schema,
+> `dry_run` key + `[DRY-RUN]` message, tag-type error, and the
+> rooms-first guard order; view-commands export_view records the
+> PR #208 ambiguous-name refusal listing every candidate with no
+> `rejection` object, plus refreshed line refs; document-commands
+> records the PR #207 bool-by-value reads (`doc_close --all false
+> --save false` refusal, `doc_save_as --overwrite false`
+> File-already-exists). http-protocol, sse-and-tasks, and
+> auth-and-config re-verified clean. One journey not re-proven this
+> pass: SSE heartbeats (no command ran longer than 15 s; the
+> 2026-12-10 proof stands). Follow-up product gaps tracked as issues
+> #210-#213).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
