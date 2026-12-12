@@ -129,7 +129,8 @@ namespace RevitCliBridge.Tests
                 ["limit"] = "5",
                 ["offset"] = "10",
             };
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(query);
+            var (pagingError, limit, offset) = PagedResultBuilder.GetPagingParams(query, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(pagingError);
             Assert.Equal(5, limit);
             Assert.Equal(10, offset);
 
@@ -157,17 +158,15 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void Pagination_ClampsOversizedLimitToMax_BeforeBuildingPage()
+        public void Pagination_LimitAboveMax_AnswersAnErrorInsteadOfACutPage()
         {
             var query = new Dictionary<string, object> { ["limit"] = 999_999 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(query);
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(query, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
 
-            Assert.Equal(PagedResultBuilder.MaxLimit, limit);
-
-            var source = Enumerable.Range(1, 6000);
-            var page = PagedResultBuilder.Build(source, limit, offset: 0);
-            Assert.Equal(PagedResultBuilder.MaxLimit, page.Items.Count);
-            Assert.True(page.HasMore);
+            var response = JObject.Parse(CommandResponse.Error("task-limit", error!).ToJson());
+            Assert.Equal("error", response["status"]!.Value<string>());
+            Assert.Equal("Parameter 'limit' must be an integer from 1 to 5000. Got '999999'.", response["message"]!.Value<string>());
+            Assert.Null(response["data"]);
         }
 
         [Fact]
@@ -175,7 +174,7 @@ namespace RevitCliBridge.Tests
         {
             var source = Enumerable.Range(1, 25);
             var query = new Dictionary<string, object> { ["limit"] = 10, ["offset"] = 20 };
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(query);
+            var (_, limit, offset) = PagedResultBuilder.GetPagingParams(query, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
 
             var page = PagedResultBuilder.Build(source, limit, offset);
             Assert.Equal(5, page.Items.Count);
@@ -626,7 +625,8 @@ namespace RevitCliBridge.Tests
                 .Select(i => $"cmd_{i:D3}")
                 .ToList();
 
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(null);
+            var (error, limit, offset) = PagedResultBuilder.GetPagingParams(null, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
             Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
             Assert.Equal(PagedResultBuilder.DefaultOffset, offset);
 

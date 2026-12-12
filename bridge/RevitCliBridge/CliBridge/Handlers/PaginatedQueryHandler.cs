@@ -84,6 +84,7 @@ namespace RevitCliBridge.Handlers
         /// <summary>
         /// Pre-query validation hook. Return an error message to short-circuit
         /// with an error response, or null to proceed. Default: no validation.
+        /// Runs after the paging parameters are checked.
         /// </summary>
         protected virtual string? Validate(Dictionary<string, object> parameters) => null;
 
@@ -105,6 +106,11 @@ namespace RevitCliBridge.Handlers
 
         protected sealed override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
+            var (pagingError, limit, offset) = PagedResultBuilder.GetPagingParams(
+                parameters, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            if (pagingError is not null)
+                return CommandResponse.Error(cmd.TaskId, pagingError).ToJson();
+
             var error = Validate(parameters);
             if (error is not null)
                 return CommandResponse.Error(cmd.TaskId, error).ToJson();
@@ -113,7 +119,6 @@ namespace RevitCliBridge.Handlers
             if (preQuery is not null)
                 return preQuery;
 
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(parameters);
             var source = QuerySource(app, doc, parameters);
             var paged = PagedResultBuilder.Build(source, limit, offset);
 

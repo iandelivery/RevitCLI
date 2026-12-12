@@ -41,12 +41,16 @@ its `units` envelope field.
 ## Pagination
 
 The list queries page instead of returning every row. Each accepts two
-optional parameters — `limit` (page size, default 500, clamped to 5000) and
-`offset` (rows to skip, default 0) — and answers with the page's `count`,
-the echoed `offset` and `limit`, and `has_more` (`true` when another page
+optional parameters: `limit` (page size, default 500, at most 5000) and
+`offset` (rows to skip, default 0). Each answers with the page's `count`, the
+echoed `offset` and `limit`, and `has_more` (`true` when another page
 follows). Rows are ordered by element id, so paging with the same filter
 walks the list without repeats or gaps. A page that returns fewer rows than
 `limit` with `has_more: false` is the last page.
+
+A `limit` outside 1 to 5000, a negative `offset`, or a value that is not an
+integer, such as `5o0`, fails the command. The error names the parameter, the
+accepted range, and the value received, and the client exits with code 4.
 
 `get_elements`, `get_element_types`, `get_family_symbols`, `get_links`,
 `search_elements`, `get_ducts`, `get_duct_types`, `get_duct_system_types`,

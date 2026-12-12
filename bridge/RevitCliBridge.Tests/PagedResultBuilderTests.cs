@@ -8,76 +8,153 @@ namespace RevitCliBridge.Tests
     public class PagedResultBuilderTests
     {
         [Fact]
-        public void GetPagingParams_NullParameters_ReturnsDefaults()
+        public void GetPagingParams_Omitted_ReturnsTheCallersDefaults()
         {
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(null);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var (error, limit, offset) = PagedResultBuilder.GetPagingParams(null, defaultLimit: 20, maxLimit: 100);
+            Assert.Null(error);
+            Assert.Equal(20, limit);
             Assert.Equal(PagedResultBuilder.DefaultOffset, offset);
         }
 
         [Fact]
-        public void GetPagingParams_EmptyDict_ReturnsDefaults()
+        public void GetPagingParams_EmptyDict_ReturnsTheCallersDefaults()
         {
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(new Dictionary<string, object>());
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
-            Assert.Equal(PagedResultBuilder.DefaultOffset, offset);
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(new Dictionary<string, object>(), defaultLimit: 20, maxLimit: 100);
+            Assert.Null(error);
+            Assert.Equal(20, limit);
         }
 
         [Fact]
         public void GetPagingParams_ValidLimitOffset_ReturnsThem()
         {
             var param = new Dictionary<string, object> { ["limit"] = 100, ["offset"] = 200 };
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(param);
+            var (error, limit, offset) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
             Assert.Equal(100, limit);
             Assert.Equal(200, offset);
         }
 
-        [Fact]
-        public void GetPagingParams_LimitExceedsMax_ClampedToMax()
+        [Theory]
+        [InlineData(99999, "99999")]
+        [InlineData(5001, "5001")]
+        [InlineData(0, "0")]
+        [InlineData(-5, "-5")]
+        public void GetPagingParams_LimitOutsideOneToMax_ReportsTheRangeAndTheValue(int limitValue, string printed)
         {
-            var param = new Dictionary<string, object> { ["limit"] = 99999 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.MaxLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = limitValue };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{printed}'.", error);
         }
 
         [Fact]
-        public void GetPagingParams_LimitZero_FallsBackToDefault()
+        public void GetPagingParams_LimitAtMax_IsAccepted()
         {
-            var param = new Dictionary<string, object> { ["limit"] = 0 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = 5000 };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(5000, limit);
         }
 
         [Fact]
-        public void GetPagingParams_NegativeLimit_FallsBackToDefault()
+        public void GetPagingParams_LimitOne_IsAccepted()
         {
-            var param = new Dictionary<string, object> { ["limit"] = -5 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = 1 };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(1, limit);
         }
 
         [Fact]
-        public void GetPagingParams_NegativeOffset_ResetToZero()
+        public void GetPagingParams_ValueAboveTheCallersMax_IsRejected()
+        {
+            var param = new Dictionary<string, object> { ["limit"] = 101 };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, 100);
+            Assert.Equal("Parameter 'limit' must be an integer from 1 to 100. Got '101'.", error);
+        }
+
+        [Fact]
+        public void GetPagingParams_NegativeOffset_ReportsTheRuleAndTheValue()
         {
             var param = new Dictionary<string, object> { ["offset"] = -10 };
-            var (_, offset) = PagedResultBuilder.GetPagingParams(param);
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal("Parameter 'offset' must be an integer of 0 or more. Got '-10'.", error);
+        }
+
+        [Fact]
+        public void GetPagingParams_OffsetZero_IsAccepted()
+        {
+            var param = new Dictionary<string, object> { ["offset"] = 0 };
+            var (error, _, offset) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
             Assert.Equal(0, offset);
         }
 
+        [Theory]
+        [InlineData("abc")]
+        [InlineData("5o0")]
+        [InlineData("5.0")]
+        public void GetPagingParams_StringThatIsNotAnInteger_ReportsTheValue(string limitValue)
+        {
+            var param = new Dictionary<string, object> { ["limit"] = limitValue };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{limitValue}'.", error);
+        }
+
         [Fact]
-        public void GetPagingParams_StringLimit_ParsedCorrectly()
+        public void GetPagingParams_NumericString_IsReadAsAnInteger()
         {
             var param = new Dictionary<string, object> { ["limit"] = "50" };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
             Assert.Equal(50, limit);
         }
 
         [Fact]
-        public void GetPagingParams_InvalidStringLimit_FallsBackToDefault()
+        public void GetPagingParams_WholeNumberDouble_IsReadAsAnInteger()
         {
-            var param = new Dictionary<string, object> { ["limit"] = "abc" };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = 50.0 };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(50, limit);
+        }
+
+        [Fact]
+        public void GetPagingParams_LongValue_IsReadAsAnInteger()
+        {
+            var param = new Dictionary<string, object> { ["limit"] = 50L };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(50, limit);
+        }
+
+        [Theory]
+        [InlineData(50.5, "50.5")]
+        [InlineData(double.NaN, "NaN")]
+        [InlineData(double.PositiveInfinity, "Infinity")]
+        [InlineData(1e30, "1E+30")]
+        public void GetPagingParams_NumberThatIsNotAnIntegerInRange_ReportsTheValue(double limitValue, string printed)
+        {
+            var param = new Dictionary<string, object> { ["limit"] = limitValue };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{printed}'.", error);
+        }
+
+        [Theory]
+        [InlineData(true, "True")]
+        [InlineData(null, "")]
+        public void GetPagingParams_ValueThatIsNotANumber_ReportsIt(object? limitValue, string printed)
+        {
+            var param = new Dictionary<string, object> { ["limit"] = limitValue! };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{printed}'.", error);
+        }
+
+        [Fact]
+        public void GetPagingParams_LongBeyondIntegerRange_ReportsTheValue()
+        {
+            var param = new Dictionary<string, object> { ["limit"] = 10_000_000_000L };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal("Parameter 'limit' must be an integer from 1 to 5000. Got '10000000000'.", error);
         }
 
         [Fact]
@@ -193,67 +270,11 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void GetPagingParams_LongValue_ConvertedToInt()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = 50L };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(50, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_DoubleValue_TruncatedToInt()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = 50.5 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(50, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_NonNumericObject_FallsBackToDefault()
+        public void GetPagingParams_ObjectValue_ReportsIt()
         {
             var param = new Dictionary<string, object> { ["limit"] = new { x = 1 } };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_BoolValue_FallsBackToDefault()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = true };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_LimitAtMax_PreservedExactly()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = PagedResultBuilder.MaxLimit };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.MaxLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_LimitAtMaxPlusOne_ClampedToMax()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = PagedResultBuilder.MaxLimit + 1 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.MaxLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_LimitOne_PreservedExactly()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = 1 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(1, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_OffsetZero_PreservedExactly()
-        {
-            var param = new Dictionary<string, object> { ["offset"] = 0 };
-            var (_, offset) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(0, offset);
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal("Parameter 'limit' must be an integer from 1 to 5000. Got '{ x = 1 }'.", error);
         }
 
         [Fact]
