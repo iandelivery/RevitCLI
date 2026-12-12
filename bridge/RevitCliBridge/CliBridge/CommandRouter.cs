@@ -155,10 +155,15 @@ namespace RevitCliBridge
             catch (Exception ex)
             {
                 success = false;
+                var errorDetails = ex.ToString();
+                CliLogger.Error("command_failed",
+                    ("command", queuedCommand.Command),
+                    ("task_id", queuedCommand.TaskId),
+                    ("error_details", errorDetails));
                 return CommandResponse.Error(
                     queuedCommand.TaskId,
                     $"Command '{queuedCommand.Command}' failed: {ex.Message}",
-                    ex.ToString()).ToJson();
+                    errorDetails).ToJson();
             }
             finally
             {

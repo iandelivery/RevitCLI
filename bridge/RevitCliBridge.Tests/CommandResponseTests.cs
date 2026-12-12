@@ -177,5 +177,39 @@ namespace RevitCliBridge.Tests
             Assert.Equal("fail", deserialized.Message);
             Assert.Equal("details-here", deserialized.ErrorDetails);
         }
+
+        [Theory]
+        [InlineData(@"\\fs01\bid\tower\model.rvt", "model.rvt")]
+        [InlineData("/home/ada/tower/model.rvt", "model.rvt")]
+        [InlineData("file:///C:/Users/ada/tower/model.rvt", "model.rvt")]
+        [InlineData(@"C:\\Users\\ada\\tower\\model.rvt", "model.rvt")]
+        [InlineData(@"C:\Users\Ada Lovelace\tower model.rvt", "tower model.rvt")]
+        public void Error_RedactsPaths_InErrorDetails(string details, string expected)
+        {
+            var resp = CommandResponse.Error("t", "fail", details);
+            Assert.Equal(expected, resp.ErrorDetails);
+        }
+
+        [Fact]
+        public void Error_RedactsPaths_InMessage_KeepsFrameLine()
+        {
+            var resp = CommandResponse.Error("t",
+                "Failed to open document: could not open 'C:\\Users\\ada\\tower\\model.rvt'.",
+                "Autodesk.Revit.Exceptions.InvalidOperationException: attempt\r\n   in D:\\src\\bridge\\DocOpenHandler.cs:line 99");
+
+            Assert.EndsWith("'model.rvt'.", resp.Message);
+            Assert.EndsWith("in DocOpenHandler.cs:line 99", resp.ErrorDetails);
+            Assert.DoesNotContain("ada", resp.ToJson());
+        }
+
+        [Fact]
+        public void Error_RedactsEscapedPath_KeepsJsonEscapes()
+        {
+            var details = "{\"failed_message\":\"C# compilation failed:\\nLine 14: ; expected\",\"path\":\"D:\\\\a\\\\b.rvt\"}";
+            var resp = CommandResponse.Error("t", "fail", details);
+
+            Assert.Equal("{\"failed_message\":\"C# compilation failed:\\nLine 14: ; expected\",\"path\":\"b.rvt\"}",
+                resp.ErrorDetails);
+        }
     }
 }
