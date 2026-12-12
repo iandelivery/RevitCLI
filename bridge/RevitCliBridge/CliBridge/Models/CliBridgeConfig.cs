@@ -55,6 +55,15 @@ namespace RevitCliBridge.Models
         public bool AllowRawExecution { get; set; }
 
         /// <summary>
+        /// Session read-only lock. While true, the router refuses every
+        /// command whose handler does not carry IReadOnlyCommand. Default:
+        /// false — the lock is off unless the config file or
+        /// <see cref="SetReadOnly"/> turns it on.
+        /// </summary>
+        [JsonProperty("read_only")]
+        public bool ReadOnly { get; set; }
+
+        /// <summary>
         /// Whether to auto-detect an available port based on the Revit version.
         /// When true, the bridge ignores the hardcoded Port value and uses PortAllocator instead.
         /// </summary>
@@ -229,6 +238,18 @@ namespace RevitCliBridge.Models
             lock (_lock)
             {
                 Config.AllowRawExecution = enabled;
+            }
+        }
+
+        /// <summary>
+        /// Turn the read-only lock on or off at runtime without restarting the bridge.
+        /// Thread-safe: uses the same lock as Config for safe publication.
+        /// </summary>
+        public static void SetReadOnly(bool enabled)
+        {
+            lock (_lock)
+            {
+                Config.ReadOnly = enabled;
             }
         }
 
