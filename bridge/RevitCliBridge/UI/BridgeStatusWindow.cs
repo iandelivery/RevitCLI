@@ -1,4 +1,5 @@
 using RevitCliBridge;
+using RevitCliBridge.Models;
 using System;
 using System.Reflection;
 using System.Windows;
@@ -30,6 +31,7 @@ namespace RevitCliBridge
         private readonly TextBlock _statusText;
         private readonly TextBlock _detailText;
         private readonly Button _toggleButton;
+        private readonly Button _readOnlyButton;
         private readonly DispatcherTimer _timer;
 
         /// <summary>
@@ -114,6 +116,14 @@ namespace RevitCliBridge
             };
             _toggleButton.Click += OnToggleClick;
 
+            _readOnlyButton = new Button
+            {
+                MinHeight = 34,
+                Margin = new Thickness(0, 8, 0, 0),
+                FontWeight = FontWeights.SemiBold
+            };
+            _readOnlyButton.Click += OnReadOnlyClick;
+
             var author = new TextBlock
             {
                 Text = $"by {AuthorName}",
@@ -128,6 +138,7 @@ namespace RevitCliBridge
             root.Children.Add(statusRow);
             root.Children.Add(_detailText);
             root.Children.Add(_toggleButton);
+            root.Children.Add(_readOnlyButton);
             root.Children.Add(author);
 
             Content = root;
@@ -169,6 +180,19 @@ namespace RevitCliBridge
             }
         }
 
+        private void OnReadOnlyClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                CliBridgeConfigLoader.SetReadOnly(!CliBridgeConfigLoader.Config.ReadOnly);
+            }
+            catch (Exception ex)
+            {
+                CliLogger.Error($"Read-only toggle failed: {ex.Message}");
+            }
+            Refresh();
+        }
+
         /// <summary>
         /// Re-read bridge state and update every visual; safe to call repeatedly.
         /// </summary>
@@ -183,6 +207,9 @@ namespace RevitCliBridge
             int revitVersion = 0;
             try { revitVersion = CliBridgeStateManager.RevitVersion; } catch { }
 
+            bool readOnly = false;
+            try { readOnly = CliBridgeConfigLoader.Config.ReadOnly; } catch { }
+
             _statusDot.Fill = new SolidColorBrush(enabled
                 ? Color.FromRgb(0x2E, 0xA0, 0x43)
                 : Color.FromRgb(0x9E, 0x9E, 0x9E));
@@ -192,6 +219,7 @@ namespace RevitCliBridge
                 : "AI agents cannot communicate with Revit";
             _toggleButton.Content = enabled ? "Disable AI Mode" : "Enable AI Mode";
             _toggleButton.IsEnabled = true;
+            _readOnlyButton.Content = readOnly ? "Read-only: on" : "Read-only: off";
         }
     }
 }
