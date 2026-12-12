@@ -14,7 +14,7 @@ namespace RevitCliBridge.Handlers.Piping
     /// Returns paginated results with length fields in the request length
     /// unit (default mm).
     /// </summary>
-    public class GetPipesHandler : PaginatedQueryHandler<object>
+    public class GetPipesHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

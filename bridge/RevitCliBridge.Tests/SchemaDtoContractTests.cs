@@ -136,6 +136,16 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void CommandDef_SerializesReadOnly()
+        {
+            var d = new CommandDef { Name = "ping", ReadOnly = true };
+            Assert.Contains("\"read_only\":true", JsonConvert.SerializeObject(d));
+
+            var bare = new CommandDef { Name = "create_wall" };
+            Assert.Contains("\"read_only\":false", JsonConvert.SerializeObject(bare));
+        }
+
+        [Fact]
         public void CommandResponse_PlainError_HasNoRejectionField()
         {
             var json = JsonConvert.SerializeObject(CommandResponse.Error("t", "boom"));

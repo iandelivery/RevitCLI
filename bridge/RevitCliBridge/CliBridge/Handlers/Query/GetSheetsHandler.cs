@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetSheetsHandler : PaginatedQueryHandler<object>
+    public class GetSheetsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_sheets";
         public override string Description => "Retrieves all sheets in the active document";

@@ -8,7 +8,7 @@ using RevitCliBridge.HandlerSupport;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class SearchElementsHandler : PaginatedQueryHandler<object>
+    public class SearchElementsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "search_elements";
         public override string Description => "Searches elements by category and parameter value with various comparison operators";

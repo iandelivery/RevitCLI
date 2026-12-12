@@ -6,7 +6,7 @@ using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class GetSheetViewportsHandler : DocumentCommandBase
+    public class GetSheetViewportsHandler : DocumentCommandBase, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

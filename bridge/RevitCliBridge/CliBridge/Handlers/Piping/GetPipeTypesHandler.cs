@@ -12,7 +12,7 @@ namespace RevitCliBridge.Handlers.Piping
     /// Read-only command — useful for discovering the <c>pipe_type_id</c>
     /// to pass to <c>create_pipe</c>.
     /// </summary>
-    public class GetPipeTypesHandler : PaginatedQueryHandler<object>
+    public class GetPipeTypesHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_pipe_types";
         public override string Description => "Lists all pipe types available in the active document";

@@ -7,7 +7,7 @@ using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetElementLocationsHandler : DocumentCommandBase
+    public class GetElementLocationsHandler : DocumentCommandBase, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

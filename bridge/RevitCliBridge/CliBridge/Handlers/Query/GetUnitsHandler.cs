@@ -14,7 +14,7 @@ namespace RevitCliBridge.Handlers.Query
     /// project matrix is simply null then, since it is the only part that
     /// depends on one.
     /// </summary>
-    public class GetUnitsHandler : BridgeCommandBase
+    public class GetUnitsHandler : BridgeCommandBase, IReadOnlyCommand
     {
         public override string CommandName => "get_units";
         public override string Description => "Returns the active document's units per kind (what the \"project\" sentinel resolves to; null without a document), plus the canonical defaults and the units allowed per kind";

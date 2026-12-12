@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetFamilySymbolsHandler : PaginatedQueryHandler<object>
+    public class GetFamilySymbolsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_family_symbols";
         public override string Description => "Retrieves family symbols, optionally filtered by family name and/or category";

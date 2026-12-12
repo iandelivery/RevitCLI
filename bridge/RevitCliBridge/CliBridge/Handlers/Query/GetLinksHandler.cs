@@ -14,7 +14,7 @@ namespace RevitCliBridge.Handlers.Query
     /// pass its id (or exact name) as the `link` parameter of the query
     /// commands that accept one.
     /// </summary>
-    public class GetLinksHandler : PaginatedQueryHandler<object>
+    public class GetLinksHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_links";
         public override string Description => "Lists linked RVT documents placed in the active document (id, load state, path, transform)";

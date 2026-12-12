@@ -7,7 +7,7 @@ using System.Collections.Generic;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetParametersHandler : DocumentCommandBase
+    public class GetParametersHandler : DocumentCommandBase, IReadOnlyCommand
     {
         public override string CommandName => "get_parameters";
         public override string Description => "Retrieves all parameters of an element with their values and metadata";

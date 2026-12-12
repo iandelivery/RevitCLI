@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Documents
 {
-    public class DocListHandler : BridgeCommandBase
+    public class DocListHandler : BridgeCommandBase, IReadOnlyCommand
     {
         public override string CommandName => "doc_list";
         public override string Description => "Lists all open documents in Revit";

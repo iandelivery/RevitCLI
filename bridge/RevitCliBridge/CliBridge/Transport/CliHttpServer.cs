@@ -241,6 +241,14 @@ namespace RevitCliBridge.Transport
                 {
                     await HandleRawModeSetAsync(request, response);
                 }
+                else if (path == "/api/read-only" && request.HttpMethod == "GET")
+                {
+                    await HandleReadOnlyGetAsync(response);
+                }
+                else if (path == "/api/read-only" && request.HttpMethod == "POST")
+                {
+                    await HandleReadOnlySetAsync(request, response);
+                }
                 else if (path == "/api/auth/status" && request.HttpMethod == "GET")
                 {
                     await HandleAuthStatusRequestAsync(response);
@@ -491,7 +499,12 @@ namespace RevitCliBridge.Transport
 
         private async Task HandleHealthCheckAsync(HttpListenerResponse response)
         {
-            var health = new { status = "ok", timestamp = DateTime.Now.ToString("o") };
+            var health = new
+            {
+                status = "ok",
+                timestamp = DateTime.Now.ToString("o"),
+                read_only = CliBridgeConfigLoader.Config.ReadOnly
+            };
             await HttpIo.WriteJsonResponseAsync(response, health);
         }
 
@@ -564,6 +577,67 @@ namespace RevitCliBridge.Transport
                     message = enabled
                         ? "Raw execution enabled. execute_raw command is now available."
                         : "Raw execution disabled. execute_raw command is now blocked."
+                });
+            }
+            catch (Exception ex)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = $"Invalid request: {ex.Message}" });
+            }
+        }
+
+        /// <summary>
+        /// GET /api/read-only — query whether the read-only lock is currently on.
+        /// </summary>
+        private async Task HandleReadOnlyGetAsync(HttpListenerResponse response)
+        {
+            var result = new
+            {
+                read_only = CliBridgeConfigLoader.Config.ReadOnly
+            };
+            await HttpIo.WriteJsonResponseAsync(response, result);
+        }
+
+        /// <summary>
+        /// POST /api/read-only — turn the read-only lock on or off at runtime.
+        /// Request body: {"enabled": true|false}
+        /// </summary>
+        private async Task HandleReadOnlySetAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            string body = await HttpIo.ReadRequestBodyAsync(request, response);
+            if (string.IsNullOrEmpty(body) && response.StatusCode == 413) return;
+
+            try
+            {
+                var payload = JsonConvert.DeserializeObject<Dictionary<string, object>>(body);
+                if (payload == null || !payload.TryGetValue("enabled", out var enabledObj))
+                {
+                    response.StatusCode = 400;
+                    await HttpIo.WriteJsonResponseAsync(response, new { error = "Request body must contain 'enabled' field." });
+                    return;
+                }
+
+                bool enabled;
+                if (enabledObj is bool b)
+                {
+                    enabled = b;
+                }
+                else
+                {
+                    response.StatusCode = 400;
+                    await HttpIo.WriteJsonResponseAsync(response, new { error = "'enabled' must be a boolean (true/false)." });
+                    return;
+                }
+
+                CliBridgeConfigLoader.SetReadOnly(enabled);
+                CliLogger.Info($"Read-only mode changed: read_only = {enabled}");
+
+                await HttpIo.WriteJsonResponseAsync(response, new
+                {
+                    read_only = enabled,
+                    message = enabled
+                        ? "Read-only mode enabled. Write commands are now blocked."
+                        : "Read-only mode disabled. Write commands are now allowed."
                 });
             }
             catch (Exception ex)

@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetViewsHandler : PaginatedQueryHandler<object>
+    public class GetViewsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_views";
         public override string Description => "Retrieves views, optionally filtered by type, template, or template status";

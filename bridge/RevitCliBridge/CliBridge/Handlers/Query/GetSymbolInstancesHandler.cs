@@ -7,7 +7,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetSymbolInstancesHandler : PaginatedQueryHandler<object>, IViewPolicyCommand
+    public class GetSymbolInstancesHandler : PaginatedQueryHandler<object>, IViewPolicyCommand, IReadOnlyCommand
     {
         public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
 

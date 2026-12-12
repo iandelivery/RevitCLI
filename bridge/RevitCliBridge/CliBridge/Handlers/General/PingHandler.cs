@@ -5,7 +5,7 @@ using System;
 
 namespace RevitCliBridge.Handlers.General
 {
-    public class PingHandler : BridgeCommandBase
+    public class PingHandler : BridgeCommandBase, IReadOnlyCommand
     {
         public override string CommandName => "ping";
         public override string Description => "Tests bridge connectivity and returns version info";

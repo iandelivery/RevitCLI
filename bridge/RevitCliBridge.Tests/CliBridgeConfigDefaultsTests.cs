@@ -44,6 +44,16 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Constructor_ReadOnly_DefaultsToFalse()
+        {
+            Assert.False(new CliBridgeConfig().ReadOnly);
+
+            var round = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>("{\"read_only\": true}");
+            Assert.NotNull(round);
+            Assert.True(round!.ReadOnly);
+        }
+
+        [Fact]
         public void Constructor_AutoPort_DefaultsToTrue()
         {
             Assert.True(new CliBridgeConfig().AutoPort);

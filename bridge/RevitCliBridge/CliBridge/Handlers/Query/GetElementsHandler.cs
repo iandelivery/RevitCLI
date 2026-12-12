@@ -8,7 +8,7 @@ using RevitCliBridge.HandlerSupport;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetElementsHandler : PaginatedQueryHandler<object>
+    public class GetElementsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_elements";
         public override string Description => "Retrieves elements from the active document or a linked document, optionally filtered by category";

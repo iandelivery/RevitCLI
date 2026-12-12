@@ -30,6 +30,15 @@ namespace RevitCliBridge.Abstractions
         [JsonProperty("supports_dry_run")]
         public bool SupportsDryRun { get; set; }
 
+        /// <summary>
+        /// True when the command changes no model, document, view, selection,
+        /// or file (its handler carries <see cref="IReadOnlyCommand"/>). While
+        /// the bridge runs in read-only mode the router refuses every command
+        /// without the marker.
+        /// </summary>
+        [JsonProperty("read_only")]
+        public bool ReadOnly { get; set; }
+
         [JsonProperty("parameters", NullValueHandling = NullValueHandling.Ignore)]
         public CommandParamSchema[]? Parameters { get; set; }
 

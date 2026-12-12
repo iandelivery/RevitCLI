@@ -8,7 +8,7 @@ using RevitCliBridge.HandlerSupport;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class CheckViewportOverlapsHandler : DocumentCommandBase
+    public class CheckViewportOverlapsHandler : DocumentCommandBase, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

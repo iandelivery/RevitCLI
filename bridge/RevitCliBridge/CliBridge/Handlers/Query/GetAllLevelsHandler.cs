@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetAllLevelsHandler : PaginatedQueryHandler<object>
+    public class GetAllLevelsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_levels";
         public override string Description => "Retrieves all levels in the active document";

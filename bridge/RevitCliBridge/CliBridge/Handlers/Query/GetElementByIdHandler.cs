@@ -6,7 +6,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetElementByIdHandler : DocumentCommandBase
+    public class GetElementByIdHandler : DocumentCommandBase, IReadOnlyCommand
     {
         public override string CommandName => "get_element_by_id";
         public override string Description => "Retrieves an element by its ID from the active document or a linked document";
