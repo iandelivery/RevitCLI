@@ -18,7 +18,8 @@ namespace RevitCliBridge.Handlers.Documents
             new CommandParamSchema { Name = "compact", Type = "bool", Required = false, Description = "Compact the central model" },
             new CommandParamSchema { Name = "save_local_before", Type = "bool", Required = false, Description = "Save local file before synchronizing", Default = true },
             new CommandParamSchema { Name = "save_local_after", Type = "bool", Required = false, Description = "Save local file after synchronizing", Default = true },
-            new CommandParamSchema { Name = "relinquish", Type = "bool", Required = false, Description = "Relinquish borrowed elements after sync" }
+            new CommandParamSchema { Name = "relinquish", Type = "bool", Required = false, Description = "Relinquish borrowed elements after sync" },
+            new CommandParamSchema { Name = "wait_for_lock", Type = "bool", Required = false, Description = "Wait for the central model lock; false fails the sync at once when another user holds it", Default = true }
         };
 
         public override string[] Examples => new[]
@@ -40,7 +41,7 @@ namespace RevitCliBridge.Handlers.Documents
             bool relinquish = HandlerUtilities.GetBoolOrNull(parameters, "relinquish") ?? false;
 
             bool saveLocal = true;
-            if (parameters.TryGetValue("save_local", out var saveLocalObj) && saveLocalObj is not null)
+            if (parameters.TryGetValue("save_local_after", out var saveLocalObj) && saveLocalObj is not null)
             {
                 try { saveLocal = Convert.ToBoolean(saveLocalObj); }
                 catch { }
