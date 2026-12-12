@@ -38,6 +38,7 @@ namespace RevitCliBridge.Handlers
             var txName = dryRun ? $"[DRY-RUN] {name}" : name;
             _transaction = new Transaction(doc, txName);
             _transaction.Start();
+            _transaction.ConfigureFailureHandling(ResolvedFailures);
         }
 
         /// <summary>

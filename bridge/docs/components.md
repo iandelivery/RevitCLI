@@ -140,7 +140,9 @@ button — without this, the workflow freezes. Apply via
 collects every resolved error description; handlers pass it to
 `CommandResponse.Success`, which serializes it as the top-level
 `resolved_failures` field only when non-empty, so the `data` shape stays stable
-(`create_walls` is the first handler wired).
+(`create_walls` is the first handler wired). Every deleted warning is captured
+per command by `WarningCapture` and logged on the command's `command_executed`
+line as `warnings=N` and `warning_texts`.
 
 ## DryRunTransaction — Auto-Rollback
 
