@@ -23,10 +23,11 @@
 | GET  | `/api/raw-mode` | ✓ | Whether `execute_raw` is currently enabled |
 | POST | `/api/raw-mode` | ✓ | Enable/disable raw execution: `{"enabled": bool}` |
 
-**Authentication**: When `api_key` is set in config, all `/api/*` endpoints
-**except** `/api/health`, `/api/identity`, `/api/auth/status` require
-`Authorization: Bearer <api_key>`. Comparison is constant-time. Empty/null key
-disables auth (open access). Server listens on `localhost` only.
+**Authentication**: All `/api/*` endpoints **except** `/api/health`,
+`/api/identity`, `/api/auth/status` require
+`Authorization: Bearer <api_key>`. Comparison is constant-time. The bridge
+generates a key at load when the config has none, so no config value disables
+auth. Server listens on `localhost` only.
 
 **Request tracing**: Every response includes an `X-Request-Id` header. Clients
 may pass their own `X-Request-Id` to correlate; otherwise a short ID is

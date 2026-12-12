@@ -80,10 +80,11 @@ namespace RevitCliBridge.Models
 
         /// <summary>
         /// API key for authenticating CLI requests. When non-empty, all
-        /// /api/* endpoints (except /api/health and /api/identity) require
+        /// /api/* endpoints (except /api/health, /api/identity and
+        /// /api/auth/status) require
         /// an "Authorization: Bearer &lt;api_key&gt;" header.
-        /// When empty or null, authentication is disabled (legacy mode).
-        /// Auto-generated on first startup if missing from config file.
+        /// A null or empty value is replaced by a generated key when the
+        /// config loads, so authentication is never disabled by the file.
         /// </summary>
         [JsonProperty("api_key", NullValueHandling = NullValueHandling.Ignore)]
         public string? ApiKey { get; set; }
