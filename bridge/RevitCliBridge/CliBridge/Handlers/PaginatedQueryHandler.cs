@@ -35,6 +35,17 @@ namespace RevitCliBridge.Handlers
         protected abstract CommandParamSchema[] BaseParameters { get; }
 
         /// <summary>
+        /// Page size used when the caller omits <c>limit</c>.
+        /// </summary>
+        protected virtual int DefaultLimit => PagedResultBuilder.DefaultLimit;
+
+        /// <summary>
+        /// Largest page size the caller may ask for. A larger <c>limit</c> is
+        /// an error.
+        /// </summary>
+        protected virtual int MaxLimit => PagedResultBuilder.MaxLimit;
+
+        /// <summary>
         /// Final <see cref="Parameters"/> schema: BaseParameters + limit + offset.
         /// Sealed so subclasses can't accidentally drop the paging params.
         /// </summary>
@@ -43,26 +54,12 @@ namespace RevitCliBridge.Handlers
             get
             {
                 var baseParams = BaseParameters;
-                var result = new CommandParamSchema[baseParams.Length + 2];
-                var i = 0;
-                for (; i < baseParams.Length; i++)
+                var paging = PagedResultBuilder.PagingParameters(DefaultLimit, MaxLimit);
+                var result = new CommandParamSchema[baseParams.Length + paging.Length];
+                for (var i = 0; i < baseParams.Length; i++)
                     result[i] = baseParams[i];
-                result[i] = new CommandParamSchema
-                {
-                    Name = "limit",
-                    Type = "int",
-                    Required = false,
-                    Description = "Maximum number of results (page size)",
-                    Default = PagedResultBuilder.DefaultLimit
-                };
-                result[i + 1] = new CommandParamSchema
-                {
-                    Name = "offset",
-                    Type = "int",
-                    Required = false,
-                    Description = "Number of results to skip for pagination",
-                    Default = PagedResultBuilder.DefaultOffset
-                };
+                for (var i = 0; i < paging.Length; i++)
+                    result[baseParams.Length + i] = paging[i];
                 return result;
             }
         }
@@ -106,8 +103,7 @@ namespace RevitCliBridge.Handlers
 
         protected sealed override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            var (pagingError, limit, offset) = PagedResultBuilder.GetPagingParams(
-                parameters, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            var (pagingError, limit, offset) = PagedResultBuilder.GetPagingParams(parameters, DefaultLimit, MaxLimit);
             if (pagingError is not null)
                 return CommandResponse.Error(cmd.TaskId, pagingError).ToJson();
 

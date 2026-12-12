@@ -61,6 +61,31 @@ namespace RevitCliBridge.Abstractions
         }
 
         /// <summary>
+        /// The <c>limit</c> and <c>offset</c> schema entries of a paged command.
+        /// The description of <c>limit</c> states the default and the maximum,
+        /// so a caller that reads the schema sees both numbers.
+        /// </summary>
+        public static CommandParamSchema[] PagingParameters(int defaultLimit, int maxLimit) => new[]
+        {
+            new CommandParamSchema
+            {
+                Name = "limit",
+                Type = "int",
+                Required = false,
+                Description = $"Maximum number of results in one page. Default {defaultLimit}, maximum {maxLimit}.",
+                Default = defaultLimit
+            },
+            new CommandParamSchema
+            {
+                Name = "offset",
+                Type = "int",
+                Required = false,
+                Description = "Number of results to skip for pagination",
+                Default = DefaultOffset
+            }
+        };
+
+        /// <summary>
         /// Has_more trick: caller fetched <c>limit + 1</c> items. If the list
         /// contains more than <c>limit</c>, the extra tail is dropped and
         /// <c>hasMore = true</c>; otherwise <c>hasMore = false</c>. Avoids a
