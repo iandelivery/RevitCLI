@@ -131,17 +131,30 @@ The unredacted text is kept in the bridge log under `command_failed`.
 |------|------|---------|------|
 | `schema_version` | `string?` | `"1"` | Schema version for migrations |
 | `enabled` | `bool` | `true` | Auto-start on Revit launch |
-| `port` | `int` | `5000` | Fallback TCP port (1–65535) |
+| `port` | `int` | `5000` | Fallback TCP port |
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
-| `timeout_seconds` | `int` | `180` | Command timeout (min 1) |
-| `max_command_queue_size` | `int` | `100` | Max pending commands (min 1) |
+| `timeout_seconds` | `int` | `180` | Command timeout in seconds |
+| `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
-| `api_key` | `string?` | `""` | API key; empty disables auth |
+| `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |
 | `trusted_publishers` | `string[]?` | `[]` | Trusted cert subject CNs; empty = accept any valid signature |
 
-`CliBridgeConfigLoader.Config` uses double-check locking. Both Go and C# loaders
-validate port/timeout/queue ranges on load.
+`CliBridgeConfigLoader.Config` uses double-check locking. The bridge loader
+checks no range. It deserializes the file into the class and keeps each value as
+written. Invalid JSON or a wrong JSON type is the only load failure. A key that
+the file omits takes the default from the table.
+
+The Go client keeps its own copy of this config for `configure`. That copy runs
+`Validate` on load and only logs a warning (`client/internal/config/config.go`).
+
+An out-of-range value is not refused at load time, so check these before you
+start Revit (source-read):
+
+- `max_command_queue_size` of 0 or less answers 429 to every command, because
+  the queue count is always at least 0.
+- `max_request_body_size_bytes` of 0 or less answers 413 to every request body
+  that declares a length above 0.
 
 ## Example HTTP Calls
 
