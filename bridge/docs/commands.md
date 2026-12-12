@@ -38,6 +38,24 @@ its `units` envelope field.
 - Outputs round to 3 decimals; inputs are never rounded. Specs the contract
   does not convert yet report `unit_kind: "raw"`.
 
+## Pagination
+
+The list queries page instead of returning every row. Each accepts two
+optional parameters — `limit` (page size, default 500, clamped to 5000) and
+`offset` (rows to skip, default 0) — and answers with the page's `count`,
+the echoed `offset` and `limit`, and `has_more` (`true` when another page
+follows). Rows are ordered by element id, so paging with the same filter
+walks the list without repeats or gaps. A page that returns fewer rows than
+`limit` with `has_more: false` is the last page.
+
+`get_elements`, `get_element_types`, `get_family_symbols`, `get_links`,
+`search_elements`, `get_ducts`, `get_duct_types`, `get_duct_system_types`,
+`get_pipes`, `get_pipe_types`, `get_pipe_system_types`, `get_cable_trays`,
+`get_cable_tray_types`, `get_levels`, `get_sheets`, `get_views`, `get_rooms`,
+and `get_selected_elements` page this way. On a moved command `count` is the
+size of the page, not of the whole list — a caller that needs the whole list
+pages until `has_more` is `false`.
+
 ## Command Versioning
 
 Handlers expose a `Version` property (default `"v1"` via `BridgeCommandBase`).

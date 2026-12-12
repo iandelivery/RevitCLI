@@ -7,13 +7,16 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetViewsHandler : DocumentCommandBase
+    public class GetViewsHandler : PaginatedQueryHandler<object>
     {
         public override string CommandName => "get_views";
         public override string Description => "Retrieves views, optionally filtered by type, template, or template status";
         public override string Category => "Query";
 
-        public override CommandParamSchema[] Parameters => new[]
+        protected override string ItemsProperty => "views";
+        protected override string SuccessMessage(int count) => $"Retrieved {count} views.";
+
+        protected override CommandParamSchema[] BaseParameters => new[]
         {
             new CommandParamSchema { Name = "type", Type = "string", Required = false, Description = "View type filter (e.g. 'FloorPlan', 'Section', 'ThreeD')" },
             new CommandParamSchema { Name = "template", Type = "string", Required = false, Description = "View template name filter" },
@@ -27,25 +30,23 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_views\", \"parameters\": { \"is_template\": true } }"
         };
 
-        protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
-
             string? viewType = HandlerUtilities.GetStringOrNull(parameters, "type");
             string? templateName = HandlerUtilities.GetStringOrNull(parameters, "template");
             bool? isTemplate = null;
             if (parameters.TryGetValue("is_template", out var isTplVal) && isTplVal is not null)
                 isTemplate = Convert.ToBoolean(isTplVal);
 
-            var collector = new FilteredElementCollector(doc)
-                .OfClass(typeof(View));
-
-            var views = collector
+            return new FilteredElementCollector(doc)
+                .OfClass(typeof(View))
                 .Cast<View>()
                 .Where(v => !v.IsTemplate || isTemplate == true)
                 .Where(v => MatchesViewType(v, viewType))
                 .Where(v => MatchesTemplate(v, doc, templateName))
                 .Where(v => isTemplate is null || v.IsTemplate == isTemplate.Value)
-                .Select(v => new
+                .OrderBy(v => ElementIdCompat.ValueOf(v.Id))
+                .Select(v => (object)new
                 {
                     id = ElementIdCompat.ValueOf(v.Id),
                     name = v.Name,
@@ -56,15 +57,6 @@ namespace RevitCliBridge.Handlers.Query
                         : ElementIdCompat.ValueOf(v.ViewTemplateId)
                 })
                 .ToList();
-
-            var result = new
-            {
-                count = views.Count,
-                views = views
-            };
-
-            return CommandResponse.Success(cmd.TaskId, result,
-                $"Retrieved {views.Count} views.").ToJson();
         }
 
         private bool MatchesViewType(View view, string? viewType)

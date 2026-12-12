@@ -2,20 +2,29 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
-using RevitCliBridge.Handlers.Parameters;
+using RevitCliBridge.Units;
 using System.Collections.Generic;
 using System.Linq;
-using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetRoomsHandler : DocumentCommandBase
+    public class GetRoomsHandler : PaginatedQueryHandler<object>
     {
+        private static readonly IReadOnlyDictionary<string, string> FieldKinds =
+            new Dictionary<string, string>
+            {
+                ["area"] = UnitKinds.Area
+            };
+
         public override string CommandName => "get_rooms";
         public override string Description => "Retrieves rooms, optionally filtered by level";
         public override string Category => "Query";
+        public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
 
-        public override CommandParamSchema[] Parameters => new[]
+        protected override string ItemsProperty => "rooms";
+        protected override string SuccessMessage(int count) => $"Retrieved {count} rooms.";
+
+        protected override CommandParamSchema[] BaseParameters => new[]
         {
             new CommandParamSchema { Name = "level_id", Type = "int", Required = false, Description = "Level element ID to filter rooms by" }
         };
@@ -26,45 +35,26 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_rooms\", \"parameters\": { \"level_id\": 3001 } }"
         };
 
-        protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
-
             int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
 
-            var collector = new FilteredElementCollector(doc)
+            return new FilteredElementCollector(doc)
                 .OfCategory(BuiltInCategory.OST_Rooms)
-                .WhereElementIsNotElementType();
-
-            if (levelId.HasValue)
-            {
-                var level = doc.GetElement(ElementIdCompat.FromValue(levelId.Value)) as Level;
-                if (level is not null)
-                    collector = collector.OfCategory(BuiltInCategory.OST_Rooms);
-            }
-
-            var rooms = collector
+                .WhereElementIsNotElementType()
                 .Cast<Room>()
                 .Where(r => r.Area > 0)
                 .Where(r => !levelId.HasValue || ElementIdCompat.ValueOf(r.LevelId) == levelId.Value)
-                .Select(r => new
+                .OrderBy(r => ElementIdCompat.ValueOf(r.Id))
+                .Select(r => (object)new
                 {
                     id = ElementIdCompat.ValueOf(r.Id),
                     name = r.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? r.Name,
                     number = r.Number,
                     level_id = ElementIdCompat.ValueOf(r.LevelId),
-                    area = UnitContracts.FromInternal(UnitKinds.Area,
-                        ParameterUnits.UnitFor(cmd.ResolvedUnits, UnitKinds.Area), r.Area)
+                    area = r.Area
                 })
                 .ToList();
-
-            var result = new
-            {
-                count = rooms.Count,
-                rooms = rooms
-            };
-
-            return CommandResponse.Success(cmd.TaskId, result,
-                $"Retrieved {rooms.Count} rooms.").ToJson();
         }
     }
 }

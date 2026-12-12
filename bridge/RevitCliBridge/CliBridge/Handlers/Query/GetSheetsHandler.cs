@@ -7,28 +7,29 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetSheetsHandler : DocumentCommandBase
+    public class GetSheetsHandler : PaginatedQueryHandler<object>
     {
         public override string CommandName => "get_sheets";
         public override string Description => "Retrieves all sheets in the active document";
         public override string Category => "Query";
 
-        public override CommandParamSchema[] Parameters => Array.Empty<CommandParamSchema>();
+        protected override string ItemsProperty => "sheets";
+        protected override string SuccessMessage(int count) => $"Retrieved {count} sheets.";
+
+        protected override CommandParamSchema[] BaseParameters => Array.Empty<CommandParamSchema>();
 
         public override string[] Examples => new[]
         {
             "{ \"command\": \"get_sheets\", \"parameters\": {} }"
         };
 
-        protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
-
-            var collector = new FilteredElementCollector(doc)
-                .OfClass(typeof(ViewSheet));
-
-            var sheets = collector
+            return new FilteredElementCollector(doc)
+                .OfClass(typeof(ViewSheet))
                 .Cast<ViewSheet>()
-                .Select(s => new
+                .OrderBy(s => ElementIdCompat.ValueOf(s.Id))
+                .Select(s => (object)new
                 {
                     id = ElementIdCompat.ValueOf(s.Id),
                     name = s.Name,
@@ -37,15 +38,6 @@ namespace RevitCliBridge.Handlers.Query
                     viewport_count = s.GetAllViewports().Count
                 })
                 .ToList();
-
-            var result = new
-            {
-                count = sheets.Count,
-                sheets = sheets
-            };
-
-            return CommandResponse.Success(cmd.TaskId, result,
-                $"Retrieved {sheets.Count} sheets.").ToJson();
         }
     }
 }
