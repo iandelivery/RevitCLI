@@ -198,12 +198,15 @@ handler returned: ok or fail), `revitPc`, `httpPc`, `stream` (the frames sent, i
   write, so that transient is not a finding here and is not covered.
 - Not covered: `TaskRegistry.CreateTask` overwriting a task when a client reuses a `task_id`,
   the `FindByRequestId` dedup lookup (`TaskRegistry.cs:79-88`) which is itself a check-then-act
-  across two requests with one `X-Request-Id`, `CleanupOldTasks`, the queue-full path in
-  `CliHttpServer.cs:318-338` (the task is created at `:318` before the 429 at `:332-338` and is
-  never enqueued, so it stays pending with no `CompletedAt` and is never cleaned up), concurrent
+  across two requests with one `X-Request-Id`, `CleanupOldTasks`, concurrent
   writes to one SSE `OutputStream` from the heartbeat task and the HTTP thread, and
   `SetProgress` after a terminal state (no guard at `TaskStateMachine.cs:47-55`, but handlers
-  call it only inside `Handle`).
+  call it only inside `Handle`). The JSON path's queue-full order was fixed by PR #245
+  (2026-12-12): `CliHttpServer.cs` now answers the 429 BEFORE `CreateTask`, so a refused
+  request leaves no task and stores no request id (live-proven: the 429's task_id answers
+  404, and a retry with the same `X-Request-Id` submits fresh). The SSE path still has a
+  variant of the old bug when the client disconnects after task creation but before the
+  enqueue (`SseExecuteHandler.cs` — tracked in issue #250).
 - A pass covers this model and these bounds, not the whole bridge.
 
 ## Can the check still fail?

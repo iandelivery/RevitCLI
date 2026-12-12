@@ -42,7 +42,17 @@
 - `--request-id` dedup — a repeated `X-Request-Id` replays the retained
   task's status (terminal included) as plain JSON (200,
   `application/json`, no frames) without re-executing; the bridge logs
-  `request_dedup request_id=<id> task_id=<tid>`.
+  `request_dedup request_id=<id> task_id=<tid>`. Only ACCEPTED requests
+  store the id: since PR #245 a queue-full answer on the JSON path
+  (`POST /api/execute`, 429 `Command queue is full (N). Try again
+  later.`) creates no task and stores no request id, so the 429 body's
+  `task_id` answers 404 at `GET /api/task/{id}` (live 2026-12-12 at the
+  default cap 100: hold + 100 pings → the 101st answers 429, its
+  task_id 404s, `/api/status` shows no extra task), and a retry with the
+  same `X-Request-Id` submits fresh instead of replaying a snapshot.
+  Before #245 the JSON path created the task before the cap check, so
+  the 429's task_id answered 200 `pending` forever and the retry
+  replayed it.
 - Timeout semantics — a command exceeding its budget terminates as
   `failed` with `"Revit API execution timed out."` (client exit 3).
   `--timeout` travels as `timeout_seconds` and is enforced by the

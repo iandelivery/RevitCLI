@@ -191,7 +191,17 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   harness opened (read-only file or writable copy). The `IsModifiable`
   guards in `doc_open`/`doc_save`/`doc_save_as`/`doc_sync` therefore
   never fired in any drive; do not claim they protect anything until a
-  drive shows one firing.
+  drive shows one firing. Unlike that guard, `doc_sync`'s `IsWorkshared`
+  refusal DOES fire and was live-proven 2026-12-12 (PR #242): on the
+  non-workshared sample, `doc_sync --wait_for_lock false` exits 4
+  `Document is not workshared. Synchronize with central requires a
+  workshared document.` — which proves the flag passes the client
+  (before #242 the client exited 1 `unknown parameter '--wait_for_lock'`
+  because the handler read keys its schema did not declare). Since #242
+  the schema lists six parameters (`save_local_after` wired to the save
+  switch, `wait_for_lock` declared default true); `compact` and
+  `save_local_before` remain declared-but-unread (issue #246), and four
+  other handlers read undeclared keys (issue #247).
 - `search_elements` matches enum-backed parameters by label AND number
   (live 2026-12-06, `--category OST_Walls`, wall `Structural`: `eq "No"`
   → 45, `eq "Yes"` → 11, `eq "0"` → 45 — the matcher compares

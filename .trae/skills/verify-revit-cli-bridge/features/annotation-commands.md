@@ -286,6 +286,22 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   dimension: …`) is sanitized by `CommandResponse.Error` since PR #226 —
   file paths collapse to basenames, and `document_mismatch` is the
   deliberate exception (paths verbatim).
+- `create_dimensions` refusal surface (PR #244, live 2026-12-12) — the
+  first catch names `Autodesk.Revit.Exceptions.ApplicationException` (the
+  base of the `ArgumentException` Revit documents for `NewDimension`), so
+  a Revit refusal answers exit 4 `The grid references could not be used
+  for a dimension in this view. Use a plan view where all grids are
+  visible and parallel.` instead of `Failed to create dimension: <Revit
+  text>`. The refusal itself was NOT reproduced live in the rac sample:
+  a hidden grid is still accepted as a reference (auto and explicit
+  line both exit 0 — undo after each), and single-reference or non-grid
+  inputs are refused by earlier guards (`Provide at least two
+  element_ids referencing grid lines.` / `Element with ID … is not a
+  Grid element.`). The CONTROL is stable: `--element_ids
+  195169,195169` (duplicate id) throws `ArgumentsInconsistentException
+  … ShortCurveTolerance` at `Line.CreateBound` BEFORE the try —
+  `Command 'create_dimensions' failed: …` with a stack in
+  `error_details`, unchanged by #244 (duplicate-id guard: issue #249).
 - `create_dimensions --dry-run` used to fail (exit 4,
   `InvalidObjectException ... its creation was undone`) because the
   handler read `dimension.Id` after the rollback; PR #140 builds the

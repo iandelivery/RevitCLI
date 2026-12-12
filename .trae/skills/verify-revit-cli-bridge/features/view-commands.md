@@ -42,7 +42,13 @@ schedules and browser rows fall to the generic refusal.
   structural_plan, area_plan, section, 3d.` (live order 2026-12-08,
   `CreateViewHandler.cs:84`);
   missing/bad level → `Failed to create view. Check level_id and view
-  type.`. A taken
+  type.`. Since PR #243 a `template_id` that names no view template —
+  an unknown id or an element that is not a template — refuses with
+  exit 4 `Element with ID <id> is not a view template.` (live
+  2026-12-12 for 999999999 and for the level id 311, on create_view
+  and duplicate_view alike; the rollback leaves no view behind —
+  get_views count unchanged) where it used to exit 0 and create the
+  view without the template. A taken
   `name` is swallowed by Revit (`Level 1(1)`), unlike `duplicate_view`.
   Dry-run: `dry_run:true`, `[DRY-RUN] View validated and rolled back.`,
   and the result still carries the rolled-back `element_id`, `name` and
@@ -203,6 +209,9 @@ foreach ($t in 'plan','ceiling_plan','structural_plan','area_plan','section','3d
 }
 Run "cv-dry"   ($U + @("create_view","--type","plan","--level_id","311","--dry-run"))   # dry_run true, "[DRY-RUN] View validated and rolled back."
 Run "cv-bad"   ($U + @("create_view","--type","plan"))                                  # "Failed to create view. Check level_id and view type."
+Run "cv-tpl-bad"  ($U + @("create_view","--type","plan","--level_id","311","--template_id","999999999"))   # exit 4 "Element with ID 999999999 is not a view template." (no view left, PR #243)
+Run "cv-tpl-lvl"  ($U + @("create_view","--type","plan","--level_id","311","--template_id","311"))         # exit 4 "Element with ID 311 is not a view template." (a level, not a template)
+Run "dup-tpl-bad" ($U + @("duplicate_view","--view_id","312","--template_id","999999999"))                # exit 4, same refusal (PR #243)
 Run "avt-name" ($U + @("apply_view_template","--template_name","Architectural Elevation","--view_type","Elevation"))   # exit 0, template_id 9605, total 4
 Run "avt-all"   ($U + @("apply_view_template","--template_id","9599","--all_non_template","true"))                     # exit 0, rows for every non-template view
 Run "avt"      ($U + @("apply_view_template","--template_id","9599","--view_ids","<NEW_CEILING_PLAN_ID>"))   # typed int[] flag works (raw -j with "view_ids":[...] is equivalent) — success_count 1
