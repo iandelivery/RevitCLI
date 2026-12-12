@@ -129,6 +129,13 @@ function Run([string]$name, [string[]]$cliArgs) {
 }
 ```
 
+Since PR #252 a paged command with a cut page prints one stderr line
+(`has_more: true. Run again with --offset <offset+count> …`); the `Run`
+helper merges both streams, so that line lands in the transcript of any
+driven paged command against a real bridge — expected content, not
+noise. Against the mock the served schemas never produce `has_more`, so
+mock drives stay silent.
+
 The strongest oracle: the mock's `completed` result **echoes the exact
 request payload** — parameters, top-level `units`, `dry_run`, `request_id` —
 and `bridge.log` records **two lines per HTTP request** (one with the
