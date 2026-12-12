@@ -323,6 +323,15 @@ namespace RevitCliBridge.Transport
 
             bool asyncMode = input.Async ?? false;
 
+            var config = CliBridgeConfigLoader.Config;
+            if (TaskRegistry.CommandQueue.Count >= config.MaxCommandQueueSize)
+            {
+                response.StatusCode = 429;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, $"Command queue is full ({config.MaxCommandQueueSize}). Try again later."));
+                return;
+            }
+
             var taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command);
             taskInfo.RequestId = requestId;
 
@@ -336,15 +345,6 @@ namespace RevitCliBridge.Transport
                 Units = input.Units,
                 ExpectedDocument = input.ExpectedDocument
             };
-
-            var config = CliBridgeConfigLoader.Config;
-            if (TaskRegistry.CommandQueue.Count >= config.MaxCommandQueueSize)
-            {
-                response.StatusCode = 429;
-                await HttpIo.WriteJsonResponseAsync(response,
-                    CommandResponse.Error(input.TaskId, $"Command queue is full ({config.MaxCommandQueueSize}). Try again later."));
-                return;
-            }
 
             TaskRegistry.CommandQueue.Enqueue(queuedCommand);
 
