@@ -8,6 +8,7 @@ using System.Reflection;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Discovery;
 using RevitCliBridge.Hosting;
+using RevitCliBridge.Models;
 namespace RevitCliBridge
 {
     /// <summary>
@@ -161,6 +162,13 @@ namespace RevitCliBridge
             bool success = true;
             try
             {
+                if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
+                {
+                    success = false;
+                    return CommandResponse.Error(queuedCommand.TaskId,
+                        $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.").ToJson();
+                }
+
                 return handler.Handle(app, queuedCommand);
             }
             catch (Exception ex)
