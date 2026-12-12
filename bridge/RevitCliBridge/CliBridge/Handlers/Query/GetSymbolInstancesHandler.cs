@@ -7,7 +7,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetSymbolInstancesHandler : DocumentCommandBase, IViewPolicyCommand
+    public class GetSymbolInstancesHandler : PaginatedQueryHandler<object>, IViewPolicyCommand
     {
         public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
 
@@ -15,7 +15,15 @@ namespace RevitCliBridge.Handlers.Query
         public override string Description => "Retrieves all instances of a specific family symbol";
         public override string Category => "Query";
 
-        public override CommandParamSchema[] Parameters => new[]
+        private int _symbolId;
+        private FamilySymbol? _symbol;
+        private ElementId? _viewId;
+
+        protected override string ItemsProperty => "instances";
+        protected override string SuccessMessage(int count) =>
+            $"Found {count} instance(s) of symbol '{_symbol?.Name}'.";
+
+        protected override CommandParamSchema[] BaseParameters => new[]
         {
             new CommandParamSchema { Name = "symbol_id", Type = "int", Required = true, Description = "FamilySymbol element ID" },
             new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "View element ID to scope the search" }
@@ -27,9 +35,8 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_symbol_instances\", \"parameters\": { \"symbol_id\": 12345, \"view_id\": 67890 } }"
         };
 
-        protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        protected override string? PreQuery(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-
             int? symbolId = HandlerUtilities.GetIntOrNull(parameters, "symbol_id");
             if (symbolId is null)
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: symbol_id.").ToJson();
@@ -38,8 +45,8 @@ namespace RevitCliBridge.Handlers.Query
             if (symbolElem is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element with ID {symbolId.Value} not found.").ToJson();
 
-            var symbol = symbolElem as FamilySymbol;
-            if (symbol is null)
+            _symbol = symbolElem as FamilySymbol;
+            if (_symbol is null)
                 return CommandResponse.Error(cmd.TaskId, $"Element {symbolId.Value} is not a FamilySymbol.").ToJson();
 
             if (!HandlerUtilities.TryResolveOptionalView(doc, parameters, ViewPolicy.AnyPrintableView,
@@ -47,47 +54,38 @@ namespace RevitCliBridge.Handlers.Query
                 return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, view, failure,
                     () => $"View '{view!.Name}' ({view.ViewType}) is not a printable view.").ToJson();
 
-            FilteredElementCollector collector;
-            if (view is not null)
-            {
-                collector = new FilteredElementCollector(doc, view.Id);
-            }
-            else
-            {
-                collector = new FilteredElementCollector(doc);
-            }
+            _symbolId = symbolId.Value;
+            _viewId = view?.Id;
+            return null;
+        }
 
-            var matched = collector
+        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        {
+            var collector = _viewId is not null
+                ? new FilteredElementCollector(doc, _viewId)
+                : new FilteredElementCollector(doc);
+
+            return collector
                 .OfClass(typeof(FamilyInstance))
-                .Cast<FamilyInstance>();
-
-            var instances = new List<object>();
-            foreach (var inst in matched)
-            {
-                if (ElementIdCompat.ValueOf(inst.Symbol.Id) == symbolId.Value)
+                .Cast<FamilyInstance>()
+                .Where(i => ElementIdCompat.ValueOf(i.Symbol.Id) == _symbolId)
+                .OrderBy(i => ElementIdCompat.ValueOf(i.Id))
+                .Select(i => (object)new
                 {
-                    instances.Add(new
-                    {
-                        element_id = ElementIdCompat.ValueOf(inst.Id),
-                        name = inst.Name,
-                        category = inst.Category?.Name,
-                        level_id = inst.LevelId is { } levelId
-                            ? ElementIdCompat.ValueOf(levelId) : -1
-                    });
-                }
-            }
+                    element_id = ElementIdCompat.ValueOf(i.Id),
+                    name = i.Name,
+                    category = i.Category?.Name,
+                    level_id = i.LevelId is { } levelId
+                        ? ElementIdCompat.ValueOf(levelId) : -1
+                })
+                .ToList();
+        }
 
-            var result = new
-            {
-                symbol_id = symbolId.Value,
-                symbol_name = symbol.Name,
-                family_name = symbol.Family?.Name,
-                count = instances.Count,
-                instances = instances
-            };
-
-            return CommandResponse.Success(cmd.TaskId, result,
-                $"Found {instances.Count} instance(s) of symbol '{symbol.Name}'.").ToJson();
+        protected override void MergeExtraFields(Dictionary<string, object> result, Dictionary<string, object> parameters)
+        {
+            result["symbol_id"] = _symbolId;
+            result["symbol_name"] = _symbol?.Name ?? string.Empty;
+            result["family_name"] = _symbol?.Family?.Name!;
         }
     }
 }
