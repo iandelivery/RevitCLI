@@ -88,6 +88,15 @@ handlers that read only pre-existing elements after the commit are pinned in
 `DryRunCommitTests.PinnedSafe`, each with the reason they are safe. A second
 rule fails when a pin no longer matches a handler, so the list cannot go stale.
 
+`PagedHandlerTests` holds the paging rule: a command with category `Query`
+derives from `PaginatedQueryHandler`, unless it is one of the exceptions in
+`PagedHandlerTests.UnpagedQueryCommands`, each with the reason it returns one
+object or one row per requested id. `select_elements` has category `UI`, so
+it has its own entry in `PagedOutsideQuery`. A second rule fails when an
+exception no longer matches an unpaged command, so the list cannot go stale.
+The test reads the category from the compiled getter, so a new list handler
+that returns every row fails before review.
+
 ## Coverage strategy
 
 The 80% coverage target applies to **critical pure-logic components** — the
