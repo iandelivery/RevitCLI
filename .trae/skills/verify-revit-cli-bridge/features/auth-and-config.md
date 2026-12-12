@@ -58,6 +58,30 @@
   body must contain 'enabled' field.", `{"enabled":"maybe"}` → "'enabled'
   must be a boolean (true/false).", malformed JSON → "Invalid request:
   {parser message}". No body at all is http.sys 411, not a bridge answer.
+- Read-only lock — a session flag (config key `read_only`, default
+  false; runtime setter `SetReadOnly`; resets on Revit restart like
+  raw-mode). While on, the router refuses EVERY command whose handler
+  lacks the `IReadOnlyCommand` marker before any handler runs:
+  `Command '<name>' is blocked: the bridge is in read-only mode.`
+  (client exit 4, logged as a failure). 31 read handlers carry the
+  marker (ping, document_info, doc_list, get_units, search_elements,
+  check_sheet_bounds, check_viewport_overlaps, and the get_* list
+  commands); `execute_raw`, `batch`, every create/modify/delete, the
+  doc_* mutators, exports, and view-state commands (`set_active_view`,
+  `zoom_to_fit`) have no marker and are blocked — even with raw-mode
+  enabled and under `--dry-run`. Routes mirror raw-mode: `GET
+  /api/read-only` → `{read_only}` (Bearer); `POST {"enabled":bool}` →
+  `{read_only,message}` ("Read-only mode enabled. Write commands are now
+  blocked." / "Read-only mode disabled. Write commands are now allowed.");
+  `/api/health` carries `read_only`; every CommandDef publishes
+  `read_only` (schema). Client: `read-only [--enable | --disable]`
+  (builtin, GET when bare). The status window has a second toggle button
+  (`Read-only: on/off`, UI\BridgeStatusWindow.cs — the SetReadOnly path
+  is sync config, no ExternalEvent). The lock is advisory: any client
+  that can run commands can POST it off; it stops a drifting read-only
+  agent, not content-driven instruction (live 2026-12-12: enable →
+  ping/get_levels exit 0, execute_raw exit 4 blocked, health
+  read_only:true, batch exit 4 blocked; disable → execute_raw exit 0).
 - Client `configure` sub-commands — only `setup`, `teardown`, `check`,
   `port` (there is no `configure set/get`; anything else → exit 1
   "Unknown configure sub-command"). `configure check` is read-only:
@@ -112,6 +136,17 @@ Run "mode-query-off" ($U + @("raw-mode"))                             # {"allow_
 Run "raw-refused" ($U + @("execute_raw","--code","return 6*7;"))   # exit 4, refusal message
 Run "mode-on"  ($U + @("raw-mode","--enable"))                     # restore the session state
 Run "raw-restored" ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0, result = open doc title
+
+# read-only lock cycle (live 2026-12-12):
+Run "ro-on"      ($U + @("read-only","--enable"))                       # exit 0, "Read-only mode enabled..."
+Run "ro-query"   ($U + @("read-only"))                                  # {"read_only": true}
+Run "ro-ping"    ($U + @("ping"))                                       # exit 0 (marker)
+Run "ro-levels"  ($U + @("get_levels"))                                 # exit 0 (marker)
+Run "ro-raw"     ($U + @("execute_raw","--code","return doc.Title;"))   # exit 4 "...is blocked: the bridge is in read-only mode."
+Run "ro-health"  — Invoke-RestMethod "$B/api/health"                    # read_only true
+Run "ro-off"     ($U + @("read-only","--disable"))                      # exit 0, "Read-only mode disabled..."
+Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again
+& $cli @($U + @("read-only","--enable","--disable"))                    # exit 1, mutually exclusive (zero HTTP)
 
 # read-only configure sub-commands (no --pid needed; they never write):
 Run "configure-check" (@("configure","check"))        # instances + add-ins + Connectivity + data paths

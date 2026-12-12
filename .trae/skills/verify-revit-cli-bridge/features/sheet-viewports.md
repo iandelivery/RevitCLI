@@ -3,13 +3,27 @@
 ## Sub-features
 
 - Read — `get_sheets` (id, sheet_number, name, viewport_count,
-  is_placeholder), `get_views [--type --template --is_template]` (id,
+  is_placeholder; since PR #231 PAGED — count is the page size and the
+  envelope gains offset/limit/has_more, default limit 500, rows ordered
+  by id; live 2026-12-12: 6 sheets flagless `has_more:false`),
+  `get_views [--type --template --is_template]` (id,
   name, view_type, is_template, template_id — includes
   DrawingSheet/ProjectBrowser/SystemBrowser rows that can never be
   placed; view TEMPLATES are hidden unless `--is_template true`, rac has
-  nine), `get_sheet_viewports --sheet_id` (per viewport:
+  nine; also PAGED since #231 — live: `--limit 2` → count 2,
+  has_more true, `--offset 2` walks distinct id-ordered rows),
+  `get_family_symbols` (paged since long before #231), and
+  `get_symbol_instances --symbol_id [--view_id]` (since PR #232 PAGED:
+  envelope gains offset/limit/has_more, count is the page size, rows
+  ordered by element id; `symbol_id`/`symbol_name`/`family_name` still
+  top-level via MergeExtraFields; the view guard refuses with the full
+  `rejection` object exactly as before — live 2026-12-12: view_id 230
+  ProjectBrowser → exit 4 kind Product reason NotPrintable with the
+  caller's task id),
+  `get_sheet_viewports --sheet_id` (per viewport:
   view_id/view_name/view_type, viewport_id, pinned, box/center/label in
-  request length units).
+  request length units — deliberately NOT paged, no offset/limit keys,
+  live 2026-12-12; `check_sheet_bounds` likewise stays whole-sheet).
 - Place — `place_on_sheet --sheet_id --views '[{view_id, x?, y?}]'`
   (nested object array; x/y default to `sheet.Origin`, both-or-neither;
   unit_kind length). Result `{sheet_id,count,placed[{view_id,

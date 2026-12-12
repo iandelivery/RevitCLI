@@ -271,6 +271,21 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 
 ## Gotchas
 
+- Failure preprocessor echoes (PR #219-era behavior, #228 logging; live
+  2026-12-12) — when Revit's failure preprocessor resolves problems
+  during the transaction, the success response gains a top-level
+  `resolved_failures` array and the message the suffix
+  ` Revit auto-resolved N error(s), see resolved_failures.` (only when
+  non-empty — clean successes keep the exact message and no field).
+  Warnings the preprocessor dismissed are LOG-ONLY: the bridge log's
+  `command_executed` line for that task carries
+  `warnings=N warning_texts=…` (deduplicated; e.g. the 2026-12-12
+  `RoomNotEnclosed` probe logged `warnings=1 warning_texts="… is not in
+  a properly enclosed region"` while a clean run logs
+  `warnings=0 warning_texts=`). Error text (e.g. `Failed to create
+  dimension: …`) is sanitized by `CommandResponse.Error` since PR #226 —
+  file paths collapse to basenames, and `document_mismatch` is the
+  deliberate exception (paths verbatim).
 - `create_dimensions --dry-run` used to fail (exit 4,
   `InvalidObjectException ... its creation was undone`) because the
   handler read `dimension.Id` after the rollback; PR #140 builds the
