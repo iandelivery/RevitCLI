@@ -42,6 +42,75 @@ func captureStderr(t *testing.T, fn func()) string {
 	return string(data)
 }
 
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stdout
+	os.Stdout = w
+	fn()
+	w.Close()
+	os.Stdout = orig
+	data, _ := io.ReadAll(r)
+	return string(data)
+}
+
+func TestHandleSSEEvent_HasMoreWarnsOnStderr(t *testing.T) {
+	cases := []struct {
+		name string
+		data string
+		want string
+	}{
+		{"cut page", `{"result":{"status":"completed","data":{"count":1,"offset":0,"limit":1,"has_more":true}}}`, "has_more: true. Run again with --offset 1 for the next page."},
+		{"last page", `{"result":{"status":"completed","data":{"count":1,"offset":0,"limit":1,"has_more":false}}}`, ""},
+		{"no numbers", `{"result":{"status":"completed","data":{"has_more":true}}}`, "has_more: true. Run again with a higher --offset for the next page."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := NewSseClient("http://127.0.0.1:1")
+			lastProgress := -1
+			var code int
+			var done bool
+			var stdout string
+			stderr := captureStderr(t, func() {
+				stdout = captureStdout(t, func() {
+					code, done = c.handleSSEEvent("completed", tc.data, &lastProgress)
+				})
+			})
+			if code != ExitSuccess || !done {
+				t.Fatalf("expected exit %d and a terminal event, got %d and %v", ExitSuccess, code, done)
+			}
+			if !strings.Contains(stdout, `"data"`) {
+				t.Fatalf("expected stdout to carry the result JSON, got %q", stdout)
+			}
+			if !strings.Contains(stderr, tc.want) {
+				t.Fatalf("expected stderr to contain %q, got %q", tc.want, stderr)
+			}
+			if tc.want == "" && stderr != "" {
+				t.Fatalf("expected empty stderr on the last page, got %q", stderr)
+			}
+		})
+	}
+}
+
+func TestHandleLegacyResponse_HasMoreWarnsOnStderr(t *testing.T) {
+	resp := newLegacyResponse(t, http.StatusOK, `{"task_id":"t1","status":"completed","message":"Retrieved 2 items.","data":{"count":2,"offset":2,"limit":2,"has_more":true}}`)
+	c := NewSseClient("http://127.0.0.1:1")
+	var code int
+	stderr := captureStderr(t, func() {
+		code, _ = c.handleLegacyResponse(resp)
+	})
+	if code != ExitSuccess {
+		t.Fatalf("expected exit %d, got %d", ExitSuccess, code)
+	}
+	want := "has_more: true. Run again with --offset 4 for the next page."
+	if !strings.Contains(stderr, want) {
+		t.Fatalf("expected stderr to contain %q, got %q", want, stderr)
+	}
+}
+
 func TestHandleLegacyResponse_UnauthorizedWithoutStatusExitsConnect(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
