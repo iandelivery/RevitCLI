@@ -56,6 +56,11 @@ A `limit` outside 1 to 5000, a negative `offset`, or a value that is not an
 integer, such as `5o0`, fails the command. The error names the parameter, the
 accepted range, and the value received, and the client exits with code 4.
 
+A page is also cut when its rows weigh more than 4 MiB of JSON. A cut page
+answers `has_more: true`, and the next page starts at `offset + count`. The
+first row of a page always stays. The config key `max_page_size_bytes` sets
+the budget.
+
 `get_elements`, `get_element_types`, `get_family_symbols`, `get_links`,
 `search_elements`, `get_ducts`, `get_duct_types`, `get_duct_system_types`,
 `get_pipes`, `get_pipe_types`, `get_pipe_system_types`, `get_cable_trays`,

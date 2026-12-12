@@ -120,6 +120,7 @@ The unredacted text is kept in the bridge log under `command_failed`.
   "auto_port": true,
   "timeout_seconds": 180,
   "max_command_queue_size": 100,
+  "max_page_size_bytes": 4194304,
   "allow_raw_execution": true,
   "api_key": "",
   "allow_unsigned_plugins": false,
@@ -135,6 +136,7 @@ The unredacted text is kept in the bridge log under `command_failed`.
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
 | `timeout_seconds` | `int` | `180` | Command timeout (min 1) |
 | `max_command_queue_size` | `int` | `100` | Max pending commands (min 1) |
+| `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true` |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
 | `api_key` | `string?` | `""` | API key; empty disables auth |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |

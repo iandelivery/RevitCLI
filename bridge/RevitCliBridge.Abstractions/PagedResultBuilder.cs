@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
+using Newtonsoft.Json;
 
 namespace RevitCliBridge.Abstractions
 {
@@ -65,17 +67,18 @@ namespace RevitCliBridge.Abstractions
 
         /// <summary>
         /// The <c>limit</c> and <c>offset</c> schema entries of a paged command.
-        /// The description of <c>limit</c> states the default and the maximum,
-        /// so a caller that reads the schema sees both numbers.
+        /// The description of <c>limit</c> states the default, the maximum,
+        /// and the byte budget that cuts a page, so a caller that reads the
+        /// schema sees all three numbers.
         /// </summary>
-        public static CommandParamSchema[] PagingParameters(int defaultLimit, int maxLimit) => new[]
+        public static CommandParamSchema[] PagingParameters(int defaultLimit, int maxLimit, long maxPageBytes) => new[]
         {
             new CommandParamSchema
             {
                 Name = "limit",
                 Type = "int",
                 Required = false,
-                Description = $"Maximum number of results in one page. Default {defaultLimit}, maximum {maxLimit}.",
+                Description = $"Maximum number of results in one page. Default {defaultLimit}, maximum {maxLimit}. A page larger than {DescribeBytes(maxPageBytes)} of JSON is cut and answers has_more true.",
                 Default = defaultLimit
             },
             new CommandParamSchema
@@ -109,6 +112,40 @@ namespace RevitCliBridge.Abstractions
                 HasMore = offset + items.Count < all.Count
             };
         }
+
+        /// <summary>
+        /// Drops rows from the end of <paramref name="page"/> while its rows
+        /// weigh more than <paramref name="budgetBytes"/> as UTF-8 JSON. The
+        /// first row always stays, so a row larger than the budget is still
+        /// returned. A dropped row lowers <see cref="PagedResult{T}.Count"/>
+        /// and sets <see cref="PagedResult{T}.HasMore"/>.
+        /// Returns true when a row was dropped.
+        /// </summary>
+        public static bool TrimToByteBudget<T>(PagedResult<T> page, long budgetBytes)
+        {
+            long bytes = 0;
+            var kept = 0;
+            while (kept < page.Items.Count)
+            {
+                bytes += Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(page.Items[kept]));
+                if (bytes > budgetBytes && kept > 0)
+                    break;
+                kept++;
+            }
+
+            if (kept == page.Items.Count)
+                return false;
+
+            page.Items.RemoveRange(kept, page.Items.Count - kept);
+            page.Count = kept;
+            page.HasMore = true;
+            return true;
+        }
+
+        private static string DescribeBytes(long bytes) =>
+            bytes >= 1024 * 1024
+                ? (bytes / (1024m * 1024m)).ToString("0.##", CultureInfo.InvariantCulture) + " MiB"
+                : bytes + " bytes";
 
         private static string? ReadInt(
             Dictionary<string, object>? parameters, string key, string expectation,
