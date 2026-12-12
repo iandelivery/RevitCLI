@@ -89,6 +89,11 @@ indicates each handler's version.
   "error_details": "System.Exception: ..." }
 ```
 
+`message` and `error_details` are redacted: every local path (drive,
+UNC, `file:///`, POSIX home) is reduced to its last segment, so a file
+name stays readable while directories, user names, and shares drop out.
+The unredacted text is kept in the bridge log under `command_failed`.
+
 ## Task Status Response
 
 ```json

@@ -63,7 +63,12 @@ namespace RevitCliBridge.Abstractions
         }
 
         public static CommandResponse Error(string taskId, string message, string? errorDetails = null) =>
-            new CommandResponse { TaskId = taskId, Status = "error", Message = message, ErrorDetails = errorDetails };
+            new CommandResponse
+            {
+                TaskId = taskId, Status = "error",
+                Message = ErrorSanitizer.Sanitize(message),
+                ErrorDetails = errorDetails is null ? null : ErrorSanitizer.Sanitize(errorDetails)
+            };
 
         public static CommandResponse ViewRejected(string taskId, string message, ViewRejectionInfo rejection) =>
             new CommandResponse { TaskId = taskId, Status = "error", Message = message, Rejection = rejection };
