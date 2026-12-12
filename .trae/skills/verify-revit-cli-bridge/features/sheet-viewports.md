@@ -4,17 +4,37 @@
 
 - Read — `get_sheets` (id, sheet_number, name, viewport_count,
   is_placeholder; since PR #231 PAGED — count is the page size and the
-  envelope gains offset/limit/has_more, default limit 500, rows ordered
-  by id; live 2026-12-12: 6 sheets flagless `has_more:false`),
+  envelope gains total_count/offset/limit/has_more, default limit 500,
+  rows ordered by id; live 2026-12-12: 6 sheets flagless
+  `has_more:false`; live 2026-12-13: count 6 equal to total_count 6,
+  has_more false, ids ascending 382617, 503701, 958184, 958251, 959135,
+  959510; `--limit 2` → count 2, has_more true; `--limit 2 --offset 4`
+  → count 2, has_more false; `--offset 6` → count 0; `--limit 0` →
+  exit 4 with the limit error below).
+  The paging contract is shared by every paged command in this bullet,
+  source-read from `PaginatedQueryHandler.cs:125-133`: `limit` is 1 to
+  5000 and `offset` is 0 or more. Any other value is status `error`
+  with no data, client exit 4: `Parameter 'limit' must be an integer
+  from 1 to 5000. Got '0'.` (live 2026-12-13, `--limit 0`) or
+  `Parameter 'offset' must be an integer of 0 or more. Got '-1'.` (not
+  driven). A page whose rows weigh more than `max_page_size_bytes`
+  (4 MiB default) is cut and answers has_more true.
   `get_views [--type --template --is_template]` (id,
   name, view_type, is_template, template_id — includes
   DrawingSheet/ProjectBrowser/SystemBrowser rows that can never be
   placed; view TEMPLATES are hidden unless `--is_template true`, rac has
   nine; also PAGED since #231 — live: `--limit 2` → count 2,
-  has_more true, `--offset 2` walks distinct id-ordered rows),
-  `get_family_symbols` (paged since long before #231), and
+  has_more true, `--offset 2` walks distinct id-ordered rows; on stderr
+  the client also prints `has_more: true. Run again with --offset 2 for
+  the next page.` (live 2026-12-13, PR #252), next to its `task_id:`
+  and `Progress: 0% - Execution started` lines, and every response
+  carries a top-level `units` echo),
+  `get_family_symbols` (paged since long before #231, so it carries
+  total_count too; live 2026-12-13: `--category OST_TitleBlocks` gives
+  count 1 equal to total_count 1), and
   `get_symbol_instances --symbol_id [--view_id]` (since PR #232 PAGED:
-  envelope gains offset/limit/has_more, count is the page size, rows
+  envelope gains total_count/offset/limit/has_more (total_count
+  source-read, not driven), count is the page size, rows
   ordered by element id; `symbol_id`/`symbol_name`/`family_name` still
   top-level via MergeExtraFields; the view guard refuses with the full
   `rejection` object exactly as before — live 2026-12-12: view_id 230
@@ -25,7 +45,8 @@
   request length units — deliberately NOT paged, no offset/limit keys,
   live 2026-12-12; `check_sheet_bounds` likewise stays whole-sheet).
 - Place — `place_on_sheet --sheet_id --views '[{view_id, x?, y?}]'`
-  (nested object array; x/y default to `sheet.Origin`, both-or-neither;
+  (nested object array; x/y default to `sheet.Origin`
+  (`PlaceOnSheetHandler.cs:91-93`), both-or-neither;
   unit_kind length). Result `{sheet_id,count,placed[{view_id,
   viewport_id,location_x,location_y}]}` — no `placed_count`, no `center`.
   A view already on a sheet, a schedule, or a browser row → exit 4
@@ -39,11 +60,20 @@
   transaction — `Title block type with ID <id> not found. Omit
   titleblock_id to use the first available, or list valid ids with
   get_family_symbols --category OST_TitleBlocks.` — with no `data` and
-  no sheet row in `get_sheets` (PR #205, `CreateSheetHandler.cs:44-52`;
-  live 2026-12-11). An OMITTED id still picks the first
+  no sheet row in `get_sheets` (PR #205, `CreateSheetHandler.cs:44-50`;
+  live 2026-12-11; live 2026-12-13: id 99999999 gives the same text).
+  Only an id that NO element has takes that path, because the guard
+  tests `doc.GetElement` for null alone. A known id that is not a
+  title block passes the guard and fails inside the transaction: live
+  2026-12-13, `create_sheet --name Z-Test --number Z-999 --titleblock_id
+  312` exits 4 with `Failed to create sheet: The ElementId
+  titleBlockTypeId does not correspond to a TitleBlock type.` and a
+  second line `Parameter name: titleBlockTypeId`, and `get_sheets`
+  total_count stays 6. An OMITTED id still picks the first
   `OST_TitleBlocks` type; only a project with no title block type at
   all produces a title-block-less sheet that `check_sheet_bounds`
-  refuses — `Sheet '<number>' has no title block.`).
+  refuses — `Sheet <number> has no title block.`, no quotes around the
+  number, source-read `CheckSheetBoundsHandler.cs:173`).
 - Check — `check_viewport_overlaps --sheet_id [--viewport_ids]`
   (`sheet_id` REQUIRED) → `{sheet_id,sheet_number,viewport_count,
   overlap_count,has_overlaps,overlaps[{viewport_a,viewport_b,view_name_a,
@@ -163,6 +193,31 @@ Run "remove-again" ($U + @("raw","-j",(Get-Content "$SCRATCH\rm.json" -Raw)))
 # nor create_sheet yield a sheet that reports is_placeholder:true on Revit 2019 (live 2026-12-10; see Sub-features)
 ```
 
+Live 2026-12-13, disposable Revit 2019 on the rac sample:
+
+- `get_sheet_viewports --sheet_id 382617 --limit 2` is a client exit 1
+  `Error: unknown parameter '--limit' for 'get_sheet_viewports'` plus
+  `Known parameters: sheet_id`.
+- `get_sheet_viewports --sheet_id 959510` gives count 5 with every label
+  null and the message `Retrieved 5 viewports from sheet A001.`
+- `check_sheet_bounds --sheet_id 959510` gives all_in_bounds true, count
+  5, and every row label null with label_in_bounds true.
+- `check_sheet_bounds --sheet_id 382617 --include_label false` gives
+  label null and label_in_bounds true on both rows.
+- The typed `place_on_sheet --sheet_id 382617 --views
+  '[{"view_id":8157,"x":100,"y":200}]'` works.
+  `check_sheet_bounds --sheet_id 382617` then reports that viewport with
+  box_in_bounds false, label_in_bounds false and overflow.left 162.522,
+  and `check_viewport_overlaps` reports overlap_count 1 and
+  viewport_count 3.
+- The typed `move_viewport --moves
+  '[{"viewport_id":N,"x":2000,"y":1200}]'` works. The dry-run move
+  answers `Moved 1 viewports.` with no dry_run key, and the center stays
+  at 2000, 1200.
+- `place_on_sheet` with view 312 exits 4 `View 312 cannot be placed on
+  sheet A102. A view can sit on one sheet only, and schedules are placed
+  as ScheduleSheetInstance, not viewports.`
+
 Aliases (handler-level, still routed after PR #143 removed the router
 alias table): `viewport_move` → move_viewport, `delete_viewport` →
 remove_view_from_sheet, `list_sheet_viewports` → get_sheet_viewports;
@@ -176,8 +231,23 @@ only the primary names appear in `revit-cli commands`.
   natural negative case; pick an unplaced elevation for the happy path.
   `get_views` also lists ProjectBrowser/SystemBrowser/DrawingSheet rows —
   they fail with the same "cannot be placed" message.
-- `get_sheet_viewports` count must equal `get_sheets.viewport_count` for
-  that sheet.
+- `get_sheet_viewports` count and `get_sheets.viewport_count` for that
+  sheet are equal in practice, not by construction (source-read):
+  `GetSheetsHandler.cs:38` counts every id, while
+  `GetSheetViewportsHandler.cs:51-52` skips an id that is not a
+  `Viewport`. Use the equality as a sanity check, not as an oracle.
+- A viewport with no label can never make `all_in_bounds` false.
+  `CheckSheetBoundsHandler.cs:107` reads `label is null ||
+  Contains(...)`, so a null label answers `label: null` and
+  `label_in_bounds: true` (source-read; live 2026-12-13: five rows on
+  959510, and both rows of 382617 under `--include_label false`).
+  Product gap, tracked by issue #221.
+- `place_on_sheet` with x and y omitted puts the viewport on the sheet
+  origin (`PlaceOnSheetHandler.cs:91-93`), while the command's `--help`
+  text says "defaults to the sheet center"
+  (`PlaceOnSheetHandler.cs:35-36`). Product gap, source-read: the help
+  text does not match the code. Do not assert on the center of a
+  default placement.
 - `Run` helpers that `return ,@($out,$code)` wrap the output; read the
   transcript file back when extracting ids, or the regex sees an array.
 - Dialogs opened by `doc_open` can stall the whole journey — sweep, then
