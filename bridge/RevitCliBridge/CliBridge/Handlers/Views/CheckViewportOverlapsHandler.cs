@@ -1,14 +1,14 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using System.Collections.Generic;
 using System.Linq;
 using RevitCliBridge.Units;
-using RevitCliBridge.HandlerSupport;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class CheckViewportOverlapsHandler : DocumentCommandBase, IReadOnlyCommand
+    public class CheckViewportOverlapsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
@@ -25,7 +25,11 @@ namespace RevitCliBridge.Handlers.Views
         public override string Category => "Query";
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
 
-        public override CommandParamSchema[] Parameters => new[]
+        private (int SheetId, ViewSheet Sheet, List<(Viewport Viewport, SheetRect Box)> Boxes)? _check;
+
+        protected override string ItemsProperty => "overlaps";
+
+        protected override CommandParamSchema[] BaseParameters => new[]
         {
             new CommandParamSchema { Name = "sheet_id", Type = "int", Required = true, Description = "Sheet element ID" },
             new CommandParamSchema { Name = "viewport_ids", Type = "int[]", Required = false, Description = "Viewport element IDs to compare (defaults to every viewport on the sheet)" }
@@ -37,18 +41,70 @@ namespace RevitCliBridge.Handlers.Views
             "{ \"command\": \"check_viewport_overlaps\", \"parameters\": { \"sheet_id\": 12345, \"viewport_ids\": [135790, 135791] } }"
         };
 
-        protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        protected override string? PreQuery(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        {
+            var (check, error) = Resolve(doc, parameters);
+            if (check is null)
+                return CommandResponse.Error(cmd.TaskId, error!).ToJson();
+
+            _check = check;
+            return null;
+        }
+
+        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        {
+            var boxes = _check!.Value.Boxes;
+            foreach (var (first, second, overlap) in SheetBoundsCalculator.OverlappingPairs(boxes.Select(b => b.Box).ToList()))
+            {
+                var viewA = (View?)doc.GetElement(boxes[first].Viewport.ViewId);
+                var viewB = (View?)doc.GetElement(boxes[second].Viewport.ViewId);
+
+                yield return new
+                {
+                    viewport_a = ElementIdCompat.ValueOf(boxes[first].Viewport.Id),
+                    viewport_b = ElementIdCompat.ValueOf(boxes[second].Viewport.Id),
+                    view_name_a = viewA?.Name,
+                    view_name_b = viewB?.Name,
+                    overlap = SheetViewportHelpers.RectJsonToInternal(overlap),
+                    overlap_area = UnitContracts.ToInternal(UnitKinds.Area, "mm2",
+                        SheetBoundsCalculator.Area(overlap))
+                };
+            }
+        }
+
+        protected override void MergeExtraFields(Dictionary<string, object> result,
+            IReadOnlyList<object> allRows, Dictionary<string, object> parameters)
+        {
+            var check = _check!.Value;
+
+            result["sheet_id"] = check.SheetId;
+            result["sheet_number"] = check.Sheet.SheetNumber;
+            result["viewport_count"] = check.Boxes.Count;
+            result["overlap_count"] = allRows.Count;
+            result["has_overlaps"] = allRows.Count > 0;
+        }
+
+        protected override string SuccessMessage(Dictionary<string, object> result, int count)
+        {
+            var overlaps = (int)result["overlap_count"];
+            var pairs = overlaps == 1 ? "viewport pair overlaps" : "viewport pairs overlap";
+            return overlaps == 0
+                ? $"No viewport boxes overlap on sheet {result["sheet_number"]}."
+                : $"{overlaps} {pairs} on sheet {result["sheet_number"]}.";
+        }
+
+        private static ((int SheetId, ViewSheet Sheet, List<(Viewport Viewport, SheetRect Box)> Boxes)? Check, string? Error)
+            Resolve(Document doc, Dictionary<string, object> parameters)
         {
             int? sheetId = HandlerUtilities.GetIntOrNull(parameters, "sheet_id");
             if (!sheetId.HasValue)
-                return CommandResponse.Error(cmd.TaskId, "Missing 'sheet_id' parameter.").ToJson();
+                return (null, "Missing 'sheet_id' parameter.");
 
             var sheet = SheetViewportHelpers.ResolveSheet(doc, sheetId.Value, out var sheetReason);
             if (sheet is null)
-                return CommandResponse.Error(cmd.TaskId, sheetReason!).ToJson();
+                return (null, sheetReason!);
 
             var viewports = SheetViewportHelpers.GetViewports(doc, sheet);
-
             var ids = HandlerUtilities.GetIntArrayOrNull(parameters, "viewport_ids");
             if (ids is not null && ids.Length > 0)
             {
@@ -56,57 +112,17 @@ namespace RevitCliBridge.Handlers.Views
                 foreach (var id in ids.Distinct())
                 {
                     if (!byId.ContainsKey(id))
-                        return CommandResponse.Error(cmd.TaskId, $"Viewport {id} is not on this sheet.").ToJson();
+                        return (null, $"Viewport {id} is not on this sheet.");
                 }
                 viewports = ids.Distinct().Select(id => byId[id]).ToList();
             }
 
             var boxes = viewports
-                .Select(vp => new { Viewport = vp, Box = SheetViewportHelpers.BoxRect(vp) })
+                .OrderBy(vp => ElementIdCompat.ValueOf(vp.Id))
+                .Select(vp => (vp, SheetViewportHelpers.BoxRect(vp)))
                 .ToList();
 
-            var overlaps = new List<object>();
-            for (var i = 0; i < boxes.Count; i++)
-            {
-                for (var j = i + 1; j < boxes.Count; j++)
-                {
-                    var intersection = SheetBoundsCalculator.Intersect(boxes[i].Box, boxes[j].Box);
-                    if (intersection is null)
-                        continue;
-
-                    var viewA = (View?)doc.GetElement(boxes[i].Viewport.ViewId);
-                    var viewB = (View?)doc.GetElement(boxes[j].Viewport.ViewId);
-
-                    overlaps.Add(new
-                    {
-                        viewport_a = ElementIdCompat.ValueOf(boxes[i].Viewport.Id),
-                        viewport_b = ElementIdCompat.ValueOf(boxes[j].Viewport.Id),
-                        view_name_a = viewA?.Name,
-                        view_name_b = viewB?.Name,
-                        overlap = SheetViewportHelpers.RectJsonToInternal(intersection.Value),
-                        overlap_area = UnitContracts.ToInternal(UnitKinds.Area, "mm2",
-                            SheetBoundsCalculator.Area(intersection.Value))
-                    });
-                }
-            }
-
-            var result = new
-            {
-                sheet_id = sheetId.Value,
-                sheet_number = sheet.SheetNumber,
-                viewport_count = boxes.Count,
-                overlap_count = overlaps.Count,
-                has_overlaps = overlaps.Count > 0,
-                overlaps
-            };
-
-            var pairNoun = overlaps.Count == 1 ? "pair" : "pairs";
-            var overlapVerb = overlaps.Count == 1 ? "overlaps" : "overlap";
-
-            return CommandResponse.Success(cmd.TaskId, result,
-                overlaps.Count == 0
-                    ? $"No viewport boxes overlap on sheet {sheet.SheetNumber}."
-                    : $"{overlaps.Count} viewport {pairNoun} {overlapVerb} on sheet {sheet.SheetNumber}.").ToJson();
+            return ((sheetId.Value, sheet, boxes), null);
         }
     }
 }

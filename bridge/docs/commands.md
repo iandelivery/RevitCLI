@@ -65,9 +65,19 @@ the budget.
 `search_elements`, `get_ducts`, `get_duct_types`, `get_duct_system_types`,
 `get_pipes`, `get_pipe_types`, `get_pipe_system_types`, `get_cable_trays`,
 `get_cable_tray_types`, `get_levels`, `get_sheets`, `get_views`, `get_rooms`,
-`get_selected_elements`, and `get_symbol_instances` page this way. `count`
-is the size of the page and `total_count` is the size of the whole list. A
-caller that needs the whole list pages until `has_more` is `false`.
+`get_selected_elements`, `get_symbol_instances`, `get_sheet_viewports`,
+`check_sheet_bounds`, `check_viewport_overlaps`, and `select_elements`
+without `element_ids` page this way. `count` is the size of the page and
+`total_count` is the size of the whole list. A caller that needs the whole
+list pages until `has_more` is `false`.
+
+On `check_sheet_bounds` and `check_viewport_overlaps` the page holds the
+rows, and the counts describe the whole sheet. `out_of_bounds_count`,
+`unmeasured_label_count`, and `all_in_bounds` cover every viewport that
+`check_sheet_bounds` selects, and `viewport_count`, `overlap_count`, and
+`has_overlaps` cover every viewport that `check_viewport_overlaps`
+compares. The counts stay the same on every page. The rows of
+`check_viewport_overlaps` are ordered by the ids of the two viewports.
 
 ## Command Versioning
 

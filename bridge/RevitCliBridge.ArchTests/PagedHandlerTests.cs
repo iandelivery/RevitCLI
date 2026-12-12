@@ -25,6 +25,10 @@ namespace RevitCliBridge.ArchTests
             "RevitCliBridge.Handlers.Query.GetRoomsHandler",
             "RevitCliBridge.Handlers.Query.GetSelectedElementsHandler",
             "RevitCliBridge.Handlers.Query.GetSymbolInstancesHandler",
+            "RevitCliBridge.Handlers.Views.GetSheetViewportsHandler",
+            "RevitCliBridge.Handlers.Views.CheckSheetBoundsHandler",
+            "RevitCliBridge.Handlers.Views.CheckViewportOverlapsHandler",
+            "RevitCliBridge.Handlers.Modification.SelectElementsHandler",
         };
 
         [Fact]

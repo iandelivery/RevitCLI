@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using Xunit;
 using RevitCliBridge.HandlerSupport;
@@ -113,6 +115,37 @@ namespace RevitCliBridge.Tests
             public void Area_MultipliesSides()
             {
                 Assert.Equal(200, SheetBoundsCalculator.Area(new SheetRect(0, 0, 20, 10)));
+            }
+
+            [Fact]
+            public void OverlappingPairs_ListsEachPairOnceInInputOrder()
+            {
+                var boxes = new List<SheetRect>
+                {
+                    new SheetRect(0, 0, 100, 100),
+                    new SheetRect(50, 50, 150, 150),
+                    new SheetRect(200, 200, 300, 300),
+                    new SheetRect(60, 0, 160, 40)
+                };
+
+                var pairs = SheetBoundsCalculator.OverlappingPairs(boxes).ToList();
+
+                Assert.Equal(new[] { (0, 1), (0, 3) }, pairs.Select(p => (p.First, p.Second)));
+                Assert.Equal(new SheetRect(50, 50, 100, 100), pairs[0].Overlap);
+                Assert.Equal(new SheetRect(60, 0, 100, 40), pairs[1].Overlap);
+            }
+
+            [Fact]
+            public void OverlappingPairs_EmptyWhenDisjointOrEdgeTouching()
+            {
+                var boxes = new List<SheetRect>
+                {
+                    new SheetRect(0, 0, 100, 100),
+                    new SheetRect(100, 0, 200, 100),
+                    new SheetRect(150, 150, 200, 200)
+                };
+
+                Assert.Empty(SheetBoundsCalculator.OverlappingPairs(boxes));
             }
 
             [Fact]

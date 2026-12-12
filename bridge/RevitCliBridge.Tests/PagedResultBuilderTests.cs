@@ -230,6 +230,19 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Slice_CutsAListOfRows_AndKeepsTheRowObjects()
+        {
+            var all = Enumerable.Range(1, 5).Select(i => new { id = i }).ToList();
+
+            var page = PagedResultBuilder.Slice(all, limit: 2, offset: 1);
+
+            Assert.Equal(new[] { 2, 3 }, page.Items.Select(i => i.id));
+            Assert.Equal(5, page.TotalCount);
+            Assert.True(page.HasMore);
+            Assert.Same(all[1], page.Items[0]);
+        }
+
+        [Fact]
         public void Build_CutPage_ReportsTheWholeListSize()
         {
             var result = PagedResultBuilder.Build(Enumerable.Range(1, 100), 10, 0);
