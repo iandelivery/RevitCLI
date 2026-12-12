@@ -123,7 +123,7 @@ namespace RevitCliBridge.Handlers.Creation
 
                     dimension = doc.Create.NewDimension(view, dimLine, references);
                 }
-                catch (ArgumentException)
+                catch (Autodesk.Revit.Exceptions.ApplicationException)
                 {
                     return CommandResponse.Error(cmd.TaskId,
                         "The grid references could not be used for a dimension in this view. Use a plan view where all grids are visible and parallel.").ToJson();
