@@ -148,7 +148,7 @@ If only one Revit instance is running, it is auto-selected. If multiple instance
 | `--expect-document <title or path>` | — | Refuse the command with exit 4 unless the active document's title or path matches (`document_info` reports both) |
 | `--help`, `-h` | — | Show help (dynamic commands answer from their schema) |
 
-Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out, `4` command failed. stdout carries the result JSON only; progress, `task_id`, and errors go to stderr.
+Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out, `4` command failed. stdout carries the result JSON only; progress, `task_id`, errors, and a `has_more: true. Run again with --offset <n> …` notice on a cut page go to stderr.
 
 Server-side config is read from `.config/cli_bridge_setting.json`. The client also reads instance registry files from the revit-cli data directory (see cascading strategy below) for auto-discovery.
 

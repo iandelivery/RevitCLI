@@ -315,7 +315,7 @@ Global flags work on every command: `--timeout <seconds>` (per-command budget, d
 
 Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out, `4` command failed. A timed-out task may still have committed its Revit transaction; treat `3` as "outcome unknown".
 
-stdout carries the result JSON only. Progress lines, `task_id`, and error payloads go to stderr, so piping stderr away yields parseable JSON. Dynamic commands answer `--help` from their schema, and unknown names get up to three "Did you mean" suggestions.
+stdout carries the result JSON only. Progress lines, `task_id`, and error payloads go to stderr, so piping stderr away yields parseable JSON. One more stderr line appears when a paged command returns a cut page: `has_more: true. Run again with --offset <offset+count> for the next page.` Dynamic commands answer `--help` from their schema, and unknown names get up to three "Did you mean" suggestions.
 
 ### Units
 
