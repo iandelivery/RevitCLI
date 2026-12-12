@@ -119,7 +119,8 @@ namespace RevitCliBridge.Transport
                 Parameters = input.Parameters,
                 DryRun = input.DryRun,
                 RequestId = requestId,
-                Units = input.Units
+                Units = input.Units,
+                ExpectedDocument = input.ExpectedDocument
             };
             TaskRegistry.CommandQueue.Enqueue(queuedCommand);
             TaskRegistry.RevitEvent?.Raise();
