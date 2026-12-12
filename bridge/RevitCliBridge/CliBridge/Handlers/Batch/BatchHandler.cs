@@ -96,6 +96,10 @@ namespace RevitCliBridge.Handlers.Batch
                     }
                     catch (Exception ex)
                     {
+                        CliLogger.Error("command_failed",
+                            ("command", op.Command),
+                            ("task_id", subCmd.TaskId),
+                            ("error_details", ex.ToString()));
                         resultJson = CommandResponse.Error(subCmd.TaskId,
                             $"Command '{op.Command}' threw exception: {ex.Message}",
                             ex.ToString()).ToJson();

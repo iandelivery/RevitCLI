@@ -100,6 +100,10 @@ namespace RevitCliBridge.Handlers.Documents
             }
             catch (Exception ex)
             {
+                CliLogger.Error("command_failed",
+                    ("command", "doc_sync"),
+                    ("task_id", cmd.TaskId),
+                    ("error_details", ex.ToString()));
                 return CommandResponse.Error(cmd.TaskId, $"Failed to synchronize with central: {ex.Message}", ex.ToString()).ToJson();
             }
         }

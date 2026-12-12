@@ -44,6 +44,10 @@ namespace RevitCliBridge.Tasks
                 }
                 catch (Exception ex)
                 {
+                    CliLogger.Error("command_failed",
+                        ("command", queuedCommand.Command),
+                        ("task_id", queuedCommand.TaskId),
+                        ("error_details", ex.ToString()));
                     resultJson = CommandResponse.Error(
                         queuedCommand.TaskId,
                         $"Command execution failed: {ex.Message}",

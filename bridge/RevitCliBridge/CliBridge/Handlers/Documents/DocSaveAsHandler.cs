@@ -83,6 +83,10 @@ namespace RevitCliBridge.Handlers.Documents
             }
             catch (Exception ex)
             {
+                CliLogger.Error("command_failed",
+                    ("command", "doc_save_as"),
+                    ("task_id", cmd.TaskId),
+                    ("error_details", ex.ToString()));
                 return CommandResponse.Error(cmd.TaskId, $"Failed to save document: {ex.Message}", ex.ToString()).ToJson();
             }
         }
