@@ -21,12 +21,22 @@ Harness setup (Launch/Doctor/Evidence/Cleanup, safety rules) is defined in
 | Annotation commands (text note, detail lines, filled region, spot dimensions, dimensions) | [annotation-commands.md](annotation-commands.md) | yes |
 | View commands (create/duplicate/activate/zoom, template, section box, exports, hide/isolate) | [view-commands.md](view-commands.md) | yes |
 
-List commands page (PR #231/#232): `count` is the page size and the
-envelope gains `offset`/`limit`/`has_more` (default 500) on
-`get_levels`, `get_sheets`, `get_views`, `get_rooms`,
-`get_selected_elements`, `get_symbol_instances` (besides the older
-`get_elements`/`get_pipes`/… family); rows are ordered by element id.
-The per-sheet commands and `select_elements` deliberately stay unpaged.
+List commands page (PR #231/#232, then the #237/#238/#240 stack,
+PRs #254-#257): `count` is the page size and the envelope carries
+`total_count`, `offset`, `limit` and `has_more` on the 19 commands
+whose schema lists `limit` (`get_elements`, `get_levels`, `get_sheets`,
+`get_views`, `get_rooms`, `get_selected_elements`,
+`get_symbol_instances`, `get_family_symbols`, `search_elements`, and
+the `get_pipes`/`get_ducts`/… family); rows are ordered by element id.
+`limit` is 1 to 5000 and `offset` 0 or more. Any other value is status
+`error`: client exit 4, raw sync HTTP 500, a `--no-wait` task that
+later reads `failed`, and `/api/metrics` books it as a success. A page
+whose rows weigh more than `max_page_size_bytes` (config, default 4
+MiB) is cut and answers `has_more: true`, and the client prints
+`has_more: true. Run again with --offset <count> for the next page.`
+on stderr (PR #252). The per-sheet commands, `get_element_boxes` and
+`select_elements` deliberately stay unpaged (a typed `--limit` on them
+is a client exit 1).
 `get_levels`/`get_rooms`/`get_selected_elements` live in
 document-commands.md, `get_sheets`/`get_symbol_instances` in
 sheet-viewports.md, `get_views` in sheet-viewports.md and

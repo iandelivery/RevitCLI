@@ -118,7 +118,19 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > 429 parity with the live proof — a 30 s execute_raw sleep holds the
 > Revit main thread, 130 concurrent async pings answered 98x200 +
 > 30x429, and the SSE probe ping answered exit 4 queue-full.
-> view-guard.md rows corrected in the product PR #216 itself).
+> view-guard.md rows corrected in the product PR #216 itself);
+> maintained 2026-12-13 on `feat/240-byte-budget-per-page` (the paging
+> stack, PRs #254-#257: all 8 features re-read from source and re-driven
+> live on a disposable Revit 2019 in two runs against the deployed stack
+> build 2019.3.0.0, 535 unit + 8 arch tests green. Doc fixes for the
+> stack. A bad `limit` or `offset` is an error, every page carries
+> `total_count`, the `max_page_size_bytes` cut and its config key, the
+> client's `has_more` stderr notice, the stale schema cache served at
+> any age, the daily log file name, the volume list, `tag_rooms` at 6
+> rooms, the title-block guard, the dry-run marker matrix, and
+> refreshed line references. Harness fix: `helpers\dialog-sweep.ps1`
+> clicks Ignore on Unresolved References, driven live. New product gaps
+> are recorded in the feature files, none fixed here).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -152,15 +164,26 @@ any HTTP caller.
   ends at retention cleanup.
 - **Units contract**: kinds length/area/volume/angle (+raw passthrough);
   canonical mm/m2/m3/deg; allowed length mm,cm,m,ft,in / area m2,mm2,ft2 /
-  volume m3,mm3,ft3,l / angle deg,rad. Request `units` = map or
-  `"project"` (needs a document). Inputs convert to internal feet and are
-  NEVER rounded; outputs convert back and round to 3 decimals; every
+  volume m3,cm3,mm3,ft3,in3,l / angle deg,rad. Request `units` = map or
+  `"project"` (needs a document). Inputs convert to internal units
+  (feet, ft2, ft3, radians, `UnitContracts.cs:62-89`) and are NEVER
+  rounded; outputs convert back and round to 3 decimals; every
   response a handler RETURNS carries a top-level `units` echo with all
   four kinds — success AND error. No echo on the pre-handler paths (a
   `units` parse failure, `"project"` without a document, an unknown
-  command) nor when an exception escapes a handler. Schema `unit_kind`
+  command, a document mismatch, the read-only block) nor when an
+  exception escapes a handler. Schema `unit_kind`
   declares inputs; `ResponseFieldKinds` rewrites output fields.
   `get_units` answers document-less with `project: null`.
+- **Paging** (PRs #231/#232, #254-#257): 19 list commands derive from
+  `PaginatedQueryHandler` and answer
+  `{count,total_count,offset,limit,has_more,<items>}`; default limit
+  500, max 5000, offset 0, rows ordered by element id. A value outside
+  those ranges is a status `error` response (client exit 4, raw sync
+  500). A page heavier than `max_page_size_bytes` (4 MiB default, a
+  config key in no shipped template) is cut after the last row that
+  fits, keeps at least one row, and answers `has_more:true`; the budget
+  weighs internal-unit rows before the units rewrite.
 - **Command families** (see `features/`): Documents 7, Creation 10,
   Annotation 5, Query 17, Views 15 (incl. the sheet-viewport six),
   Piping/Mechanical/Electrical 31, Modification 11 (incl. hide/unhide/
@@ -190,8 +213,8 @@ any HTTP caller.
 - Always pass `-Versions 2019` to build/deploy; the addins folder holds
   2019-2025 dirs but only 2019 is ours.
 - Mutate state only on a scratch copy of a sample model, never save it,
-  and prefer element-level re-query over counts (`get_elements` paginates
-  at 500).
+  and prefer element-level re-query over counts (`get_elements` pages at
+  500; `count` is the page size and `total_count` the total).
 
 ## Launch
 
@@ -324,8 +347,9 @@ plane: spot-dimension guards reject elements above it ("not visible in
 view"), and perspective 3D views (Kitchen, From Yard) refuse section
 boxes ("Perspective views do not support section boxes.") — use `{3D}`
 (id 960621 in rac_basic).
-Since PR #168 the client stops three mistakes BEFORE any HTTP call, exit
-1, nothing logged by the bridge: an unknown flag (`Error: unknown
+Since PR #168 the client stops three mistakes BEFORE any /api/execute
+call (it still fetches the command schema first, `main.go:297-301`),
+exit 1, no `command_executed` log line: an unknown flag (`Error: unknown
 parameter '--widht' for 'create_text_note'`, `Known parameters: ...`, a
 `Commands accepting '<param>': ...` line when another command declares
 it, `Usage: ...`), a missing required parameter (`Error: --text is
@@ -350,6 +374,18 @@ name result variables `$o` or `$res`; pass arguments as a real splatted
 array (`Run name $cli @U cmd --flag v`), because `@($cli) + $U + @(...)`
 in argument position runs the bare exe; and never tidy the evidence
 directory while a drive is recording — the counter reads that directory.
+
+Paging (PRs #231/#232 and #254-#257, live 2026-12-13). Nineteen list
+commands answer `{count,total_count,offset,limit,has_more,<items>}`.
+`--limit 1` on `get_levels` gives count 1, total_count 6, has_more
+true. `--limit 0`, `--limit 5001`, `--limit 5o0` and `--offset -1` exit
+4 with `Parameter 'limit' must be an integer from 1 to 5000. Got '…'.`
+or `Parameter 'offset' must be an integer of 0 or more. Got '-1'.`, and
+the units echo survives. The cut needs a config key set before launch:
+with `max_page_size_bytes` 2400 on golden_nugget, `get_views --limit
+100` gave 22 of 426 and `--offset 22` the next 23. A typed `--limit` on
+an unpaged command such as `get_sheet_viewports` is a client exit 1
+`unknown parameter`.
 
 ## Evidence
 
@@ -384,7 +420,9 @@ Never run `configure teardown`; the deployed DLL stays installed.
 
 - `helpers\dialog-sweep.ps1 -Target <pid>` — EnumWindows over class
   `#32770` owned by the target PID; clicks `Load Once` on "Unsigned
-  Add-In" security dialogs and `Close` on anything else (notably
+  Add-In" security dialogs, `Ignore` on "Unresolved References" (a
+  model with missing links, e.g. golden_nugget; live 2026-12-13), and
+  `Close` on anything else (notably
   "Default Family Template File Invalid"). Repeat until it prints
   `remaining dialogs: 0`; re-run it whenever a drive command times out.
 - The Go client binary (`client\skills\revit-cli\revit-cli.exe`) is the
