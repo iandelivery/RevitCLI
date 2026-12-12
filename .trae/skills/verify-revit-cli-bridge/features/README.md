@@ -22,24 +22,30 @@ Harness setup (Launch/Doctor/Evidence/Cleanup, safety rules) is defined in
 | View commands (create/duplicate/activate/zoom, template, section box, exports, hide/isolate) | [view-commands.md](view-commands.md) | yes |
 
 List commands page (PR #231/#232, then the #237/#238/#240 stack,
-PRs #254-#257): `count` is the page size and the envelope carries
-`total_count`, `offset`, `limit` and `has_more` on the 19 commands
-whose schema lists `limit` (`get_elements`, `get_levels`, `get_sheets`,
+PRs #254-#257, then #202 in PR #260): `count` is the page size and the
+envelope carries `total_count`, `offset`, `limit` and `has_more` on the
+23 commands whose schema lists `limit` (measured 2026-12-13 from
+`/api/commands`): `get_elements`, `get_levels`, `get_sheets`,
 `get_views`, `get_rooms`, `get_selected_elements`,
-`get_symbol_instances`, `get_family_symbols`, `search_elements`, and
-the `get_pipes`/`get_ducts`/… family); rows are ordered by element id.
+`get_symbol_instances`, `get_family_symbols`, `search_elements`, the
+`get_pipes`/`get_ducts`/… family, the three sheet reads
+`get_sheet_viewports`, `check_sheet_bounds` and
+`check_viewport_overlaps`, and `select_elements` without `element_ids`.
+Rows are ordered by a stable key (element id or viewport id).
 `limit` is 1 to 5000 and `offset` 0 or more. Any other value is status
 `error`: client exit 4, raw sync HTTP 500, a `--no-wait` task that
 later reads `failed`, and `/api/metrics` books it as a success. A page
 whose rows weigh more than `max_page_size_bytes` (config, default 4
 MiB) is cut and answers `has_more: true`, and the client prints
 `has_more: true. Run again with --offset <count> for the next page.`
-on stderr (PR #252). The per-sheet commands, `get_element_boxes` and
-`select_elements` deliberately stay unpaged (a typed `--limit` on them
-is a client exit 1).
+on stderr (PR #252). Of the list-like commands this map drives, only
+`get_element_boxes` and `apply_view_template` stay unpaged (a typed
+`--limit` on them is a client exit 1). A `Query` command may skip
+paging only when `PagedHandlerTests.UnpagedQueryCommands` lists it with
+a reason (issue #241, `bridge/docs/testing.md`).
 `get_levels`/`get_rooms`/`get_selected_elements` live in
-document-commands.md, `get_sheets`/`get_symbol_instances` in
-sheet-viewports.md, `get_views` in sheet-viewports.md and
+document-commands.md, `get_sheets`/`get_symbol_instances` and the three
+sheet reads in sheet-viewports.md, `get_views` and `select_elements` in
 view-commands.md.
 
 Rule: a proof that drives one convenient entry point is incomplete when

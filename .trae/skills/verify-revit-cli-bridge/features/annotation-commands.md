@@ -145,7 +145,8 @@ there was not driven.
   (`FilteredElementCollector(doc, view.Id)`, `TagRoomsHandler.cs:150-156`,
   cap 500): the Level 1 plan answers "Tag rooms: 6 succeeded, 0 failed."
   and the Level 2 plan scopes to its own 8 rooms — the
-  `get_rooms --level_id 245423` count (live 2026-12-11). `room_ids` IS
+  `get_rooms --level_id 245423` total_count (its `count` is the page
+  size, equal at the default limit; live 2026-12-11). `room_ids` IS
   declared in the schema (`int[]`; typed flag or `raw -j`). `--dry-run`
   carries `dry_run:true` and `[DRY-RUN] Room tags validated and rolled
   back.`; real runs `dry_run:false` with the counts message — the
@@ -201,7 +202,9 @@ there was not driven.
   neither. With `--dry-run` each exits 0 with its plain message and no
   `dry_run` key (`Hidden 2 element(s) in view 'Level 1'.`, `Unhidden 2
   element(s) in view 'Level 1'.`, `Isolated 1 element(s) in view
-  'Plans'.`). `clear_temporary_isolate` has no dry run at all; the
+  'Plans'.`) and the transaction rolls back (live 2026-12-13: an
+  `IsHidden` read is false after the dry-run hide and true after a real
+  one). `clear_temporary_isolate` has no dry run at all; the
   client refuses the flag before any /api/execute call (bullet above).
 
 ## How to get to it (user POV)

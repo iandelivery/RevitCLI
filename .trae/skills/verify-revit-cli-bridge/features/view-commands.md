@@ -3,22 +3,30 @@
 ## Sub-features
 
 Read-only lock — since PR #233 every command in this file is a WRITE to
-the lock except `get_element_boxes`. That one carries
-`IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`), and its schema
-shows `read_only` true (live 2026-12-13). So the router lets it through
-while the lock is on (`CommandRouter.cs:165`; source-read, not driven
-under the lock). No write command here carries it, so `set_active_view`,
+the lock except `get_element_boxes` and `get_views`. Both carry
+`IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`,
+`GetViewsHandler.cs:10`), and the schema of `get_element_boxes` shows
+`read_only` true (live 2026-12-13). So the router lets them through
+while the lock is on (`CommandRouter.cs:165`; `get_element_boxes`
+source-read, not driven under the lock; `get_views` shares the branch
+with the `get_*` list commands). No write command here carries it, so
+`set_active_view`,
 `zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
 are refused with exit 4 "…is blocked: the bridge is in read-only mode."
-while the lock is on (see auth-and-config.md). `get_views` — the read
-sibling of this family — is itself paged since PR #231 and IS
-marked read-only. Its envelope has the keys count, has_more, limit,
-offset, total_count and views (`PaginatedQueryHandler.cs:125-133`).
+while the lock is on (see auth-and-config.md). `select_elements`
+carries no marker either, so the lock blocks its read half as well as
+its write half (live 2026-12-13: `select_elements --limit 1` and
+`select_elements --element_ids 198694` both exit 4 under the lock).
+`get_views` — the read
+sibling of this family — is itself paged since PR #231. Its envelope
+has the keys count, has_more, limit,
+offset, total_count and views (`PaginatedQueryHandler.cs:136-144`).
 In it, count is the rows on this page and total_count is every row
 the filter matches. The default `limit` is 500 (live 2026-12-12). Live
-2026-12-13 on rac_basic: `get_views` answers count 45 equal to
-total_count 45 with has_more false. `--limit 2` answers count 2,
-total_count 45 and has_more true, and the client prints
+2026-12-13 on a pristine rac_basic: `get_views` answers count 43 equal
+to total_count 43 with has_more false (an earlier pass read 45 after
+that session had duplicated views, inferred). `--limit 2` answers
+count 2, total_count 43 and has_more true, and the client prints
 `has_more: true. Run again with --offset 2 for the next page.` on
 stderr (PR #252). `limit` is 1 to 5000 and `offset` is 0 or more
 (`PagedResultBuilder.cs:52-66`). Any other value is status `error`,
@@ -278,6 +286,10 @@ Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312")
 Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s)"
 Run "iso"      ($U + @("isolate_elements","--view_id","382617","--element_ids","176804"))     # exit 0 on a sheet too
 Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))                      # cleared true
+Run "sel-empty" ($U + @("select_elements"))                              # with nothing selected: count 0, total_count 0, has_more false, "No elements selected."
+Run "sel-set"   ($U + @("select_elements","--element_ids","195169,195239"))   # selected_count 2, "Selected 2 elements.", no paging keys
+Run "sel-read"  ($U + @("select_elements","--limit","1"))               # since #202: count 1, total_count 2, has_more true
+Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4, the limit error
 # cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view)
 ```
 
@@ -306,14 +318,34 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
   (`IsolateElementsHandler.cs:43-52`). `hide_elements` refuses the same
   input with exit 4.
 - `--limit` is not universal, although the paging stack makes it look
-  that way. Three list-like commands in this family are unpaged:
-  `get_element_boxes` returns `elements`, `select_elements` without
-  `element_ids` returns `{count,elements}` (live 2026-12-13: `No
-  elements selected.`), and `apply_view_template` returns `results`.
-  None of the three declares `limit`, so a typed `--limit` is a client
-  exit 1 `unknown parameter` (schema 2026-12-13, `dynamic.go:59-75`,
+  that way. Two list-like commands in this family are unpaged:
+  `get_element_boxes` returns `elements` and `apply_view_template`
+  returns `results`. Neither declares `limit`, so a typed `--limit` is a
+  client exit 1 `unknown parameter` (schema 2026-12-13, `dynamic.go:59-75`,
   source-read). stderr then adds a `Commands accepting 'limit': ...`
   line that names up to three paged commands in schema order.
+- `select_elements` pages since #202 (PR #260), but only its read half
+  (`SelectElementsHandler.cs:14-58`). Without `element_ids` it reads
+  the selection into `elements` rows `{id,name,category,class_type}`
+  ordered by id, with the envelope `{count,total_count,offset,limit,
+  has_more,elements}`; the message is `Retrieved N selected elements.`
+  with the page size, or `No elements selected.` when total_count is 0.
+  With `element_ids` it answers the old write shape
+  `{selected_count,element_ids}` and `Selected N elements.`, with no
+  paging keys, and it ignores `limit` and `offset`. The paging
+  parameters are still validated first, so `--element_ids <ids>
+  --limit 0` exits 4 with the limit text and selects nothing, while
+  `--element_ids <id> --limit 1 --offset 9` exits 0 and selects (live
+  2026-12-13). An id no element has is dropped, and a list with no
+  valid id exits 4 `No valid elements found to select.` Live
+  2026-12-13 with seven walls selected: flagless count 7 equal to
+  total_count 7, `--limit 2` count 2 with has_more true, `--limit 2
+  --offset 6` count 1 with has_more false; with the selection cleared,
+  flagless count 0, total_count 0, has_more false.
+  Product notes, recorded and not fixed: the schema advertises `limit`
+  and `offset` on a command whose write half ignores them, and a bad
+  value fails the write before it runs; the read half is blocked by
+  the read-only lock because the handler has no marker.
 - Dry-run markers, as one matrix. Eight commands in this file declare
   `supports_dry_run` true (schema 2026-12-13). `create_view` is the
   only one that carries BOTH markers: the result has `dry_run:true` and

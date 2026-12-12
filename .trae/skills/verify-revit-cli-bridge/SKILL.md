@@ -130,7 +130,22 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > rooms, the title-block guard, the dry-run marker matrix, and
 > refreshed line references. Harness fix: `helpers\dialog-sweep.ps1`
 > clicks Ignore on Unresolved References, driven live. New product gaps
-> are recorded in the feature files, none fixed here).
+> are recorded in the feature files, none fixed here); maintained
+> 2026-12-13 on `test/241-scan-query-handlers-for-paging`, the top of
+> the paging stack (#221 in PR #259, #202 in PR #260, #241 in PR #261:
+> all 8 features re-read from source and re-driven live on a disposable
+> Revit 2019 against a rebuild of the branch, 543 unit + 11 arch tests
+> green. Doc fixes for the last three paging PRs — 23 commands page,
+> the last four being `get_sheet_viewports`, `check_sheet_bounds`,
+> `check_viewport_overlaps` and `select_elements` without
+> `element_ids`; the sheet-wide counts that stay the same on every
+> page; `check_sheet_bounds` answering an unmeasured label as `null`
+> with `label_error`, `unmeasured_label_count` and an `all_in_bounds`
+> of `true`, `false` or `null`; the read-only lock blocking both halves
+> of `select_elements`; North as the only unplaced elevation in
+> rac_basic; `get_views` at 43 on the pristine sample;
+> `doc_save_as` naming the basename; and refreshed line references.
+> New product gaps are recorded in the feature files, none fixed here).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -175,10 +190,14 @@ any HTTP caller.
   exception escapes a handler. Schema `unit_kind`
   declares inputs; `ResponseFieldKinds` rewrites output fields.
   `get_units` answers document-less with `project: null`.
-- **Paging** (PRs #231/#232, #254-#257): 19 list commands derive from
+- **Paging** (PRs #231/#232, #254-#257, #260): 23 commands derive from
   `PaginatedQueryHandler` and answer
-  `{count,total_count,offset,limit,has_more,<items>}`; default limit
-  500, max 5000, offset 0, rows ordered by element id. A value outside
+  `{count,total_count,offset,limit,has_more,<items>}`: 22 read-only
+  list commands and `select_elements`, whose read half pages while its
+  write half ignores the page. Default limit
+  500, max 5000, offset 0, rows ordered by element id or viewport id. A
+  `Query` command leaves the base only through
+  `PagedHandlerTests.UnpagedQueryCommands`. A value outside
   those ranges is a status `error` response (client exit 4, raw sync
   500). A page heavier than `max_page_size_bytes` (4 MiB default, a
   config key in no shipped template) is cut after the last row that
@@ -375,17 +394,21 @@ array (`Run name $cli @U cmd --flag v`), because `@($cli) + $U + @(...)`
 in argument position runs the bare exe; and never tidy the evidence
 directory while a drive is recording — the counter reads that directory.
 
-Paging (PRs #231/#232 and #254-#257, live 2026-12-13). Nineteen list
-commands answer `{count,total_count,offset,limit,has_more,<items>}`.
+Paging (PRs #231/#232, #254-#257 and #260, live 2026-12-13). All 23
+paged commands answer `{count,total_count,offset,limit,has_more,<items>}`.
 `--limit 1` on `get_levels` gives count 1, total_count 6, has_more
 true. `--limit 0`, `--limit 5001`, `--limit 5o0` and `--offset -1` exit
 4 with `Parameter 'limit' must be an integer from 1 to 5000. Got '…'.`
 or `Parameter 'offset' must be an integer of 0 or more. Got '-1'.`, and
 the units echo survives. The cut needs a config key set before launch:
 with `max_page_size_bytes` 2400 on golden_nugget, `get_views --limit
-100` gave 22 of 426 and `--offset 22` the next 23. A typed `--limit` on
-an unpaged command such as `get_sheet_viewports` is a client exit 1
-`unknown parameter`.
+100` gave 22 of 426 and `--offset 22` the next 23. `get_sheet_viewports
+--sheet_id 959510 --limit 2` gives count 2 of total_count 5, and
+`check_sheet_bounds --sheet_id 959510` gives all_in_bounds true with
+label_in_bounds null on all five rows (#202 and #221). `select_elements
+--limit 2` with seven walls selected gives count 2 of total_count 7. A
+typed `--limit` on an unpaged command such as `get_element_boxes` is a
+client exit 1 `unknown parameter`.
 
 ## Evidence
 

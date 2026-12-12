@@ -5,7 +5,8 @@
 - Document lifecycle — `doc_open --path [--detach --audit]` (validates
   existence and the
   `.rvt/.rte/.rfa` extension: `File not found: <path>`, `Unsupported
-  file type: <ext>. Expected .rvt, .rte, or .rfa.` — since PR #204 the
+  file type: <ext>. Expected .rvt, .rte, or .rfa.` — since issue #204
+  (PR #226) the
   `CommandResponse.Error` sanitizer strips paths in error text, so the
   live 2026-12-12 wording is `File not found: nope.rvt` (basename only,
   no directory); the structured data of a SUCCESS response still carries
@@ -29,7 +30,9 @@
   `{documents[{title,path,is_active,is_modified,is_readonly,
   is_readonly_file,is_detached,is_family,is_linked,is_workshared,
   file_size,last_write_time}],active_count,total_count,modified_count}`;
-  `document_info` adds `is_modifiable,application_version,document_type`;
+  `document_info` answers the keys of a `doc_list` row except
+  `is_active`, plus `is_modifiable,application_version,document_type`
+  (live 2026-12-13);
   `doc_close` bare → exit 4 "Cannot close the active document via API.
   Use 'doc_close --all' to close other documents, or close the active
   document manually in Revit."; `doc_close --all` closes only NON-active
@@ -43,8 +46,10 @@
   closed-and-saved the other documents; live 2026-12-11 with two
   documents open, `doc_list` still showed both afterwards).
   `doc_save_as --overwrite false` onto an existing path exits 4
-  `File already exists: <path>. Use --overwrite to replace.`
-  (`DocSaveAsHandler.cs:44-50`, live 2026-12-11).
+  `File already exists: exists.rvt. Use --overwrite to replace.`
+  with the BASENAME only (`DocSaveAsHandler.cs:44-50`). The 2026-12-11
+  drive showed the full path, before the sanitizer of issue #204
+  landed; live 2026-12-13 typed and through `raw -j`.
 - Read — `get_levels` (id/name/elevation; `elevation` is RAW internal
   feet — no `ResponseFieldKinds` — so "Ceiling" reads 8.858 under a mm
   echo whatever `--units` says; since PR #231 the command is PAGED like
@@ -134,7 +139,7 @@ Run "levels" ($U + @("get_levels"))                 # e.g. Level 1 -> 311
 Run "levels-ft" ($U + @("--units","length=ft","get_levels"))   # SAME numbers (8.858 for Ceiling) — elevation is raw feet
 
 # paging on this family (live 2026-12-13, PRs #231/#232 and #254-#257):
-Run "levels-paged" ($U + @("get_levels","--limit","1"))        # count 1, total_count 6, limit 1, offset 0, has_more true
+Run "levels-paged" ($U + @("get_levels","--limit","1"))        # count 1, total_count 6, limit 1, offset 0, has_more true; stderr also prints "has_more: true. Run again with --offset 1 for the next page." (live 2026-12-13)
 Run "levels-bad"   ($U + @("get_levels","--offset","-1"))      # exit 4 "Parameter 'offset' must be an integer of 0 or more. Got '-1'."
 Run "rooms-paged"  ($U + @("get_rooms","--limit","1"))         # count 1, total_count 14, has_more true (rac sample)
 Run "rooms-tail"   ($U + @("get_rooms","--offset","100000"))   # count 0, total_count 14, has_more false

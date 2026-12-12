@@ -36,7 +36,7 @@
   byte file; no load needed); exactly 10 MiB passes the gate and fails
   the body parse instead — a NUL-filled body answers the same 400
   `Invalid request: missing 'command' field.` as `{}` (live 2026-12-06).
-- Paging outcome (PRs #254-#257) — 19 list commands take `limit` (1 to
+- Paging outcome (PRs #254-#257 and #260) — 23 commands take `limit` (1 to
   5000) and `offset` (0 or more) and answer
   `{count,total_count,offset,limit,has_more,<items>}`. A value outside
   those ranges is a handler error, not a 400: the sync JSON path answers

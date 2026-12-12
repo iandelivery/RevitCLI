@@ -37,7 +37,15 @@
   `GetRoomsHandler.cs:13-22`; the
   row emits raw internal ft² and the middleware converts, replacing the
   old `UnitContracts.FromInternal(cmd.ResolvedUnits, …)` call — same
-  output, e.g. `--units area=ft2` echoes ft2 values).
+  output, e.g. `--units area=ft2` echoes ft2 values). Since #202
+  (PR #260) the three paged sheet reads rewrite their rows by kind as
+  well: `get_sheet_viewports` and `check_sheet_bounds` declare x, y,
+  min_x, min_y, max_x and max_y as length, so `center`, `box`, `label`
+  and `allowed_region` follow `--units`, and `check_viewport_overlaps`
+  declares the same six plus `overlap_area` as area (source-read).
+  Live 2026-12-13: the first A001 viewport reads box max_x 488.184 in mm
+  and 1.602 under `--units length=ft`. `select_elements` rows carry no
+  numbers.
 - Name resolution keeps units — `wall_create` (underscore reversal),
   `elements.create_wall` (domain-path suffix) and `wall_create@v1`
   convert and echo like `create_wall`. `elements.walls.create` does NOT
@@ -147,10 +155,19 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
   echo). Bad-unit probes must not carry the flag.
 - The page byte budget (`max_page_size_bytes`, 4 MiB default) weighs
   rows in INTERNAL units before this rewrite
-  (`PaginatedQueryHandler.cs:122-123`, then `UnitsContext.cs:92-96`),
+  (`PaginatedQueryHandler.cs:132-134`, then `UnitsContext.cs:92-96`),
   so an mm2 page can exceed the budget on the wire. Live 2026-12-13 on
   golden_nugget with a 2400 budget: `get_rooms` answered 26 rows under
   m2, mm2 and ft2 at 2337, 2494 and 2367 wire bytes.
+- Product gap, recorded and not fixed: under `--units length=ft`,
+  `get_element_boxes` answered `max_z: 13.123000000000001` for a wall
+  created with `--height 13.123`, while `max_x` 16.404 and `max_y` 0.197
+  in the same row were rounded. Inches, m, cm and mm rounded the same
+  box (157.476, 4, 399.989, 3999.89), and a wall created with
+  `--height 2000` in mm answered `max_z: 6.562` in ft (live
+  2026-12-13). In-process `UnitContracts.FromInternal("length", "ft",
+  13.123000000000001)` answers 13.123, so the long form does not come
+  from that call. Cause not found.
 - `"project"` without a document fails with `units "project" requires an
   active document.` — drive it only with a document open.
 - To prove `project` resolution against a non-canonical document unit,
