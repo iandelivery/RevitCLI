@@ -311,7 +311,7 @@ revit-cli.exe llms
 
 ### Global flags, exit codes, and streams
 
-Global flags work on every command: `--timeout <seconds>` (per-command budget, default 120), `--no-wait` (submit, print `task_id`, exit immediately; poll later with `task -ti <id>`), `--request-id <id>` (stable retry key — the bridge returns the existing task instead of running the command twice), and `--units <kind=unit | project>` (request units for the invocation, repeatable — see Units below).
+Global flags work on every command: `--timeout <seconds>` (per-command budget, default 120), `--no-wait` (submit, print `task_id`, exit immediately; poll later with `task -ti <id>`), `--request-id <id>` (stable retry key — the bridge returns the existing task instead of running the command twice), `--units <kind=unit | project>` (request units for the invocation, repeatable — see Units below), and `--expect-document <title or path>` (refuse the command with exit 4 unless the active document's title or path matches; title and path come from `document_info`).
 
 Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out, `4` command failed. A timed-out task may still have committed its Revit transaction; treat `3` as "outcome unknown".
 
