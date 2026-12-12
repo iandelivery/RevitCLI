@@ -146,6 +146,8 @@ namespace RevitCliBridge
             queuedCommand.ProgressReporter =
                 (percent, message) => TaskRegistry.SetProgress(queuedCommand.TaskId, percent, message);
 
+            var previousWarnings = WarningCapture.Current;
+            var warnings = WarningCapture.Open();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             bool success = true;
             try
@@ -168,12 +170,15 @@ namespace RevitCliBridge
             finally
             {
                 sw.Stop();
+                WarningCapture.Restore(previousWarnings);
                 MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
                 CliLogger.Info("command_executed",
                     ("command", queuedCommand.Command),
                     ("duration_ms", sw.ElapsedMilliseconds),
                     ("status", success ? "success" : "error"),
-                    ("task_id", queuedCommand.TaskId));
+                    ("task_id", queuedCommand.TaskId),
+                    ("warnings", warnings.Count),
+                    ("warning_texts", string.Join(" | ", warnings.Distinct())));
             }
         }
 

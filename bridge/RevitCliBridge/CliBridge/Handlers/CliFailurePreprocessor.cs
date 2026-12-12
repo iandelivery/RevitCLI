@@ -32,6 +32,7 @@ namespace RevitCliBridge.Handlers
 
                 if (severity == FailureSeverity.Warning)
                 {
+                    WarningCapture.Add(failure.GetDescriptionText());
                     failuresAccessor.DeleteWarning(failure);
                 }
                 else if (severity == FailureSeverity.Error)
