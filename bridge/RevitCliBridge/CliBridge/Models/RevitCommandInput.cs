@@ -48,5 +48,15 @@ namespace RevitCliBridge.Models
         /// </summary>
         [JsonProperty("units", NullValueHandling = NullValueHandling.Ignore)]
         public object? Units { get; set; }
+
+        /// <summary>
+        /// Optional title or path of the document the request expects to act
+        /// on (both come from document_info). When set and it matches neither
+        /// the active document's title nor its path, the router refuses the
+        /// command before any handler runs with a document_mismatch error.
+        /// Absent or blank means no expectation.
+        /// </summary>
+        [JsonProperty("expected_document", NullValueHandling = NullValueHandling.Ignore)]
+        public string? ExpectedDocument { get; set; }
     }
 }

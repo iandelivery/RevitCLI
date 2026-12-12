@@ -39,6 +39,16 @@ namespace RevitCliBridge.Abstractions
         [JsonProperty("rejection", NullValueHandling = NullValueHandling.Ignore)]
         public ViewRejectionInfo? Rejection { get; set; }
 
+        /// <summary>
+        /// Present only when the request named a document
+        /// (<c>expected_document</c>) that is neither the active document's
+        /// title nor its path; carries the expectation and the active
+        /// document's identity. Paths are kept verbatim so the caller can see
+        /// which file is open.
+        /// </summary>
+        [JsonProperty("document_mismatch", NullValueHandling = NullValueHandling.Ignore)]
+        public DocumentMismatchInfo? DocumentMismatch { get; set; }
+
         public static CommandResponse Success(string taskId, object? data, string message = "Success",
             IReadOnlyList<string>? resolvedFailures = null) =>
             new CommandResponse { TaskId = taskId, Status = "success", Message = message, Data = data,
@@ -73,6 +83,39 @@ namespace RevitCliBridge.Abstractions
         public static CommandResponse ViewRejected(string taskId, string message, ViewRejectionInfo rejection) =>
             new CommandResponse { TaskId = taskId, Status = "error", Message = message, Rejection = rejection };
 
+        /// <summary>
+        /// Refusal for a request whose expected_document matches neither the
+        /// active document's title nor its path. Built directly rather than
+        /// via <see cref="Error"/> so the expected and actual paths stay
+        /// verbatim: the whole point of the mismatch report is to show the
+        /// caller which file is open.
+        /// </summary>
+        public static CommandResponse DocumentMismatched(string taskId, string expected, string? title, string? path) =>
+            new CommandResponse
+            {
+                TaskId = taskId, Status = "error",
+                Message = title is null
+                    ? $"Document mismatch: expected '{expected}', but no document is open."
+                    : $"Document mismatch: expected '{expected}', but the active document is '{title}' ({path}). Pass the title or path from document_info.",
+                DocumentMismatch = new DocumentMismatchInfo(expected, title, path)
+            };
+
         public string ToJson() => JsonConvert.SerializeObject(this);
+    }
+
+    /// <summary>
+    /// Facts of a document mismatch: what the request expected (a title or a
+    /// path) and the active document's title and path when one is open.
+    /// </summary>
+    public sealed class DocumentMismatchInfo
+    {
+        [JsonProperty("expected")] public string Expected { get; }
+        [JsonProperty("actual_title")] public string? ActualTitle { get; }
+        [JsonProperty("actual_path", NullValueHandling = NullValueHandling.Ignore)] public string? ActualPath { get; }
+
+        public DocumentMismatchInfo(string expected, string? title, string? path)
+        {
+            Expected = expected; ActualTitle = title; ActualPath = path;
+        }
     }
 }

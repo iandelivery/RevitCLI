@@ -143,6 +143,15 @@ namespace RevitCliBridge
                 return CommandResponse.Error(queuedCommand.TaskId, message).ToJson();
             }
 
+            var active = app.ActiveUIDocument?.Document;
+            if (!queuedCommand.ExpectsDocument(active?.Title, active?.PathName))
+            {
+                CliLogger.Warn("document_mismatch", ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command),
+                    ("expected", queuedCommand.ExpectedDocument!), ("actual_title", active?.Title ?? string.Empty));
+                return CommandResponse.DocumentMismatched(queuedCommand.TaskId, queuedCommand.ExpectedDocument!,
+                    active?.Title, active?.PathName).ToJson();
+            }
+
             queuedCommand.ProgressReporter =
                 (percent, message) => TaskRegistry.SetProgress(queuedCommand.TaskId, percent, message);
 

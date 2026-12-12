@@ -82,7 +82,8 @@ namespace RevitCliBridge.Handlers.Batch
                         Parameters = resolvedParams,
                         RequestId = cmd.RequestId,
                         DryRun = cmd.DryRun,
-                        Units = cmd.Units
+                        Units = cmd.Units,
+                        ExpectedDocument = cmd.ExpectedDocument
                     };
 
                     string resultJson;

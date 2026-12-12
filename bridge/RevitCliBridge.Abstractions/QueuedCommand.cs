@@ -57,6 +57,14 @@ namespace RevitCliBridge.Abstractions
         public object? Units { get; set; }
 
         /// <summary>
+        /// Optional title or path of the document the request expects to act
+        /// on; interpreted by <see cref="ExpectsDocument"/>. Null or blank
+        /// means no expectation.
+        /// </summary>
+        [JsonProperty("expected_document", NullValueHandling = NullValueHandling.Ignore)]
+        public string? ExpectedDocument { get; set; }
+
+        /// <summary>
         /// The effective unit per kind, resolved by the units middleware
         /// (explicit map, then project, then canonical) before the handler
         /// runs. Handlers that convert by element spec rather than schema,
@@ -78,5 +86,17 @@ namespace RevitCliBridge.Abstractions
         /// </summary>
         public void ReportProgress(int percent, string? message = null)
             => ProgressReporter?.Invoke(percent, message);
+
+        /// <summary>
+        /// True when this command may run against the document titled
+        /// <paramref name="title"/> stored at <paramref name="path"/>. The
+        /// check is opt-in: a null or blank <see cref="ExpectedDocument"/>
+        /// matches everything; otherwise the expectation must equal the title
+        /// or the path, without regard to case.
+        /// </summary>
+        public bool ExpectsDocument(string? title, string? path) =>
+            string.IsNullOrWhiteSpace(ExpectedDocument)
+            || string.Equals(ExpectedDocument, title, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ExpectedDocument, path, StringComparison.OrdinalIgnoreCase);
     }
 }

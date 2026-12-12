@@ -343,5 +343,39 @@ namespace RevitCliBridge.Tests
             Assert.Contains("\"dry_run\":false", json);
             Assert.DoesNotContain("\"request_id\"", json);
         }
+
+        [Fact]
+        public void QueuedCommand_ExpectedDocument_RoundTripsAndOmitsWhenNull()
+        {
+            var q = new QueuedCommand { TaskId = "t-3", Command = "document_info", ExpectedDocument = @"C:\M\A.rvt" };
+            var json = JObject.Parse(JsonConvert.SerializeObject(q));
+            Assert.Equal(@"C:\M\A.rvt", (string?)json["expected_document"]);
+
+            var round = JsonConvert.DeserializeObject<QueuedCommand>(json.ToString());
+            Assert.NotNull(round);
+            Assert.Equal(@"C:\M\A.rvt", round!.ExpectedDocument);
+
+            var bare = new QueuedCommand { TaskId = "t-4", Command = "ping" };
+            Assert.DoesNotContain("\"expected_document\"", JsonConvert.SerializeObject(bare));
+        }
+
+        [Fact]
+        public void QueuedCommand_ExpectsDocument_MatchesTitlePathOrBlank()
+        {
+            var byTitle = new QueuedCommand { TaskId = "t", Command = "x", ExpectedDocument = "Tower.rvt" };
+            Assert.True(byTitle.ExpectsDocument("tower.rvt", @"C:\M\other.rvt"));
+            Assert.False(byTitle.ExpectsDocument("Other.rvt", @"C:\M\Other.rvt"));
+
+            var byPath = new QueuedCommand { TaskId = "t", Command = "x", ExpectedDocument = @"C:\M\Tower.rvt" };
+            Assert.True(byPath.ExpectsDocument("Tower", @"c:\m\tower.rvt"));
+            Assert.False(byPath.ExpectsDocument("Tower", null));
+
+            var blank = new QueuedCommand { TaskId = "t", Command = "x" };
+            Assert.True(blank.ExpectsDocument(null, null));
+            Assert.True(blank.ExpectsDocument("Anything", @"C:\M\Anything.rvt"));
+
+            Assert.False(new QueuedCommand { TaskId = "t", Command = "x", ExpectedDocument = "A.rvt" }
+                .ExpectsDocument(null, null));
+        }
     }
 }

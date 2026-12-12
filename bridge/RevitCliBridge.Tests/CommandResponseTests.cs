@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 using Xunit;
 
@@ -210,6 +211,28 @@ namespace RevitCliBridge.Tests
 
             Assert.Equal("{\"failed_message\":\"C# compilation failed:\\nLine 14: ; expected\",\"path\":\"b.rvt\"}",
                 resp.ErrorDetails);
+        }
+
+        [Fact]
+        public void DocumentMismatched_SetsStatusAndKeepsPathsVerbatim()
+        {
+            var resp = CommandResponse.DocumentMismatched("t", "A.rvt", "B", @"C:\M\B.rvt");
+            var json = JObject.Parse(resp.ToJson());
+
+            Assert.Equal("error", (string?)json["status"]);
+            var mismatch = json["document_mismatch"];
+            Assert.NotNull(mismatch);
+            Assert.Equal("A.rvt", (string?)mismatch!["expected"]);
+            Assert.Equal("B", (string?)mismatch["actual_title"]);
+            Assert.Equal(@"C:\M\B.rvt", (string?)mismatch["actual_path"]);
+            Assert.Contains("Pass the title or path from document_info.", (string?)json["message"]);
+
+            var noDoc = CommandResponse.DocumentMismatched("t2", "A.rvt", null, null);
+            Assert.Contains("no document is open", noDoc.Message);
+            var bare = JObject.Parse(noDoc.ToJson());
+            Assert.Equal("A.rvt", (string?)bare["document_mismatch"]?["expected"]);
+            Assert.Null((string?)bare["document_mismatch"]?["actual_title"]);
+            Assert.Null(bare["document_mismatch"]?["actual_path"]);
         }
     }
 }
