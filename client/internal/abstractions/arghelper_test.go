@@ -83,6 +83,16 @@ func TestFirstPositionalAt_NoneFound(t *testing.T) {
 	}
 }
 
+func TestFirstPositionalAt_SkipsExpectDocumentValue(t *testing.T) {
+	idx, name, rest := FirstPositionalAt([]string{"--expect-document", "A.rvt", "create_wall"})
+	if idx != 2 || name != "create_wall" {
+		t.Fatalf("expected (2, \"create_wall\"), got (%d, %q)", idx, name)
+	}
+	if rest == nil || len(rest) != 0 {
+		t.Fatalf("expected empty rest, got %v", rest)
+	}
+}
+
 func TestHasLeadingFlag_DetectsFlagBeforeCommand(t *testing.T) {
 	args := []string{"--dry-run", "create_wall"}
 	if !HasLeadingFlag(args, 1, "--dry-run") {
