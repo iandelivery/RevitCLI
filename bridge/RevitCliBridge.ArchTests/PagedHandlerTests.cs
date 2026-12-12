@@ -22,6 +22,7 @@ namespace RevitCliBridge.ArchTests
             "RevitCliBridge.Handlers.Query.GetAllLevelsHandler",
             "RevitCliBridge.Handlers.Query.GetSheetsHandler",
             "RevitCliBridge.Handlers.Query.GetViewsHandler",
+            "RevitCliBridge.Handlers.Query.GetRoomsHandler",
         };
 
         [Fact]
