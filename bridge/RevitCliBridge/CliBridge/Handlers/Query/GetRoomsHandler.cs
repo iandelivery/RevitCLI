@@ -8,7 +8,7 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetRoomsHandler : PaginatedQueryHandler<object>
+    public class GetRoomsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

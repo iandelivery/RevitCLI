@@ -13,7 +13,7 @@ namespace RevitCliBridge.Handlers.Electrical
     /// filtering by level and/or type, and returns paginated results with
     /// lengths and coordinates in the request length unit (default mm).
     /// </summary>
-    public class GetCableTraysHandler : PaginatedQueryHandler<object>
+    public class GetCableTraysHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

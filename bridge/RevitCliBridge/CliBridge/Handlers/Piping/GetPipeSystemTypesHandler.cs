@@ -14,7 +14,7 @@ namespace RevitCliBridge.Handlers.Piping
     /// Optionally filters by system classification (e.g. DomesticColdWater,
     /// Sanitary, FireProtectWet).
     /// </summary>
-    public class GetPipeSystemTypesHandler : PaginatedQueryHandler<object>
+    public class GetPipeSystemTypesHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_pipe_system_types";
         public override string Description => "Lists all piping system types available in the active document";

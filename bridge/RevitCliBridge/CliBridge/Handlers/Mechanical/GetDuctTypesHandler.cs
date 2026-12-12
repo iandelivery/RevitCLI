@@ -13,7 +13,7 @@ namespace RevitCliBridge.Handlers.Mechanical
     /// to pass to <c>create_duct</c>. Includes the shape (round /
     /// rectangular / oval) for each type.
     /// </summary>
-    public class GetDuctTypesHandler : PaginatedQueryHandler<object>
+    public class GetDuctTypesHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_duct_types";
         public override string Description => "Lists all duct types available in the active document";

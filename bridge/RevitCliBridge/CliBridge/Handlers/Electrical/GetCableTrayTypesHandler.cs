@@ -13,7 +13,7 @@ namespace RevitCliBridge.Handlers.Electrical
     /// document. Read-only command — useful for discovering the
     /// <c>cable_tray_type_id</c> to pass to <c>create_cable_tray</c>.
     /// </summary>
-    public class GetCableTrayTypesHandler : PaginatedQueryHandler<object>
+    public class GetCableTrayTypesHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

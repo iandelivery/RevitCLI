@@ -102,6 +102,7 @@ namespace RevitCliBridge.Discovery
                 Category = handler.Category,
                 Aliases = handler.Aliases.Length > 0 ? handler.Aliases : null,
                 SupportsDryRun = handler.SupportsDryRun,
+                ReadOnly = handler is IReadOnlyCommand,
                 Parameters = handler.Parameters.Length > 0 ? handler.Parameters : null,
                 Examples = handler.Examples.Length > 0 ? handler.Examples : null,
                 EligibleViewTypes = eligibleViewTypes

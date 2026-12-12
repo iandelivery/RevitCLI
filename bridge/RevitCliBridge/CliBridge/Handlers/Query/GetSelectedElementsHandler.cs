@@ -7,7 +7,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetSelectedElementsHandler : PaginatedQueryHandler<object>
+    public class GetSelectedElementsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_selected_elements";
         public override string Description => "Gets the currently selected elements in Revit";

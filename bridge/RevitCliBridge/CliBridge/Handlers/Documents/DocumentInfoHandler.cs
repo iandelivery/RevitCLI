@@ -7,7 +7,7 @@ using System.IO;
 
 namespace RevitCliBridge.Handlers.Documents
 {
-    public class DocumentInfoHandler : DocumentCommandBase
+    public class DocumentInfoHandler : DocumentCommandBase, IReadOnlyCommand
     {
         public override string CommandName => "document_info";
         public override string Description => "Retrieves metadata about the active document";

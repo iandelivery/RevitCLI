@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetElementTypesHandler : PaginatedQueryHandler<object>
+    public class GetElementTypesHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_element_types";
         public override string Description => "Retrieves element types (excluding FamilySymbol), optionally filtered by category or name";

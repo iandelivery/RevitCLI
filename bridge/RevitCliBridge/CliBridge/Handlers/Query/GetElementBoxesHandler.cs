@@ -7,7 +7,7 @@ using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetElementBoxesHandler : DocumentCommandBase, IViewPolicyCommand
+    public class GetElementBoxesHandler : DocumentCommandBase, IViewPolicyCommand, IReadOnlyCommand
     {
         public ViewPolicy ViewPolicy => ViewPolicy.AnyPrintableView;
 

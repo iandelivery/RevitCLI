@@ -8,7 +8,7 @@ using RevitCliBridge.HandlerSupport;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class CheckSheetBoundsHandler : DocumentCommandBase
+    public class CheckSheetBoundsHandler : DocumentCommandBase, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

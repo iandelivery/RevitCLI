@@ -14,7 +14,7 @@ namespace RevitCliBridge.Handlers.Mechanical
     /// results with lengths and coordinates in the request length unit
     /// (default mm).
     /// </summary>
-    public class GetDuctsHandler : PaginatedQueryHandler<object>
+    public class GetDuctsHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>

@@ -8,7 +8,7 @@ using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Handlers.Query
 {
-    public class GetFamilySymbolHandler : DocumentCommandBase
+    public class GetFamilySymbolHandler : DocumentCommandBase, IReadOnlyCommand
     {
         public override string CommandName => "get_family_symbol";
         public override string Description => "Retrieves a family symbol by instance ID or by family name and symbol name";

@@ -13,7 +13,7 @@ namespace RevitCliBridge.Handlers.Mechanical
     /// this command to discover the <c>system_type_id</c> for
     /// <c>create_duct</c>.
     /// </summary>
-    public class GetDuctSystemTypesHandler : PaginatedQueryHandler<object>
+    public class GetDuctSystemTypesHandler : PaginatedQueryHandler<object>, IReadOnlyCommand
     {
         public override string CommandName => "get_duct_system_types";
         public override string Description => "Lists all HVAC mechanical system types available in the active document";
