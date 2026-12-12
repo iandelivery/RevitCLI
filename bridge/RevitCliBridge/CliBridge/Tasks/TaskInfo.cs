@@ -14,6 +14,7 @@ namespace RevitCliBridge.Tasks
         private string? _resultJson;
         private DateTime? _startedAt;
         private DateTime? _completedAt;
+        private string? _lateOutcomeJson;
 
         [JsonProperty("task_id")]
         public string TaskId { get; set; } = string.Empty;
@@ -34,7 +35,7 @@ namespace RevitCliBridge.Tasks
         /// Moves the task to <paramref name="target"/> when no earlier transition ended it,
         /// and sends <paramref name="eventName"/> with <paramref name="payload"/> to the open
         /// SSE stream under the same lock, so no later frame can arrive before this one.
-        /// Returns false when the task is already terminal, so the caller drops its result.
+        /// Returns false when the task is already terminal.
         /// </summary>
         public bool TrySetStatus(CliTaskStatus target, string eventName, object payload)
         {
@@ -67,6 +68,24 @@ namespace RevitCliBridge.Tasks
         {
             get { lock (_lock) return _resultJson; }
             set { lock (_lock) _resultJson = value; }
+        }
+
+        /// <summary>
+        /// The outcome Revit reported after a timeout, as raw JSON. Null until
+        /// a late completion, a late failure, or a skip records one.
+        /// </summary>
+        [JsonProperty("late_outcome")]
+        public string? LateOutcomeJson
+        {
+            get { lock (_lock) return _lateOutcomeJson; }
+        }
+
+        public void SetLateOutcome(string json)
+        {
+            lock (_lock)
+            {
+                if (_status == CliTaskStatus.Timeout) _lateOutcomeJson = json;
+            }
         }
 
         [JsonProperty("created_at")]

@@ -64,7 +64,11 @@ namespace RevitCliBridge.Tasks
         {
             if (task is null) return;
             if (!task.TrySetStatus(CliTaskStatus.Completed, "completed",
-                    new { task_id = task.TaskId, status = "completed", result = SafeParseJson(resultJson) })) return;
+                    new { task_id = task.TaskId, status = "completed", result = SafeParseJson(resultJson) }))
+            {
+                task.SetLateOutcome(LateJson("completed", resultJson));
+                return;
+            }
 
             task.ResultJson = resultJson;
             task.CompletedAt = DateTime.Now;
@@ -82,7 +86,11 @@ namespace RevitCliBridge.Tasks
         {
             if (task is null) return;
             if (!task.TrySetStatus(CliTaskStatus.Failed, "failed",
-                    new { task_id = task.TaskId, status = "failed", result = SafeParseJson(errorJson) })) return;
+                    new { task_id = task.TaskId, status = "failed", result = SafeParseJson(errorJson) }))
+            {
+                task.SetLateOutcome(LateJson("failed", errorJson));
+                return;
+            }
 
             task.ResultJson = errorJson;
             task.CompletedAt = DateTime.Now;
@@ -105,6 +113,20 @@ namespace RevitCliBridge.Tasks
             task.CompletedAt = DateTime.Now;
             task.Tcs.TrySetResult(errorJson);
         }
+
+        /// <summary>
+        /// Record that a timed-out task never started, because the dequeue
+        /// loop dropped it after the deadline. Pure, so the linked tests
+        /// reach it.
+        /// </summary>
+        public static void SetSkipped(TaskInfo? task)
+        {
+            if (task is null) return;
+            task.SetLateOutcome("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}");
+        }
+
+        private static string LateJson(string status, string json)
+            => Newtonsoft.Json.JsonConvert.SerializeObject(new { status, result = SafeParseJson(json) });
 
         /// <summary>
         /// Best-effort JSON parse for SSE broadcast payloads. Falls back to

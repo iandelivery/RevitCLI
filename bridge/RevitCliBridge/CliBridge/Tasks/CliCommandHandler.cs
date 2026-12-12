@@ -21,6 +21,7 @@ namespace RevitCliBridge.Tasks
                         ("task_id", queuedCommand.TaskId),
                         ("command", queuedCommand.Command),
                         ("status", existing.Status.ToString().ToLowerInvariant()));
+                    TaskStateMachine.SetSkipped(existing);
                     continue;
                 }
 
@@ -30,6 +31,7 @@ namespace RevitCliBridge.Tasks
                         ("task_id", queuedCommand.TaskId),
                         ("command", queuedCommand.Command),
                         ("status", TaskRegistry.GetTask(queuedCommand.TaskId)?.Status.ToString().ToLowerInvariant() ?? "missing"));
+                    TaskStateMachine.SetSkipped(TaskRegistry.GetTask(queuedCommand.TaskId));
                     continue;
                 }
 
