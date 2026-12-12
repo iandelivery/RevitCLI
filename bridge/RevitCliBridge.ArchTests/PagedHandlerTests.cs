@@ -20,6 +20,7 @@ namespace RevitCliBridge.ArchTests
         private static readonly string[] PagedHandlers =
         {
             "RevitCliBridge.Handlers.Query.GetAllLevelsHandler",
+            "RevitCliBridge.Handlers.Query.GetSheetsHandler",
         };
 
         [Fact]
