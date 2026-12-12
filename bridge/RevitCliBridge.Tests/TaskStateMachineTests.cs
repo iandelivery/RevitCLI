@@ -332,6 +332,57 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void SetCompleted_AfterSetTimeout_KeepsTimeoutAndRecordsLateOutcome()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
+
+            TaskStateMachine.SetCompleted(task, "{\"ok\":true}");
+
+            Assert.Equal(CliTaskStatus.Timeout, task.Status);
+            Assert.Equal("{\"message\":\"timed out\"}", task.ResultJson);
+            Assert.Equal("{\"status\":\"completed\",\"result\":{\"ok\":true}}", task.LateOutcomeJson);
+        }
+
+        [Fact]
+        public void SetFailed_AfterSetTimeout_KeepsTimeoutAndRecordsLateFailure()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
+
+            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}");
+
+            Assert.Equal(CliTaskStatus.Timeout, task.Status);
+            Assert.Equal("{\"message\":\"timed out\"}", task.ResultJson);
+            Assert.Equal("{\"status\":\"failed\",\"result\":{\"error\":\"boom\"}}", task.LateOutcomeJson);
+        }
+
+        [Fact]
+        public void SetSkipped_AfterSetTimeout_RecordsNeverStarted()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
+
+            TaskStateMachine.SetSkipped(task);
+
+            Assert.Equal(CliTaskStatus.Timeout, task.Status);
+            Assert.Equal("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}", task.LateOutcomeJson);
+            Assert.Null(task.StartedAt);
+        }
+
+        [Fact]
+        public void SetCompleted_AfterSetFailed_RecordsNoLateOutcome()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}");
+
+            TaskStateMachine.SetCompleted(task, "{\"ok\":true}");
+
+            Assert.Equal(CliTaskStatus.Failed, task.Status);
+            Assert.Null(task.LateOutcomeJson);
+        }
+
+        [Fact]
         public void Lifecycle_TimestampOrdering_StartedBeforeCompleted()
         {
             var task = NewTask();

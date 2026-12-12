@@ -102,7 +102,7 @@ Global flags (usable on any command):
 - `--units <kind=unit | project>` — request units for the invocation; repeatable (`--units length=ft --units angle=rad`) or `--units project` to follow the document's display units. See Units below.
 - `--dry-run` is not a global flag. Put it after the command name. Before the command name, the client exits 1 and does not run the command.
 
-A timed-out task may still have committed its Revit transaction, because the Revit API cannot be canceled mid-call. Treat exit code 3 as "outcome unknown": check the model with a query command before retrying, or retry with the same `--request-id` so the bridge deduplicates instead of creating a second element.
+A timed-out task may still have committed its Revit transaction, because the Revit API cannot be canceled mid-call. Treat exit code 3 as "outcome unknown": check the model with a query command before retrying, or retry with the same `--request-id` so the bridge deduplicates instead of creating a second element. The task record keeps what happened after the deadline: run `revit-cli task -ti <id>` and read `late_outcome` — `status: "completed"` or `"failed"` with the result, or `"skipped"` when the command never started. The key is absent when nothing was recorded.
 
 **Streams**: stdout carries the result JSON only. Progress lines, `task_id`, and error payloads go to stderr, so `revit-cli.exe <command> 2>$null` yields parseable JSON.
 

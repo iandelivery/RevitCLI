@@ -433,6 +433,18 @@ namespace RevitCliBridge.Transport
                 }
             }
 
+            if (task.LateOutcomeJson != null)
+            {
+                try
+                {
+                    result["late_outcome"] = JObject.Parse(task.LateOutcomeJson);
+                }
+                catch
+                {
+                    result["late_outcome"] = task.LateOutcomeJson;
+                }
+            }
+
             return result;
         }
 

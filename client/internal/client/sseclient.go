@@ -325,6 +325,11 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 			fmt.Fprintf(os.Stderr, "\n%s\n", formatJSON(result))
 		}
 		if resultMessage(obj) == bridgeTimeoutMessage {
+			taskID, _ := obj["task_id"].(string)
+			if taskID == "" {
+				taskID = c.lastSseTaskID
+			}
+			fmt.Fprintf(os.Stderr, "Run 'revit-cli task -ti %s' later to read the outcome Revit reports.\n", taskID)
 			return ExitTimeout, true
 		}
 		return ExitCommandFail, true
@@ -433,6 +438,7 @@ func (c *SseClient) pollTaskResult(ctx context.Context, taskID string, maxWaitSe
 	}
 
 	fmt.Fprintf(os.Stderr, "\nTask %s timed out after %d seconds.\n", taskID, maxWaitSeconds)
+	fmt.Fprintf(os.Stderr, "Run 'revit-cli task -ti %s' later to read the outcome Revit reports.\n", taskID)
 	return ExitTimeout
 }
 
