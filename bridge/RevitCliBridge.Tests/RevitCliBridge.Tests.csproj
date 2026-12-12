@@ -29,6 +29,7 @@
   -->
   <ItemGroup>
     <Compile Include="..\RevitCliBridge\CliBridge\CliLogger.cs" Link="Linked\CliLogger.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\WarningCapture.cs" Link="Linked\WarningCapture.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Transport\HttpPrefixes.cs" Link="Linked\HttpPrefixes.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetBoundsCalculator.cs" Link="Linked\SheetBoundsCalculator.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetPlacementParser.cs" Link="Linked\SheetPlacementParser.cs" />
