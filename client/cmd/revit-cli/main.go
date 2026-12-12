@@ -481,6 +481,15 @@ func registerBuiltinCmds(root *cobra.Command) {
 	))
 
 	root.AddCommand(newBuiltinCmd(
+		"read-only [--enable | --disable]", "Query or toggle the bridge's read-only lock",
+		[]string{"revit-cli read-only", "revit-cli read-only --enable", "revit-cli read-only --disable"},
+		true,
+		func(baseURL string, httpClient *http.Client) abstractions.CliCommand {
+			return builtin.ReadOnlyHandler{BaseURL: baseURL, Client: httpClient}
+		},
+	))
+
+	root.AddCommand(newBuiltinCmd(
 		"llms [--save <path>]", "Show Revit API reference (llms.txt)",
 		[]string{"revit-cli llms", "revit-cli llms --save llms.txt"},
 		true,
