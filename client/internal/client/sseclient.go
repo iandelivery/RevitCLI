@@ -189,8 +189,10 @@ func (c *SseClient) handleLegacyResponse(resp *http.Response) (int, error) {
 	case "completed", "failed", "timeout":
 		if result, ok := obj["result"]; ok {
 			fmt.Println(formatJSON(result))
+			pageNotice(result)
 		} else {
 			fmt.Println(string(body))
+			pageNotice(obj)
 		}
 		switch status {
 		case "completed":
@@ -317,6 +319,7 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 	case "completed":
 		if result, ok := obj["result"]; ok {
 			fmt.Fprintf(os.Stdout, "\n%s\n", formatJSON(result))
+			pageNotice(result)
 		}
 		return ExitSuccess, true
 
@@ -406,8 +409,10 @@ func (c *SseClient) pollTaskResult(ctx context.Context, taskID string, maxWaitSe
 		if status == "completed" || status == "failed" || status == "timeout" {
 			if result, ok := taskObj["result"]; ok {
 				fmt.Println(formatJSON(result))
+				pageNotice(result)
 			} else {
 				fmt.Println(string(body))
+				pageNotice(taskObj)
 			}
 			switch status {
 			case "completed":
@@ -469,6 +474,21 @@ func readLineWithTimeout(ctx context.Context, reader *bufio.Reader, timeout time
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+}
+
+func pageNotice(v interface{}) {
+	r, _ := v.(map[string]interface{})
+	d, _ := r["data"].(map[string]interface{})
+	if more, _ := d["has_more"].(bool); !more {
+		return
+	}
+	offset, hasOffset := d["offset"].(float64)
+	count, hasCount := d["count"].(float64)
+	if !hasOffset || !hasCount {
+		fmt.Fprintln(os.Stderr, "has_more: true. Run again with a higher --offset for the next page.")
+		return
+	}
+	fmt.Fprintf(os.Stderr, "has_more: true. Run again with --offset %d for the next page.\n", int(offset)+int(count))
 }
 
 func formatJSON(v interface{}) string {
