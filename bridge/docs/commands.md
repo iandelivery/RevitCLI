@@ -52,9 +52,9 @@ walks the list without repeats or gaps. A page that returns fewer rows than
 `search_elements`, `get_ducts`, `get_duct_types`, `get_duct_system_types`,
 `get_pipes`, `get_pipe_types`, `get_pipe_system_types`, `get_cable_trays`,
 `get_cable_tray_types`, `get_levels`, `get_sheets`, `get_views`, `get_rooms`,
-and `get_selected_elements` page this way. On a moved command `count` is the
-size of the page, not of the whole list — a caller that needs the whole list
-pages until `has_more` is `false`.
+`get_selected_elements`, and `get_symbol_instances` page this way. On a moved
+command `count` is the size of the page, not of the whole list — a caller
+that needs the whole list pages until `has_more` is `false`.
 
 ## Command Versioning
 

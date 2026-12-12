@@ -88,6 +88,17 @@ namespace RevitCliBridge.Handlers
         protected virtual string? Validate(Dictionary<string, object> parameters) => null;
 
         /// <summary>
+        /// Hook for handlers that must inspect the resolved document before
+        /// querying (view guards, symbol lookups). Return a complete response
+        /// JSON to short-circuit — full responses, not bare messages, so a
+        /// structured payload such as the view-guard <c>rejection</c> object
+        /// survives — or null to proceed. Runs after the document is resolved
+        /// and receives the queued command so refusal responses keep the
+        /// caller's task id. Default: no check.
+        /// </summary>
+        protected virtual string? PreQuery(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd) => null;
+
+        /// <summary>
         /// Success message shown to the caller. Default includes the item count.
         /// </summary>
         protected virtual string SuccessMessage(int count) => $"Retrieved {count} items.";
@@ -97,6 +108,10 @@ namespace RevitCliBridge.Handlers
             var error = Validate(parameters);
             if (error is not null)
                 return CommandResponse.Error(cmd.TaskId, error).ToJson();
+
+            var preQuery = PreQuery(app, doc, parameters, cmd);
+            if (preQuery is not null)
+                return preQuery;
 
             var (limit, offset) = PagedResultBuilder.GetPagingParams(parameters);
             var source = QuerySource(app, doc, parameters);

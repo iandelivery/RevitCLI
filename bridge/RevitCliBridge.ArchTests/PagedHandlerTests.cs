@@ -24,6 +24,7 @@ namespace RevitCliBridge.ArchTests
             "RevitCliBridge.Handlers.Query.GetViewsHandler",
             "RevitCliBridge.Handlers.Query.GetRoomsHandler",
             "RevitCliBridge.Handlers.Query.GetSelectedElementsHandler",
+            "RevitCliBridge.Handlers.Query.GetSymbolInstancesHandler",
         };
 
         [Fact]
