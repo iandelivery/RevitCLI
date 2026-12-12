@@ -99,6 +99,19 @@ Run "raw-nested" @("--url","http://127.0.0.1:$PORT","raw","-j",
 
 Run "fail"   (against a --fail-command mock)  # exit 4 + exact failure message on stderr
 Run "timeout" (against a --slow-command mock) # exit 3 ("Revit API execution timed out.")
+#   plus the stderr hint line: Run 'revit-cli task -ti <id>' later to read
+#   the outcome Revit reports.  (sseclient.go:440-442; also on the polling
+#   fallback's timeout)
+
+Run "expect-doc" @("--url","http://127.0.0.1:$PORT","--expect-document","A.rvt","get_units")
+# exit 0; the echoed payload carries top-level "expected_document": "A.rvt"
+#   (global flag, injected by makeSend for dynamic commands AND built-ins)
+Run "expect-blank" @("--url","http://127.0.0.1:$PORT","--expect-document")
+# exit 1, "requires a value"; a blank inline value exits 1 too (zero HTTP,
+#   before URL resolve — main.go:90-93, 133-138)
+Run "paged" @("--url","http://127.0.0.1:$PORT","get_levels","--limit","2","--offset","2")
+# exit 0 — the bridge's list commands publish limit/offset in their
+#   schemas, so these pass the unknown-parameter check like any param
 ```
 
 ## Gotchas

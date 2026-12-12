@@ -98,6 +98,7 @@ COMMANDS_BY_NAME = {c["name"]: c for c in COMMANDS}
 state = {
     "start_time": time.time(),
     "raw_enabled": True,
+    "read_only": False,
     "serve_documents": True,
     "fail_command": None,
     "slow_command": None,
@@ -288,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(task)
         elif path == "/api/raw-mode":
             self._json({"allow_raw_execution": state["raw_enabled"]})
+        elif path == "/api/read-only":
+            self._json({"read_only": state["read_only"]})
         else:
             self._json({"error": f"not found: {path}"}, code=404)
         log(f"GET {path} rid={rid}")
@@ -365,6 +368,23 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"allow_raw_execution": state["raw_enabled"],
                         "message": f"raw execution {'enabled' if state['raw_enabled'] else 'disabled'} (mock: in-memory)"})
             log(f"POST {path} enabled={state['raw_enabled']} rid={rid}")
+            return
+
+        if path == "/api/read-only":
+            try:
+                payload = json.loads(raw.decode("utf-8") or "{}")
+            except json.JSONDecodeError:
+                self._json({"error": "invalid JSON"}, code=400)
+                log(f"POST {path} 400 rid={rid}")
+                return
+            if not isinstance(payload.get("enabled"), bool):
+                self._json({"error": "body must contain boolean 'enabled'"}, code=400)
+                log(f"POST {path} 400 rid={rid}")
+                return
+            state["read_only"] = payload["enabled"]
+            self._json({"read_only": state["read_only"],
+                        "message": f"read-only mode {'enabled' if state['read_only'] else 'disabled'} (mock: in-memory)"})
+            log(f"POST {path} enabled={state['read_only']} rid={rid}")
             return
 
         self._json({"error": f"not found: {path}"}, code=404)

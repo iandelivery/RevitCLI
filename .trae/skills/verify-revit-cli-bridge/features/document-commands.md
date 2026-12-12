@@ -5,7 +5,11 @@
 - Document lifecycle — `doc_open --path [--detach --audit]` (validates
   existence and the
   `.rvt/.rte/.rfa` extension: `File not found: <path>`, `Unsupported
-  file type: <ext>. Expected .rvt, .rte, or .rfa.`; answers `{title,path,is_family,is_modified,is_readonly,
+  file type: <ext>. Expected .rvt, .rte, or .rfa.` — since PR #204 the
+  `CommandResponse.Error` sanitizer strips paths in error text, so the
+  live 2026-12-12 wording is `File not found: nope.rvt` (basename only,
+  no directory); the structured data of a SUCCESS response still carries
+  full paths; answers `{title,path,is_family,is_modified,is_readonly,
   is_workshared}`; `--detach` opens detached from the central model
   (worksets preserved), `--audit` runs the audit path —
   `DocOpenHandler.cs:19-20,55-67`; live 2026-12-10 drove both flag
@@ -43,7 +47,11 @@
   (`DocSaveAsHandler.cs:44-50`, live 2026-12-11).
 - Read — `get_levels` (id/name/elevation; `elevation` is RAW internal
   feet — no `ResponseFieldKinds` — so "Ceiling" reads 8.858 under a mm
-  echo whatever `--units` says), `get_elements --category` (paginated:
+  echo whatever `--units` says; since PR #231 the command is PAGED like
+  `get_elements`: count is the page size and the envelope gains
+  offset/limit/has_more, default limit 500, rows ordered by id — live
+  2026-12-12: 6 levels flagless, `has_more:false`),
+  `get_elements --category` (paginated:
   count/limit/offset/has_more, default limit 500, clamp 5000, no total;
   an unknown category silently returns every element),
   `get_element_by_id --element_id`, `get_element_boxes --element-ids`
@@ -164,6 +172,17 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
 
 ## Gotchas
 
+- `expected_document` (PR #229/#230; live 2026-12-12) — any request may
+  carry the top-level field (client flag `--expect-document <title or
+  path>`). The router refuses the command BEFORE any handler when it
+  matches neither the active document's title nor its path: exit 4,
+  message `Document mismatch: expected '<x>', but the active document is
+  '<title>' (<path>). Pass the title or path from document_info.` plus a
+  structured `document_mismatch{expected,actual_title,actual_path}` —
+  these paths are NOT sanitized (built directly, not via Error). No
+  document open + a set expectation → "…but no document is open." Opt-in:
+  absent/blank matches everything. Batch sub-commands inherit the parent
+  expectation, and `batch` as a whole carries it.
 - The sample copy inherits the source file's read-only attribute
   (`is_readonly_file:true` in `doc_list`/`document_info`); Revit still
   opens it writable (`is_readonly:false`) and every mutation works —

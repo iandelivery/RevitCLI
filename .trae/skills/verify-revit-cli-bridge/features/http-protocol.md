@@ -2,7 +2,9 @@
 
 ## Sub-features
 
-- Public probes — `GET /api/health` `{"status":"ok","timestamp"}`,
+- Public probes — `GET /api/health`
+  `{"status":"ok","timestamp","read_only"}` (the `read_only` key mirrors
+  the session lock, live 2026-12-12),
   `GET /api/identity` `{version,pid,port,hostname,commands_count}`,
   `GET /api/auth/status` `{auth_enabled,scheme:"Bearer",message}` — all
   answer 200 **without** a Bearer header.
@@ -42,6 +44,16 @@
   `/api/commands` `{version:"2.0.0",server_info{bridge_version,port,
   features{dry_run,execute_raw}},commands[]}` — `version` here is the
   SCHEMA version, the bridge build is `server_info.bridge_version`.
+  Every CommandDef in `/api/commands` and `/api/commands/{name}` carries
+  `read_only` (always present; true for the 31 marker commands — live
+  2026-12-12: `schema ping` shows `"read_only": true`).
+- Read-only routes — `GET /api/read-only` → `{read_only}` and
+  `POST /api/read-only` `{"enabled":bool}` →
+  `{read_only,message}` ("Read-only mode enabled. Write commands are now
+  blocked." / "Read-only mode disabled. Write commands are now
+  allowed."), both Bearer-gated like raw-mode (not in the public trio);
+  bad body → 400 with the same two messages as raw-mode. See
+  auth-and-config.md for the gate the lock drives.
 
 ## How to get to it (user POV)
 

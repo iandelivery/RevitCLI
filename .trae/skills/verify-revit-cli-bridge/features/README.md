@@ -12,14 +12,25 @@ Harness setup (Launch/Doctor/Evidence/Cleanup, safety rules) is defined in
 
 | Feature | File | Revit needed |
 |---------|------|--------------|
-| HTTP route matrix (public probes, 401, ETag/304, 404, shapes) | [http-protocol.md](http-protocol.md) | yes |
-| SSE execution and task lifecycle (frames, no-wait, poll, dedup) | [sse-and-tasks.md](sse-and-tasks.md) | yes |
+| HTTP route matrix (public probes, 401, ETag/304, 404, shapes, /api/read-only) | [http-protocol.md](http-protocol.md) | yes |
+| SSE execution and task lifecycle (frames, no-wait, poll, dedup, late_outcome) | [sse-and-tasks.md](sse-and-tasks.md) | yes |
 | The units contract (vocabulary, conversion, echo, get_units) | [units-contract.md](units-contract.md) | yes |
 | Document commands (doc_open, levels, create_wall, undo, dry-run) | [document-commands.md](document-commands.md) | yes |
-| Sheet viewport commands (place/move/remove/check/query) | [sheet-viewports.md](sheet-viewports.md) | yes |
-| Auth, raw-mode, and config | [auth-and-config.md](auth-and-config.md) | yes |
+| Sheet viewport commands (place/move/remove/check/query, symbol instances) | [sheet-viewports.md](sheet-viewports.md) | yes |
+| Auth, raw-mode, the read-only lock, and config | [auth-and-config.md](auth-and-config.md) | yes |
 | Annotation commands (text note, detail lines, filled region, spot dimensions, dimensions) | [annotation-commands.md](annotation-commands.md) | yes |
 | View commands (create/duplicate/activate/zoom, template, section box, exports, hide/isolate) | [view-commands.md](view-commands.md) | yes |
+
+List commands page (PR #231/#232): `count` is the page size and the
+envelope gains `offset`/`limit`/`has_more` (default 500) on
+`get_levels`, `get_sheets`, `get_views`, `get_rooms`,
+`get_selected_elements`, `get_symbol_instances` (besides the older
+`get_elements`/`get_pipes`/… family); rows are ordered by element id.
+The per-sheet commands and `select_elements` deliberately stay unpaged.
+`get_levels`/`get_rooms`/`get_selected_elements` live in
+document-commands.md, `get_sheets`/`get_symbol_instances` in
+sheet-viewports.md, `get_views` in sheet-viewports.md and
+view-commands.md.
 
 Rule: a proof that drives one convenient entry point is incomplete when
 this map lists others — cover the mapped journeys, and record failures

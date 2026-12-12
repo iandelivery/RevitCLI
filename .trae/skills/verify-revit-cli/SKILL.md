@@ -22,7 +22,12 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > the client dispatch moved since the 92e1a59 pass, PR #168 — re-read
 > dynamic-commands.md from source and re-driven live against the mock
 > bridge; doc fix — the unknown-parameter rejection surface and its
-> precedence over required-flag and dry-run errors).
+> precedence over required-flag and dry-run errors); maintained
+> 2026-12-12 against main `8822ea9` (churn-scoped pass after batch-3
+> PRs #229/#230/#233/#234: new global flag `--expect-document`, new
+> builtin `read-only`, mock gained `/api/read-only`; all 5 features
+> re-read from source, lock cycle + mismatch re-driven live on a real
+> bridge).
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
@@ -45,7 +50,12 @@ prints `task_id:` and exits 0). `--request-id` (sent as `X-Request-Id`;
 empty → auto-generated per invocation). `--units` repeatable: `project`
 sentinel or `kind=unit` pairs; mixing both or malformed → exit 1 AFTER URL
 resolution + schema fetch, BEFORE any execute request (`main.go:210-236,
-249-254`).
+249-254`). `--expect-document <title or path>` (hint-only, like
+`--units`): exit 1 on a missing or blank value BEFORE URL resolve
+(`main.go:90-93, 133-138`); when set, every request payload gains
+top-level `expected_document` and the bridge answers exit 4 with a
+`document_mismatch` body when it matches neither the active document's
+title nor its path.
 
 **Isolation**: everything the client persists goes under `REVIT_CLI_DATA_DIR`
 when set — instance registry scan (`instances\revit-*.json`), schema cache
@@ -196,6 +206,8 @@ Run this after every failed iteration too.
   `/api/documents` (404 with `--no-documents`), `/api/llms.txt`,
   `/api/commands` (ETag/304), `/api/commands/{name}` (200/304/404),
   `/api/catalog`, `/api/task[/{id}]`, `/api/raw-mode` (GET/POST),
+  `/api/read-only` (GET/POST, mirrors raw-mode so the client's
+  `read-only` builtin can be driven against the mock),
   `POST /api/execute` — SSE frames `accepted`/`progress`/`heartbeat`/
   `completed`/`failed`, sync JSON when no SSE Accept, `async:true` pending
   receipt, `X-Request-Id` dedup replay, units-contract validation with

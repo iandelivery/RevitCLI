@@ -85,3 +85,10 @@ Run "did-you-mean" @("--url","http://127.0.0.1:$PORT","creat_wall")  # exit 1 + 
   `catalog` has no cache and exits 1 when the mock is down.
 - Auto-discovery caches as `localhost_<port>` while `--url 127.0.0.1`
   caches as `127_0_0_1_<port>` — the two do not share a cache file.
+- `read_only` visibility is uneven by design (live 2026-12-12): the real
+  bridge publishes `read_only` on every CommandDef, and `schema <name>`
+  echoes the raw per-command GET body verbatim so it shows
+  `"read_only": true` — but the Go `CommandDef` struct has no such field,
+  so the offline fallback (`commands` after killing the bridge, or the
+  Go-marshalled fallback JSON) never contains it, and the mock's schemas
+  don't serve it either.

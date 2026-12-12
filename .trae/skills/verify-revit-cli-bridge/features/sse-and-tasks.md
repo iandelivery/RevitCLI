@@ -26,8 +26,10 @@
   normally (live 2026-12-06); poll `GET /api/task/{id}` until terminal;
   the task endpoint
   returns `{task_id,command,status,progress,progress_message?,request_id,
-  started_at,completed_at,result}` (`progress_message` only when a handler
-  set one, e.g. `batch`; `result` ONLY when terminal), 404 after
+  started_at,completed_at,result,late_outcome?}` (`progress_message` only
+  when a handler set one, e.g. `batch`; `result` ONLY when terminal;
+  `late_outcome` only when a timed-out task later completed — see below
+  and the Timeout semantics bullet), 404 after
   retention (completed 900 s = `task_retention_seconds`, failed/timeout
   3600 s fixed); `revit-cli task -ti <unknown>` exits 1 with the 404 body.
   `GET /api/task` (client `task` with no `-ti`; a `--json` flag is
@@ -50,7 +52,20 @@
   a 4 s capture window). The client's own polling limit is a backstop,
   not the enforcement point; on a failed command the client prints the
   whole result object (no `event:` lines) to stderr — `task_id:` line,
-  then the result JSON — and exits by status.
+  then the result JSON — and exits by status. When the Revit thread
+  LATER finishes a timed-out task, the terminal event is recorded as
+  `late_outcome` on the retained TaskInfo and the task status STAYS
+  `timeout` (first-terminal-wins): `GET /api/task/{id}` then answers
+  `status:"timeout"` plus `late_outcome:{status:"completed",result:{…}}`
+  (live 2026-12-12: 12 s `execute_raw` sleep with top-level
+  `timeout_seconds:2` — the timeout must be the TOP-LEVEL field, not a
+  parameter; the client's timeout stderr also carries the hint line
+  `Run 'revit-cli task -ti <id>' later to read the outcome Revit
+  reports.`). The same late_outcome path records
+  `{status:"skipped"}` for queued commands the timeout already doomed.
+  Related log field: `command_executed` lines carry
+  `warnings=N warning_texts=…` (the failure preprocessor's captured
+  warnings, deduplicated — see annotation-commands.md).
 
 ## How to get to it (user POV)
 

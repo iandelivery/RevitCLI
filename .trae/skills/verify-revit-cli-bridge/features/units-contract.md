@@ -23,7 +23,12 @@
   an unsupported command, an unknown command, and any exception thrown
   out of a handler (all built outside `UnitsContext.Finish`; the
   unsupported-dry-run branch needs `raw -j` — typed, the client exits 1
-  before the bridge).
+  before the bridge). The rewrite recurses into paged item arrays:
+  `get_pipes` (x/y/z/diameter/length) and — since PR #231 — `get_rooms`
+  (`area` declared as `UnitKinds.Area`, `GetRoomsHandler.cs:14-19`; the
+  row emits raw internal ft² and the middleware converts, replacing the
+  old `UnitContracts.FromInternal(cmd.ResolvedUnits, …)` call — same
+  output, e.g. `--units area=ft2` echoes ft2 values).
 - Name resolution keeps units — `wall_create` (underscore reversal),
   `elements.create_wall` (domain-path suffix) and `wall_create@v1`
   convert and echo like `create_wall`. `elements.walls.create` does NOT

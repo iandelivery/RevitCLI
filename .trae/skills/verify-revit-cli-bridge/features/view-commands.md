@@ -2,6 +2,15 @@
 
 ## Sub-features
 
+Read-only lock — since PR #233 EVERY command in this file is a WRITE to
+the lock: none carries `IReadOnlyCommand`, so `set_active_view`,
+`zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
+are refused with exit 4 "…is blocked: the bridge is in read-only mode."
+while the lock is on (see auth-and-config.md). `get_views` — the read
+sibling of this family — is itself paged since PR #231 (count = page
+size, offset/limit/has_more, default 500; live 2026-12-12) and IS
+marked read-only.
+
 Shared guard — the temporary-visibility quartet (`hide_elements`,
 `unhide_elements`, `isolate_elements`, `clear_temporary_isolate`)
 resolves its view through `HandlerUtilities.TryResolveView` +

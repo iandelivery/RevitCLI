@@ -8,6 +8,10 @@
   or exit 3 when the message is exactly `"Revit API execution timed out."`).
 - `health` / `status` — plain GET pretty-print JSON, exit 0; these never use
   the SSE path and never produce codes 2-4 — connect failure is exit 1.
+  `read-only` without flags joins this GET family (it queries
+  `/api/read-only`, exit 0; on the mock and the real bridge alike); with
+  `--enable`/`--disable` it POSTs instead (still plain HTTP, exit 0), and
+  `--enable --disable` together is a usage error (exit 1, zero HTTP).
 - Dead port — `ping` (SSE transport failure) exits **2**; `health`/`status`
   (builtin GET path) exit **1**. Error text goes to stderr on both.
 - Auth rejection — a 401 on execute (`ping`, dynamic commands) or on the
@@ -30,8 +34,12 @@
   connect failure or non-2xx → exit 1 (a 404 task prints the body).
 - `--version` — banner + `revit-cli <git describe>` + `Author: Ian Chan`.
   Bare/`--help` prints the banner and the exit-code contract hint; the
-  Flags list shows the six cobra flags, `--units` appears only in the
-  hint text.
+  Flags list shows the six cobra flags; `--units` and `--expect-document`
+  appear only in the hint text. `--expect-document <title or path>` is a
+  global value flag like `--units` — a mismatched document turns any
+  command (including `ping`) into exit 4 with a `document_mismatch` body
+  (live 2026-12-12: `--expect-document no-such-doc ping` → 4,
+  `--expect-document model document_info` → 0).
 
 ## How to get to it (user POV)
 
