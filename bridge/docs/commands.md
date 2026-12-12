@@ -246,6 +246,11 @@ plain `tx.Commit()` rolls the element back first. Any later read of the element
 throws `InvalidObjectException`. For more, see
 [components.md](components.md#dryruntransaction--auto-rollback).
 
+The bridge adds `data.dry_run: true` to every successful `--dry-run` response,
+whatever the handler returns. A caller can therefore tell a dry run from a real
+one by that key alone. The bridge does not add the key to an error response or
+to a response whose `data` is not an object.
+
 4. For third-party plugins: compile a DLL implementing `IBridgeCommand` and place
    it in `CliBridgePlugins/` next to `RevitCliBridge.dll`. No recompilation of
    the bridge needed. By default the DLL must carry a valid Authenticode
