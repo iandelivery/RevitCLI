@@ -24,7 +24,9 @@ referencing the add-in.
 | `ViewEligibility.Evaluate` | static method | Turns a policy and facts into a `ViewRejection`. |
 
 A handler opts in by implementing `IViewPolicyCommand`, which exposes
-one property, `ViewPolicy`. Ten handlers do. Before the handler
+one property, `ViewPolicy`. Fifteen handler classes do, and
+`unhide_elements` inherits the policy from `hide_elements`, so sixteen
+commands carry one. Before the handler
 touches the view, it calls `HandlerUtilities.TryResolveView` with the
 document, the parameters, and its policy. That method resolves the view
 and calls `Evaluate`. When the verdict is a refusal, the handler returns
@@ -53,20 +55,19 @@ bridge refuses it by policy. `NotFound` and `NoActiveView` mean no view
 was resolved. `eligible_view_types` lists the view types the policy
 admits, so an agent can pick another view without guessing.
 
-The schema publishes that same list. `CommandSchemaCache.BuildDef` calls
-`ViewEligibility.EligibleViewTypes` for every `IViewPolicyCommand` and
+The schema publishes a list from the same class. `CommandSchemaCache.BuildDef`
+calls `ViewEligibility.EligibleViewTypes` for every `IViewPolicyCommand` and
 stores the result as `eligible_view_types` on the command definition. The
-client keeps the field in its schema cache. The advertised list and the
-guard read one rule, so they cannot disagree.
+client keeps the field in its schema cache.
 
-The list is longer than the matrix supports. `EligibleViewTypes` judges
-each type through `IdealFacts`, which assumes the type is printable and
-orthographic, and only the type name separates one entry from another.
-Run over the twenty view types the tests enumerate, `Annotation2D`
-admits eighteen. The list includes `Schedule`, which the matrix measured
-as a throw for every 2D call, and `Legend`, `Rendering`, and `Walkthrough`,
-which the matrix never probed. An agent that trusts the list can pick a
-schedule for a detail line and get a Revit error.
+The list and the guard are two rules. The list filters the view types through
+a measured table for each policy (`ViewEligibility.AdmittedViewTypes`), so it
+advertises only what a probe measured. `Annotation2D` advertises eight names:
+FloorPlan, CeilingPlan, AreaPlan, EngineeringPlan, Section, Elevation, Detail
+and DraftingView. `Schedule` is in no constrained list, because the matrix
+measured it as a throw for every 2D call. `Evaluate` reads no table. It judges
+the view instance, so the list can underclaim and never overclaim (see "What
+the rework does not do").
 
 ## What the measured matrix says, and what the policy does with it
 
@@ -92,12 +93,11 @@ still reaches the caller as a Revit error after the guard passes, and
 that is correct, because the guard cannot see geometry.
 
 The probe never touched the other `ViewType` values. Issue #147 names
-seventeen that it did not probe, from Legend to Report. The guard
-handles those through `View.CanBePrinted`, which Revit answers for any
-view. That fallback has no measurement behind it, and the advertised list
-inherits it. `Annotation2D` publishes eighteen eligible view types when
-the matrix supports a handful of plan-like kinds and, for some calls,
-orthographic 3D.
+seventeen that it did not probe, from Legend to Report. `Evaluate` handles
+those through `View.CanBePrinted`, which Revit answers for any view. That
+fallback has no measurement behind it. The advertised lists do not inherit
+it. Each one comes from a measured table and names eight types for
+`Annotation2D`.
 
 ## Where the guard fell short
 
@@ -230,10 +230,18 @@ resolver's missing case falls back to the active view. They use
 `HandlerUtilities.TryResolveOptionalView`, which keeps the view null
 when no id is given and judges an explicit id under the policy.
 
-`set_active_view` and `export_view` resolve by name as well as id, so
-they keep their lookups and route refusals through `ViewRejected`. A
-template active view is refused for `export_view`. That is the only
-check on the active view. `export_view` does not read `CanBePrinted`,
+`set_active_view` and `export_view` keep their own lookups and route
+refusals through `ViewRejected`. `set_active_view` resolves a `view_id`
+through the policy, so a template id answers a Template rejection. Its
+`view_name` path, which the schema does not declare, skips templates and
+answers a plain not-found error. `export_view` has no `view_id`. It takes a
+`view_name` or the active view. The handler also refuses a template
+active view with a Template rejection, and that is the only check on the
+active view. No caller reaches it, because Revit throws `Cannot make a
+template view active` when a template is assigned to `ActiveView`. A
+template named in `view_name` is skipped by the lookup, so that call
+answers `View '<name>' not found in the document.` with no `rejection`
+object. `export_view` does not read `CanBePrinted`,
 so a schedule that is active reaches `doc.ExportImage`, and Revit
 refuses it with `Failed to export view: The current view cannot be
 exported as an image`. Neither implements
@@ -242,13 +250,14 @@ advertised `eligible_view_types` list would overclaim.
 
 ## What the rework does not do
 
-The unmeasured view types stay unmeasured. A constrained policy refuses
-an unmeasured type at run time, because it is off the table, and
-`AnyPrintableView` still admits one through `CanBePrinted`, because that
-fact is real. Closing the remaining gap needs a second probe over the
-seventeen unprobed view types. When it lands, its rows go into the
-per-policy tables and the constrained lists grow again, one measured
-type at a time.
+The unmeasured view types stay unmeasured. The tables keep them out of
+every advertised list, and the guard does not refuse them. `Evaluate` reads
+no table. It judges the template flag, the sheet flag, the `ThreeD` type and
+`CanBePrinted`, so a printable view of an unmeasured type passes every
+constrained policy and `AnyPrintableView` alike. Closing the remaining gap
+needs a second probe over the seventeen unprobed view types. When it lands,
+its rows go into the per-policy tables, the constrained lists grow, and
+`Evaluate` gains a refusal for each type the probe measures as a throw.
 
 The geometry-dependent throws stay where they are. A detail line off the
 section plane is still a Revit error after the guard passes. The guard
@@ -264,17 +273,24 @@ rework added one test per change.
    `ArgumentOutOfRangeException`.
 2. `TryResolveView` with a template id returns `ViewRejection.Template`
    and a message that names the template.
-3. Each of the seven commands returns a `rejection` object for a
-   template, and none of them returns text that contains
-   `Parameter name:`.
+3. Five of the seven commands return a `rejection` object for a template
+   id, and none of the seven returns text that contains
+   `Parameter name:`. `export_view` and `zoom_to_fit` take no `view_id`.
+   Each checks the active view for a template and answers a `rejection`.
+   That path is source-read only, because Revit refuses to make a
+   template the active view.
 
-The live check is a disposable Revit 2019 with the rac sample. Make a
-template the active view and run `zoom_to_fit`. The command exits 4 with
-"is not a graphical view", and after the rework the response also carries
-a `rejection` with `reason: Template`. Then run each of the seven
-commands against template id 9599 and against id 999999999. Every cell
-should carry a `rejection` with a `reason`, and the template cells should
-say `Template` while the unknown cells say `NotFound`.
+The live check is a disposable Revit 2019 with the rac sample. Run the
+five commands that take a `view_id` against template id 9599 and against id
+999999999. Every cell carries a `rejection` with a `reason`. The template
+cells say `Template` and the unknown cells say `NotFound`. For
+`get_symbol_instances` pass a real `FamilySymbol`, such as 857184, because
+a wrong symbol id fails before the guard runs. A template named in
+`export_view --view_name` is skipped by the lookup, so that call answers
+"not found in the document" with no `rejection`. The template active view
+of `zoom_to_fit` and `export_view` cannot be driven. Assigning a template
+to `ActiveView` throws `ArgumentException: Cannot make a template view
+active.`
 
 ## Related issues
 
