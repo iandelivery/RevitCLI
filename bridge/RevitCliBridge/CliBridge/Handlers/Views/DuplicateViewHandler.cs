@@ -88,8 +88,10 @@ namespace RevitCliBridge.Handlers.Views
 
                     if (templateId.HasValue && templateId.Value > 0)
                     {
-                        if (doc.GetElement(ElementIdCompat.FromValue(templateId.Value)) is View tpl && tpl.IsTemplate)
-                            newView.ViewTemplateId = tpl.Id;
+                        if (!(doc.GetElement(ElementIdCompat.FromValue(templateId.Value)) is View tpl && tpl.IsTemplate))
+                            return CommandResponse.Error(cmd.TaskId,
+                                $"Element with ID {templateId.Value} is not a view template.").ToJson();
+                        newView.ViewTemplateId = tpl.Id;
                     }
                 }
                 catch (Exception ex)
