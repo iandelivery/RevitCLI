@@ -121,6 +121,7 @@ namespace RevitCliBridge.Handlers
             var result = new Dictionary<string, object>
             {
                 ["count"] = paged.Count,
+                ["total_count"] = paged.TotalCount,
                 ["offset"] = paged.Offset,
                 ["limit"] = paged.Limit,
                 ["has_more"] = paged.HasMore,

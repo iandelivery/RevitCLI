@@ -7,12 +7,15 @@ namespace RevitCliBridge.Abstractions
 {
     /// <summary>
     /// Paged query result. The <see cref="Items"/> list is the page slice;
-    /// <see cref="HasMore"/> tells the caller whether another page exists.
+    /// <see cref="TotalCount"/> is the number of rows the filter matches
+    /// across all pages; <see cref="HasMore"/> tells the caller whether
+    /// another page exists.
     /// </summary>
     public class PagedResult<T>
     {
         public List<T> Items { get; set; } = new();
         public int Count { get; set; }
+        public int TotalCount { get; set; }
         public int Offset { get; set; }
         public int Limit { get; set; }
         public bool HasMore { get; set; }
@@ -23,8 +26,8 @@ namespace RevitCliBridge.Abstractions
     /// can be unit-tested without the Revit API.
     ///
     /// Usage: caller provides an <em>already-ordered</em> source (stable key
-    /// required for correct pagination), then <see cref="Build{T}"/> applies
-    /// Skip/Take and the has_more trick internally.
+    /// required for correct pagination), then <see cref="Build{T}"/> slices
+    /// the page and counts the source internally.
     /// </summary>
     public static class PagedResultBuilder
     {
@@ -86,35 +89,24 @@ namespace RevitCliBridge.Abstractions
         };
 
         /// <summary>
-        /// Has_more trick: caller fetched <c>limit + 1</c> items. If the list
-        /// contains more than <c>limit</c>, the extra tail is dropped and
-        /// <c>hasMore = true</c>; otherwise <c>hasMore = false</c>. Avoids a
-        /// full <c>Count()</c> over the source.
-        /// </summary>
-        public static (List<T> items, bool hasMore) ApplyPaging<T>(List<T> overFetched, int limit)
-        {
-            if (overFetched.Count > limit)
-                return (overFetched.GetRange(0, limit), true);
-            return (overFetched, false);
-        }
-
-        /// <summary>
         /// Builds a <see cref="PagedResult{T}"/> from an already-ordered source.
-        /// Applies Skip(offset).Take(limit+1) internally, then the has_more trick.
-        /// <paramref name="limit"/> and <paramref name="offset"/> must already
-        /// be in range, as <see cref="GetPagingParams"/> guarantees.
+        /// Enumerates the source once, slices the page at <paramref name="offset"/>,
+        /// and sets <see cref="PagedResult{T}.TotalCount"/> to the number of rows
+        /// the source holds. <paramref name="limit"/> and <paramref name="offset"/>
+        /// must already be in range, as <see cref="GetPagingParams"/> guarantees.
         /// </summary>
         public static PagedResult<T> Build<T>(IEnumerable<T> orderedSource, int limit, int offset)
         {
-            var overFetched = orderedSource.Skip(offset).Take(limit + 1).ToList();
-            var (items, hasMore) = ApplyPaging(overFetched, limit);
+            var all = orderedSource.ToList();
+            var items = all.Skip(offset).Take(limit).ToList();
             return new PagedResult<T>
             {
                 Items = items,
                 Count = items.Count,
+                TotalCount = all.Count,
                 Offset = offset,
                 Limit = limit,
-                HasMore = hasMore
+                HasMore = offset + items.Count < all.Count
             };
         }
 

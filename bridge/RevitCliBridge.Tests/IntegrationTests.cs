@@ -146,6 +146,7 @@ namespace RevitCliBridge.Tests
             {
                 items = page.Items,
                 count = page.Count,
+                total_count = page.TotalCount,
                 offset = page.Offset,
                 limit = page.Limit,
                 has_more = page.HasMore,
@@ -153,6 +154,7 @@ namespace RevitCliBridge.Tests
 
             var json = JObject.Parse(response.ToJson());
             Assert.Equal(5, json["data"]!["items"]!.Count());
+            Assert.Equal(100, json["data"]!["total_count"]!.Value<int>());
             Assert.True(json["data"]!["has_more"]!.Value<bool>());
             Assert.Equal(15, json["data"]!["items"]![4]!["id"]!.Value<int>());
         }
