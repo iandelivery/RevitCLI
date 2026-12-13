@@ -56,6 +56,14 @@ namespace RevitCliBridge.Transport
             if (string.IsNullOrEmpty(input.TaskId))
                 input.TaskId = Guid.NewGuid().ToString();
 
+            if (input.Parameters is not null && input.Parameters.ContainsKey("dry_run"))
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, "dry_run is a top-level request key. Move it out of parameters."));
+                return;
+            }
+
             var duplicate = TaskRegistry.FindByRequestId(requestId);
             if (duplicate != null)
             {

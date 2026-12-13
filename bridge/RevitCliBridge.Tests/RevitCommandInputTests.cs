@@ -1,0 +1,28 @@
+using Newtonsoft.Json;
+using RevitCliBridge.Models;
+using Xunit;
+
+namespace RevitCliBridge.Tests
+{
+    public class RevitCommandInputTests
+    {
+        [Fact]
+        public void Unknown_top_level_key_is_refused()
+        {
+            Assert.ThrowsAny<JsonException>(() =>
+                JsonConvert.DeserializeObject<RevitCommandInput>("{\"command\":\"execute_raw\",\"dryRun\":true}"));
+        }
+
+        [Fact]
+        public void Known_top_level_keys_still_bind()
+        {
+            var input = JsonConvert.DeserializeObject<RevitCommandInput>(
+                "{\"command\":\"create_wall\",\"dry_run\":true,\"timeout_seconds\":30,\"async\":true,\"units\":\"project\",\"expected_document\":\"x\"}");
+            Assert.NotNull(input);
+            Assert.Equal("create_wall", input!.Command);
+            Assert.True(input.DryRun);
+            Assert.Equal(30, input.TimeoutSeconds);
+            Assert.True(input.Async);
+        }
+    }
+}

@@ -6,6 +6,7 @@ namespace RevitCliBridge.Models
     /// <summary>
     /// Represents a command request from CLI to Revit.
     /// </summary>
+    [JsonObject(MissingMemberHandling = MissingMemberHandling.Error)]
     public class RevitCommandInput
     {
         /// <summary>
