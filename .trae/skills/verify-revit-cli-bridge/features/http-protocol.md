@@ -36,6 +36,18 @@
   byte file; no load needed); exactly 10 MiB passes the gate and fails
   the body parse instead — a NUL-filled body answers the same 400
   `Invalid request: missing 'command' field.` as `{}` (live 2026-12-06).
+  Since PR #271 the body deserializes strictly: any other top-level key
+  answers 400 `Invalid JSON: Could not find member '<key>' on object of
+  type 'RevitCommandInput'.` (live 2026-12-13: `dryRun` and `foo`), and
+  a `dry_run` key directly under `parameters` answers 400
+  `dry_run is a top-level request key. Move it out of parameters.`
+  (live 2026-12-13). Member binding is case-insensitive, so top-level
+  `DRY_RUN` still means the dry-run flag (live 2026-12-13 on SSE: ping
+  answers the does-not-support failure, which only a bound flag
+  reaches), while the parameters-level check is exact-match. Both
+  refusals run before dedup and before the SSE headers, so they are
+  plain JSON with zero frames, no task, and a retry with the same
+  `X-Request-Id` submits fresh (live 2026-12-13).
 - Paging outcome (PRs #254-#257 and #260) — 23 commands take `limit` (1 to
   5000) and `offset` (0 or more) and answer
   `{count,total_count,offset,limit,has_more,<items>}`. A value outside

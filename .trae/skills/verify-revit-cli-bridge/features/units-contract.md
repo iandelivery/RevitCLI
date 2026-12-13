@@ -39,10 +39,13 @@
   old `UnitContracts.FromInternal(cmd.ResolvedUnits, …)` call — same
   output, e.g. `--units area=ft2` echoes ft2 values). Since #202
   (PR #260) the three paged sheet reads rewrite their rows by kind as
-  well: `get_sheet_viewports` and `check_sheet_bounds` declare x, y,
-  min_x, min_y, max_x and max_y as length, so `center`, `box`, `label`
-  and `allowed_region` follow `--units`, and `check_viewport_overlaps`
-  declares the same six plus `overlap_area` as area (source-read).
+  well: `get_sheet_viewports` declares x, y, min_x, min_y, max_x and
+  max_y as length, so `center`, `box`, `label` and `allowed_region`
+  follow `--units`; `check_sheet_bounds` declares those six plus
+  `left`, `right`, `top` and `bottom` as length, so the per-row
+  `overflow` follows `--units` too; `check_viewport_overlaps` declares
+  min_x, min_y, max_x and max_y as length plus `overlap_area` as area,
+  with no `x` or `y` (source-read).
   Live 2026-12-13: the first A001 viewport reads box max_x 488.184 in mm
   and 1.602 under `--units length=ft`. `select_elements` rows carry no
   numbers.

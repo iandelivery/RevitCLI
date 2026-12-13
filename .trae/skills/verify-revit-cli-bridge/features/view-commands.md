@@ -347,22 +347,27 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   value fails the write before it runs; the read half is blocked by
   the read-only lock because the handler has no marker.
 - Dry-run markers, as one matrix. Eight commands in this file declare
-  `supports_dry_run` true (schema 2026-12-13). `create_view` is the
-  only one that carries BOTH markers: the result has `dry_run:true` and
-  the message is `[DRY-RUN] View validated and rolled back.` (live
-  2026-12-13). The other seven carry NEITHER: no `dry_run` key, no
-  `[DRY-RUN]` text, and a success message that reads like a real
-  commit. `duplicate_view` is live 2026-12-13: `--view_id 312 --name
+  `supports_dry_run` true (schema 2026-12-13). Since PR #264
+  (`BridgeCommandBase.cs:92` wraps every dry-run result in
+  `CommandResponse.MarkDryRun`) all eight answer `data.dry_run:true`
+  on a dry run. `create_view` is still the only one that also carries
+  the `[DRY-RUN]` message marker: its handler stamps
+  `dry_run = t.IsDryRun` itself (`CreateViewHandler.cs:120`) and
+  MarkDryRun writes the same true. The other seven keep a success
+  message that reads like a real commit, with no `[DRY-RUN]` text.
+  `duplicate_view` is live 2026-12-13: `--view_id 312 --name
   "ZT dup" --activate true --dry-run` exits 0 with `View duplicated as
-  'ZT dup'.` and `activated:false`. Hide, unhide and isolate are live 2026-12-13 as well
-  (`Hidden 2 element(s) in view 'Level 1'.`, `Unhidden 2 element(s) in
-  view 'Level 1'.`, `Isolated 1 element(s) in view 'Plans'.`).
-  `apply_view_template` (`ApplyViewTemplateHandler.cs:108-118`),
+  'ZT dup'.`, `dry_run:true` and `activated:false`. Hide and isolate
+  are live 2026-12-13 as well (`Hidden 1 element(s) in view 'Level 1'.`,
+  `Isolated 1 element(s) in view 'Plans'.`, both with `dry_run:true`).
+  `unhide_elements`, `apply_view_template`
+  (`ApplyViewTemplateHandler.cs:108-118`),
   `set_section_box` (`SetSectionBoxHandler.cs:97-110`) and
-  `toggle_section_box` (`ToggleSectionBoxHandler.cs:47-54`) are
-  source-read. All seven commit-or-rollback
-  with no field and no marker, so `dry_run` appears in the result only
-  for create_view. One visible effect remains on `duplicate_view
+  `toggle_section_box` (`ToggleSectionBoxHandler.cs:47-54`) build
+  their data with no dry-run field; the stamp happens above them at
+  `BridgeCommandBase.cs:92` (source-read). The pre-#264 claim that
+  `dry_run` appears only for create_view is obsolete. One visible
+  effect remains on `duplicate_view
   --dry-run --activate true`: it SKIPS the activation (`didActivate =
   activate && !t.IsDryRun`, `DuplicateViewHandler.cs:104`) and answers
   `activated:false` — live
