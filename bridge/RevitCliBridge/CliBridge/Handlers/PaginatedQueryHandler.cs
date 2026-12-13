@@ -1,7 +1,9 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Models;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RevitCliBridge.Handlers
 {
@@ -35,6 +37,19 @@ namespace RevitCliBridge.Handlers
         protected abstract CommandParamSchema[] BaseParameters { get; }
 
         /// <summary>
+        /// Page size used when the caller omits <c>limit</c>.
+        /// </summary>
+        protected virtual int DefaultLimit => PagedResultBuilder.DefaultLimit;
+
+        /// <summary>
+        /// Largest page size the caller may ask for. A larger <c>limit</c> is
+        /// an error.
+        /// </summary>
+        protected virtual int MaxLimit => PagedResultBuilder.MaxLimit;
+
+        private static long PageBudgetBytes => CliBridgeConfigLoader.Config.MaxPageSizeBytes;
+
+        /// <summary>
         /// Final <see cref="Parameters"/> schema: BaseParameters + limit + offset.
         /// Sealed so subclasses can't accidentally drop the paging params.
         /// </summary>
@@ -43,26 +58,12 @@ namespace RevitCliBridge.Handlers
             get
             {
                 var baseParams = BaseParameters;
-                var result = new CommandParamSchema[baseParams.Length + 2];
-                var i = 0;
-                for (; i < baseParams.Length; i++)
+                var paging = PagedResultBuilder.PagingParameters(DefaultLimit, MaxLimit, PageBudgetBytes);
+                var result = new CommandParamSchema[baseParams.Length + paging.Length];
+                for (var i = 0; i < baseParams.Length; i++)
                     result[i] = baseParams[i];
-                result[i] = new CommandParamSchema
-                {
-                    Name = "limit",
-                    Type = "int",
-                    Required = false,
-                    Description = "Maximum number of results (page size)",
-                    Default = PagedResultBuilder.DefaultLimit
-                };
-                result[i + 1] = new CommandParamSchema
-                {
-                    Name = "offset",
-                    Type = "int",
-                    Required = false,
-                    Description = "Number of results to skip for pagination",
-                    Default = PagedResultBuilder.DefaultOffset
-                };
+                for (var i = 0; i < paging.Length; i++)
+                    result[baseParams.Length + i] = paging[i];
                 return result;
             }
         }
@@ -78,12 +79,16 @@ namespace RevitCliBridge.Handlers
         /// <summary>
         /// Hook for subclasses to inject extra envelope fields (e.g.
         /// search_elements echoes the filter criteria). Default: no-op.
+        /// <paramref name="allRows"/> holds every row the query matched,
+        /// before the page was cut.
         /// </summary>
-        protected virtual void MergeExtraFields(Dictionary<string, object> result, Dictionary<string, object> parameters) { }
+        protected virtual void MergeExtraFields(Dictionary<string, object> result,
+            IReadOnlyList<TItem> allRows, Dictionary<string, object> parameters) { }
 
         /// <summary>
         /// Pre-query validation hook. Return an error message to short-circuit
         /// with an error response, or null to proceed. Default: no validation.
+        /// Runs after the paging parameters are checked.
         /// </summary>
         protected virtual string? Validate(Dictionary<string, object> parameters) => null;
 
@@ -103,8 +108,19 @@ namespace RevitCliBridge.Handlers
         /// </summary>
         protected virtual string SuccessMessage(int count) => $"Retrieved {count} items.";
 
+        /// <summary>
+        /// Success message built from the finished envelope, after
+        /// <see cref="MergeExtraFields"/> ran. <paramref name="count"/> is
+        /// the page size. Default delegates to <see cref="SuccessMessage(int)"/>.
+        /// </summary>
+        protected virtual string SuccessMessage(Dictionary<string, object> result, int count) => SuccessMessage(count);
+
         protected sealed override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
+            var (pagingError, limit, offset) = PagedResultBuilder.GetPagingParams(parameters, DefaultLimit, MaxLimit);
+            if (pagingError is not null)
+                return CommandResponse.Error(cmd.TaskId, pagingError).ToJson();
+
             var error = Validate(parameters);
             if (error is not null)
                 return CommandResponse.Error(cmd.TaskId, error).ToJson();
@@ -113,21 +129,22 @@ namespace RevitCliBridge.Handlers
             if (preQuery is not null)
                 return preQuery;
 
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(parameters);
-            var source = QuerySource(app, doc, parameters);
-            var paged = PagedResultBuilder.Build(source, limit, offset);
+            var allRows = QuerySource(app, doc, parameters).ToList();
+            var paged = PagedResultBuilder.Slice(allRows, limit, offset);
+            PagedResultBuilder.TrimToByteBudget(paged, PageBudgetBytes);
 
             var result = new Dictionary<string, object>
             {
                 ["count"] = paged.Count,
+                ["total_count"] = paged.TotalCount,
                 ["offset"] = paged.Offset,
                 ["limit"] = paged.Limit,
                 ["has_more"] = paged.HasMore,
                 [ItemsProperty] = paged.Items
             };
-            MergeExtraFields(result, parameters);
+            MergeExtraFields(result, allRows, parameters);
 
-            return CommandResponse.Success(cmd.TaskId, result, SuccessMessage(paged.Count)).ToJson();
+            return CommandResponse.Success(cmd.TaskId, result, SuccessMessage(result, paged.Count)).ToJson();
         }
     }
 }

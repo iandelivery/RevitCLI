@@ -56,6 +56,7 @@ Edit `.config\cli_bridge_setting.json`:
   "auto_port": true,
   "timeout_seconds": 180,
   "max_command_queue_size": 100,
+  "max_page_size_bytes": 4194304,
   "allow_raw_execution": true,
   "api_key": null
 }
@@ -69,6 +70,7 @@ Edit `.config\cli_bridge_setting.json`:
 | `auto_port` | `true` | Dynamically allocate port based on Revit version |
 | `timeout_seconds` | `180` | Command execution timeout |
 | `max_command_queue_size` | `100` | Maximum pending commands |
+| `max_page_size_bytes` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true` |
 | `allow_raw_execution` | `true` | Allow `execute_raw` command (C# code execution) |
 | `api_key` | `null` | Bearer token for `/api/*` endpoints. Auto-generated on first startup or by `configure setup`. The bridge replaces a `null` or empty value with a generated key at load, so an empty value never disables auth. |
 

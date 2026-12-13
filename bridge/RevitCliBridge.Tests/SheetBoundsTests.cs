@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using Xunit;
 using RevitCliBridge.HandlerSupport;
@@ -113,6 +115,88 @@ namespace RevitCliBridge.Tests
             public void Area_MultipliesSides()
             {
                 Assert.Equal(200, SheetBoundsCalculator.Area(new SheetRect(0, 0, 20, 10)));
+            }
+
+            [Fact]
+            public void OverlappingPairs_ListsEachPairOnceInInputOrder()
+            {
+                var boxes = new List<SheetRect>
+                {
+                    new SheetRect(0, 0, 100, 100),
+                    new SheetRect(50, 50, 150, 150),
+                    new SheetRect(200, 200, 300, 300),
+                    new SheetRect(60, 0, 160, 40)
+                };
+
+                var pairs = SheetBoundsCalculator.OverlappingPairs(boxes).ToList();
+
+                Assert.Equal(new[] { (0, 1), (0, 3) }, pairs.Select(p => (p.First, p.Second)));
+                Assert.Equal(new SheetRect(50, 50, 100, 100), pairs[0].Overlap);
+                Assert.Equal(new SheetRect(60, 0, 100, 40), pairs[1].Overlap);
+            }
+
+            [Fact]
+            public void OverlappingPairs_EmptyWhenDisjointOrEdgeTouching()
+            {
+                var boxes = new List<SheetRect>
+                {
+                    new SheetRect(0, 0, 100, 100),
+                    new SheetRect(100, 0, 200, 100),
+                    new SheetRect(150, 150, 200, 200)
+                };
+
+                Assert.Empty(SheetBoundsCalculator.OverlappingPairs(boxes));
+            }
+
+            [Fact]
+            public void LabelInBounds_NullWithoutAMeasuredOutline()
+            {
+                var region = new SheetRect(0, 0, 100, 50);
+
+                Assert.Null(SheetBoundsCalculator.LabelInBounds(region, null));
+            }
+
+            [Fact]
+            public void LabelInBounds_TrueInsideAndFalseWhenCrossing()
+            {
+                var region = new SheetRect(0, 0, 100, 50);
+
+                Assert.True(SheetBoundsCalculator.LabelInBounds(region, new SheetRect(10, 10, 90, 40)));
+                Assert.False(SheetBoundsCalculator.LabelInBounds(region, new SheetRect(0, 40, 100, 60)));
+            }
+        }
+
+        public class Verdict
+        {
+            [Fact]
+            public void TrueOnlyWhenEveryRequestedCheckRan()
+            {
+                var verdict = SheetBoundsCalculator.Verdict(count: 3, outOfBoundsCount: 0, unmeasuredLabelCount: 0);
+
+                Assert.True(verdict.AllInBounds);
+                Assert.Equal("All 3 viewports sit inside the title block drawable area.", verdict.Message);
+            }
+
+            [Fact]
+            public void NullWhenNoViewportCrossesButALabelOutlineIsUnmeasurable()
+            {
+                var verdict = SheetBoundsCalculator.Verdict(count: 5, outOfBoundsCount: 0, unmeasuredLabelCount: 5);
+
+                Assert.Null(verdict.AllInBounds);
+                Assert.Equal(
+                    "0 of 5 viewports cross the title block drawable area. Revit could not measure the label outline on 5 of them.",
+                    verdict.Message);
+            }
+
+            [Fact]
+            public void FalseWhenAViewportCrossesEvenIfALabelOutlineIsUnmeasurable()
+            {
+                var verdict = SheetBoundsCalculator.Verdict(count: 5, outOfBoundsCount: 2, unmeasuredLabelCount: 1);
+
+                Assert.False(verdict.AllInBounds);
+                Assert.Equal(
+                    "2 of 5 viewports cross the title block drawable area. Revit could not measure the label outline on 1 of them.",
+                    verdict.Message);
             }
         }
 

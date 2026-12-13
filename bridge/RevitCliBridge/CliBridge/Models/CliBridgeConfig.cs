@@ -79,6 +79,16 @@ namespace RevitCliBridge.Models
         public long MaxRequestBodySizeBytes { get; set; } = 10L * 1024 * 1024;
 
         /// <summary>
+        /// Maximum weight, in bytes, of the serialized rows in one page of a
+        /// paged command. Rows are dropped from the end of the page while the
+        /// page is heavier, and the response sets has_more. The first row of a
+        /// page always stays.
+        /// Default: 4 MiB.
+        /// </summary>
+        [JsonProperty("max_page_size_bytes")]
+        public long MaxPageSizeBytes { get; set; } = 4L * 1024 * 1024;
+
+        /// <summary>
         /// API key for authenticating CLI requests. When non-empty, all
         /// /api/* endpoints (except /api/health, /api/identity and
         /// /api/auth/status) require

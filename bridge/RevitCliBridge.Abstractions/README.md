@@ -14,7 +14,7 @@ Plugin SDK for [RevitCliBridge](https://github.com/iandelivery/RevitCLI) — imp
 | `IViewPolicyCommand` | Optional capability: declares the `ViewPolicy` a command's view parameter is gated by. The bridge publishes it as `eligible_view_types` in the schema. |
 | `ViewPolicy` / `ViewEligibility` | Revit-free view guard. `ViewEligibility.Evaluate(policy, ViewFacts)` is the check; `EligibleViewTypes` derives the schema list from it. |
 | `ParamAttribute` + `ParameterBinder` | Typed binding from the raw parameters dictionary to a POCO (`Bind<T>`); throws `MissingParameterException` / `ParameterTypeException`. |
-| `PagedResult<T>` + `PagedResultBuilder` | Paging helper (`limit`/`offset` parsing, clamping, `has_more`). |
+| `PagedResult<T>` + `PagedResultBuilder` | Paging helper (`limit`/`offset` parsing and range checks, `total_count`, `has_more`). |
 | `CommandNameResolver` | Command-name resolution: `@version` splitting, domain paths, underscore reversal. |
 | `BridgeRegistration` | **Programmatic registration entry point** — register commands from your own add-in using only this package. |
 | `ICommandRegistry` | Abstraction over the bridge's command registry, for tests that verify registration logic. |

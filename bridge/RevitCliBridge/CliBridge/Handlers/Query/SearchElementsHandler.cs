@@ -60,7 +60,8 @@ namespace RevitCliBridge.Handlers.Query
             return null;
         }
 
-        protected override void MergeExtraFields(Dictionary<string, object> result, Dictionary<string, object> parameters)
+        protected override void MergeExtraFields(Dictionary<string, object> result,
+            IReadOnlyList<object> allRows, Dictionary<string, object> parameters)
         {
             result["category"] = HandlerUtilities.GetStringOrNull(parameters, "category") ?? "";
             result["param_name"] = HandlerUtilities.GetStringOrNull(parameters, "param_name") ?? "";

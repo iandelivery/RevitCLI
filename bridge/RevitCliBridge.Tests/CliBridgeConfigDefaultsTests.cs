@@ -66,6 +66,16 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Constructor_MaxPageSizeBytes_DefaultsToFourMiB()
+        {
+            Assert.Equal(4L * 1024 * 1024, new CliBridgeConfig().MaxPageSizeBytes);
+
+            var round = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>("{\"max_page_size_bytes\": 2048}");
+            Assert.NotNull(round);
+            Assert.Equal(2048, round!.MaxPageSizeBytes);
+        }
+
+        [Fact]
         public void Constructor_ApiKey_DefaultsToNull()
         {
             Assert.Null(new CliBridgeConfig().ApiKey);

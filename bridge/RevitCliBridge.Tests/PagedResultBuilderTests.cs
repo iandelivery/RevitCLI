@@ -8,158 +8,293 @@ namespace RevitCliBridge.Tests
     public class PagedResultBuilderTests
     {
         [Fact]
-        public void GetPagingParams_NullParameters_ReturnsDefaults()
+        public void GetPagingParams_Omitted_ReturnsTheCallersDefaults()
         {
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(null);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var (error, limit, offset) = PagedResultBuilder.GetPagingParams(null, defaultLimit: 20, maxLimit: 100);
+            Assert.Null(error);
+            Assert.Equal(20, limit);
             Assert.Equal(PagedResultBuilder.DefaultOffset, offset);
         }
 
         [Fact]
-        public void GetPagingParams_EmptyDict_ReturnsDefaults()
+        public void GetPagingParams_EmptyDict_ReturnsTheCallersDefaults()
         {
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(new Dictionary<string, object>());
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
-            Assert.Equal(PagedResultBuilder.DefaultOffset, offset);
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(new Dictionary<string, object>(), defaultLimit: 20, maxLimit: 100);
+            Assert.Null(error);
+            Assert.Equal(20, limit);
+        }
+
+        [Fact]
+        public void PagingParameters_PublishesTheCallersDefaultMaximumAndBudget()
+        {
+            var schema = PagedResultBuilder.PagingParameters(defaultLimit: 20, maxLimit: 100, maxPageBytes: 2L * 1024 * 1024);
+
+            Assert.Equal("limit", schema[0].Name);
+            Assert.Equal("int", schema[0].Type);
+            Assert.Equal(20, schema[0].Default);
+            Assert.Equal("Maximum number of results in one page. Default 20, maximum 100. A page larger than 2 MiB of JSON is cut and answers has_more true.", schema[0].Description);
+            Assert.Equal("offset", schema[1].Name);
+            Assert.Equal(PagedResultBuilder.DefaultOffset, schema[1].Default);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_PageUnderBudget_ChangesNothing()
+        {
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 3).Select(i => new { id = i }), 3, 0);
+
+            Assert.False(PagedResultBuilder.TrimToByteBudget(page, 10_000));
+            Assert.Equal(3, page.Count);
+            Assert.False(page.HasMore);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_PageOverBudget_DropsTheLastRows_AndSetsHasMore()
+        {
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 3).Select(i => new { id = i }), 3, 0);
+
+            Assert.True(PagedResultBuilder.TrimToByteBudget(page, 16));
+
+            Assert.Equal(new[] { 1, 2 }, page.Items.Select(i => i.id));
+            Assert.Equal(2, page.Count);
+            Assert.True(page.HasMore);
+            Assert.Equal(3, page.TotalCount);
+            Assert.Equal(3, page.Limit);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_SingleRowOverBudget_KeepsTheRow()
+        {
+            var page = PagedResultBuilder.Build(new[] { new { id = 123456789 } }, 1, 0);
+
+            Assert.False(PagedResultBuilder.TrimToByteBudget(page, 4));
+
+            Assert.Single(page.Items);
+            Assert.Equal(1, page.Count);
+            Assert.False(page.HasMore);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_TwoRowsEachOverBudget_KeepsTheFirst()
+        {
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 2).Select(i => new { id = i }), 2, 0);
+
+            Assert.True(PagedResultBuilder.TrimToByteBudget(page, 4));
+
+            Assert.Single(page.Items);
+            Assert.Equal(1, page.Items[0].id);
+            Assert.True(page.HasMore);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_WeighsUtf8Bytes_NotCharacters()
+        {
+            var heavy = new string('é', 100);
+            var page = PagedResultBuilder.Build(new[] { heavy, heavy, heavy }, 3, 0);
+
+            Assert.True(PagedResultBuilder.TrimToByteBudget(page, 250));
+
+            Assert.Single(page.Items);
         }
 
         [Fact]
         public void GetPagingParams_ValidLimitOffset_ReturnsThem()
         {
             var param = new Dictionary<string, object> { ["limit"] = 100, ["offset"] = 200 };
-            var (limit, offset) = PagedResultBuilder.GetPagingParams(param);
+            var (error, limit, offset) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
             Assert.Equal(100, limit);
             Assert.Equal(200, offset);
         }
 
-        [Fact]
-        public void GetPagingParams_LimitExceedsMax_ClampedToMax()
+        [Theory]
+        [InlineData(99999, "99999")]
+        [InlineData(5001, "5001")]
+        [InlineData(0, "0")]
+        [InlineData(-5, "-5")]
+        public void GetPagingParams_LimitOutsideOneToMax_ReportsTheRangeAndTheValue(int limitValue, string printed)
         {
-            var param = new Dictionary<string, object> { ["limit"] = 99999 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.MaxLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = limitValue };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{printed}'.", error);
         }
 
         [Fact]
-        public void GetPagingParams_LimitZero_FallsBackToDefault()
+        public void GetPagingParams_LimitAtMax_IsAccepted()
         {
-            var param = new Dictionary<string, object> { ["limit"] = 0 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = 5000 };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(5000, limit);
         }
 
         [Fact]
-        public void GetPagingParams_NegativeLimit_FallsBackToDefault()
+        public void GetPagingParams_LimitOne_IsAccepted()
         {
-            var param = new Dictionary<string, object> { ["limit"] = -5 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = 1 };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(1, limit);
         }
 
         [Fact]
-        public void GetPagingParams_NegativeOffset_ResetToZero()
+        public void GetPagingParams_ValueAboveTheCallersMax_IsRejected()
+        {
+            var param = new Dictionary<string, object> { ["limit"] = 101 };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, 100);
+            Assert.Equal("Parameter 'limit' must be an integer from 1 to 100. Got '101'.", error);
+        }
+
+        [Fact]
+        public void GetPagingParams_NegativeOffset_ReportsTheRuleAndTheValue()
         {
             var param = new Dictionary<string, object> { ["offset"] = -10 };
-            var (_, offset) = PagedResultBuilder.GetPagingParams(param);
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal("Parameter 'offset' must be an integer of 0 or more. Got '-10'.", error);
+        }
+
+        [Fact]
+        public void GetPagingParams_OffsetZero_IsAccepted()
+        {
+            var param = new Dictionary<string, object> { ["offset"] = 0 };
+            var (error, _, offset) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
             Assert.Equal(0, offset);
         }
 
+        [Theory]
+        [InlineData("abc")]
+        [InlineData("5o0")]
+        [InlineData("5.0")]
+        public void GetPagingParams_StringThatIsNotAnInteger_ReportsTheValue(string limitValue)
+        {
+            var param = new Dictionary<string, object> { ["limit"] = limitValue };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{limitValue}'.", error);
+        }
+
         [Fact]
-        public void GetPagingParams_StringLimit_ParsedCorrectly()
+        public void GetPagingParams_NumericString_IsReadAsAnInteger()
         {
             var param = new Dictionary<string, object> { ["limit"] = "50" };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
             Assert.Equal(50, limit);
         }
 
         [Fact]
-        public void GetPagingParams_InvalidStringLimit_FallsBackToDefault()
+        public void GetPagingParams_WholeNumberDouble_IsReadAsAnInteger()
         {
-            var param = new Dictionary<string, object> { ["limit"] = "abc" };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
+            var param = new Dictionary<string, object> { ["limit"] = 50.0 };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(50, limit);
         }
 
         [Fact]
-        public void ApplyPaging_FewerThanLimit_ReturnsAll_NoHasMore()
+        public void GetPagingParams_LongValue_IsReadAsAnInteger()
         {
-            var data = Enumerable.Range(1, 5).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(5, items.Count);
-            Assert.False(hasMore);
+            var param = new Dictionary<string, object> { ["limit"] = 50L };
+            var (error, limit, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Null(error);
+            Assert.Equal(50, limit);
+        }
+
+        [Theory]
+        [InlineData(50.5, "50.5")]
+        [InlineData(double.NaN, "NaN")]
+        [InlineData(double.PositiveInfinity, "Infinity")]
+        [InlineData(1e30, "1E+30")]
+        public void GetPagingParams_NumberThatIsNotAnIntegerInRange_ReportsTheValue(double limitValue, string printed)
+        {
+            var param = new Dictionary<string, object> { ["limit"] = limitValue };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{printed}'.", error);
+        }
+
+        [Theory]
+        [InlineData(true, "True")]
+        [InlineData(null, "")]
+        public void GetPagingParams_ValueThatIsNotANumber_ReportsIt(object? limitValue, string printed)
+        {
+            var param = new Dictionary<string, object> { ["limit"] = limitValue! };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal($"Parameter 'limit' must be an integer from 1 to 5000. Got '{printed}'.", error);
         }
 
         [Fact]
-        public void ApplyPaging_ExactlyLimit_ReturnsAll_NoHasMore()
+        public void GetPagingParams_LongBeyondIntegerRange_ReportsTheValue()
         {
-            var data = Enumerable.Range(1, 10).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(10, items.Count);
-            Assert.False(hasMore);
+            var param = new Dictionary<string, object> { ["limit"] = 10_000_000_000L };
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal("Parameter 'limit' must be an integer from 1 to 5000. Got '10000000000'.", error);
         }
 
         [Fact]
-        public void ApplyPaging_MoreThanLimit_Truncates_SetsHasMore()
+        public void Slice_CutsAListOfRows_AndKeepsTheRowObjects()
         {
-            var data = Enumerable.Range(1, 11).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(10, items.Count);
-            Assert.True(hasMore);
-            Assert.Equal(1, items[0]);
-            Assert.Equal(10, items[9]);
+            var all = Enumerable.Range(1, 5).Select(i => new { id = i }).ToList();
+
+            var page = PagedResultBuilder.Slice(all, limit: 2, offset: 1);
+
+            Assert.Equal(new[] { 2, 3 }, page.Items.Select(i => i.id));
+            Assert.Equal(5, page.TotalCount);
+            Assert.True(page.HasMore);
+            Assert.Same(all[1], page.Items[0]);
         }
 
         [Fact]
-        public void ApplyPaging_EmptyList_ReturnsEmpty_NoHasMore()
+        public void Build_CutPage_ReportsTheWholeListSize()
         {
-            var data = new List<int>();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Empty(items);
-            Assert.False(hasMore);
-        }
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 100), 10, 0);
 
-        [Fact]
-        public void Build_FirstPage_FullData_ReturnsCorrectPage()
-        {
-            var source = Enumerable.Range(1, 100);
-            var result = PagedResultBuilder.Build(source, 10, 0);
+            Assert.Equal(Enumerable.Range(1, 10), result.Items);
             Assert.Equal(10, result.Count);
+            Assert.Equal(100, result.TotalCount);
             Assert.Equal(0, result.Offset);
             Assert.Equal(10, result.Limit);
             Assert.True(result.HasMore);
-            Assert.Equal(1, result.Items[0]);
-            Assert.Equal(10, result.Items[9]);
         }
 
         [Fact]
-        public void Build_SecondPage_ReturnsCorrectOffset()
+        public void Build_MiddlePage_StartsAtTheOffset()
         {
-            var source = Enumerable.Range(1, 100);
-            var result = PagedResultBuilder.Build(source, 10, 10);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 100), 10, 10);
+
+            Assert.Equal(Enumerable.Range(11, 10), result.Items);
             Assert.Equal(10, result.Count);
+            Assert.Equal(100, result.TotalCount);
             Assert.Equal(10, result.Offset);
             Assert.True(result.HasMore);
-            Assert.Equal(11, result.Items[0]);
-            Assert.Equal(20, result.Items[9]);
         }
 
         [Fact]
-        public void Build_LastPage_PartialData_NoHasMore()
+        public void Build_LastPartialPage_ReportsTheWholeListSize_WithNoMore()
         {
-            var source = Enumerable.Range(1, 25);
-            var result = PagedResultBuilder.Build(source, 10, 20);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 25), 10, 20);
+
+            Assert.Equal(Enumerable.Range(21, 5), result.Items);
             Assert.Equal(5, result.Count);
+            Assert.Equal(25, result.TotalCount);
             Assert.False(result.HasMore);
-            Assert.Equal(21, result.Items[0]);
-            Assert.Equal(25, result.Items[4]);
         }
 
         [Fact]
-        public void Build_OffsetBeyondData_ReturnsEmpty_NoHasMore()
+        public void Build_OffsetPastTheEnd_ReturnsNoRow_AndStillReportsTheWholeListSize()
         {
-            var source = Enumerable.Range(1, 10);
-            var result = PagedResultBuilder.Build(source, 10, 100);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 10), 10, 100);
+
+            Assert.Empty(result.Items);
             Assert.Equal(0, result.Count);
+            Assert.Equal(10, result.TotalCount);
+            Assert.False(result.HasMore);
+        }
+
+        [Fact]
+        public void Build_OffsetEqualsTheListSize_ReturnsNoRow_WithNoMore()
+        {
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 10), 10, 10);
+            Assert.Equal(0, result.Count);
+            Assert.Equal(10, result.TotalCount);
             Assert.False(result.HasMore);
             Assert.Empty(result.Items);
         }
@@ -167,111 +302,49 @@ namespace RevitCliBridge.Tests
         [Fact]
         public void Build_ExactlyOnePage_NoHasMore()
         {
-            var source = Enumerable.Range(1, 10);
-            var result = PagedResultBuilder.Build(source, 10, 0);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 10), 10, 0);
             Assert.Equal(10, result.Count);
+            Assert.Equal(10, result.TotalCount);
             Assert.False(result.HasMore);
         }
 
         [Fact]
         public void Build_OneMoreThanPage_HasMore()
         {
-            var source = Enumerable.Range(1, 11);
-            var result = PagedResultBuilder.Build(source, 10, 0);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 11), 10, 0);
             Assert.Equal(10, result.Count);
+            Assert.Equal(11, result.TotalCount);
             Assert.True(result.HasMore);
         }
 
         [Fact]
-        public void Build_EmptySource_ReturnsEmpty_NoHasMore()
+        public void Build_EmptySource_ReturnsEmpty_NoHasMore_TotalZero()
         {
             var source = Enumerable.Empty<int>();
             var result = PagedResultBuilder.Build(source, 10, 0);
             Assert.Equal(0, result.Count);
+            Assert.Equal(0, result.TotalCount);
             Assert.False(result.HasMore);
             Assert.Empty(result.Items);
         }
 
         [Fact]
-        public void GetPagingParams_LongValue_ConvertedToInt()
+        public void Build_EnumeratesTheSourceOnce()
         {
-            var param = new Dictionary<string, object> { ["limit"] = 50L };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(50, limit);
+            var source = new CountOnceEnumerable(Enumerable.Range(1, 25));
+
+            var result = PagedResultBuilder.Build(source, 10, 0);
+
+            Assert.Equal(1, source.Enumerations);
+            Assert.Equal(10, result.Count);
         }
 
         [Fact]
-        public void GetPagingParams_DoubleValue_TruncatedToInt()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = 50.5 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(50, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_NonNumericObject_FallsBackToDefault()
+        public void GetPagingParams_ObjectValue_ReportsIt()
         {
             var param = new Dictionary<string, object> { ["limit"] = new { x = 1 } };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_BoolValue_FallsBackToDefault()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = true };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.DefaultLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_LimitAtMax_PreservedExactly()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = PagedResultBuilder.MaxLimit };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.MaxLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_LimitAtMaxPlusOne_ClampedToMax()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = PagedResultBuilder.MaxLimit + 1 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(PagedResultBuilder.MaxLimit, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_LimitOne_PreservedExactly()
-        {
-            var param = new Dictionary<string, object> { ["limit"] = 1 };
-            var (limit, _) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(1, limit);
-        }
-
-        [Fact]
-        public void GetPagingParams_OffsetZero_PreservedExactly()
-        {
-            var param = new Dictionary<string, object> { ["offset"] = 0 };
-            var (_, offset) = PagedResultBuilder.GetPagingParams(param);
-            Assert.Equal(0, offset);
-        }
-
-        [Fact]
-        public void ApplyPaging_CountExactlyOneMoreThanLimit_TruncatesAndSetsHasMore()
-        {
-            var data = Enumerable.Range(1, 11).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(10, items.Count);
-            Assert.True(hasMore);
-        }
-
-        [Fact]
-        public void ApplyPaging_LimitLargerThanAvailable_ReturnsAll_NoHasMore()
-        {
-            var data = Enumerable.Range(1, 3).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 100);
-            Assert.Equal(3, items.Count);
-            Assert.False(hasMore);
+            var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
+            Assert.Equal("Parameter 'limit' must be an integer from 1 to 5000. Got '{ x = 1 }'.", error);
         }
 
         [Fact]
@@ -330,7 +403,24 @@ namespace RevitCliBridge.Tests
             Assert.Equal(2, result.Count);
             Assert.Equal("beta", result.Items[0]);
             Assert.Equal("gamma", result.Items[1]);
+            Assert.Equal(5, result.TotalCount);
             Assert.True(result.HasMore);
+        }
+
+        private sealed class CountOnceEnumerable : IEnumerable<int>
+        {
+            private readonly IEnumerable<int> _inner;
+            public int Enumerations { get; private set; }
+
+            public CountOnceEnumerable(IEnumerable<int> inner) => _inner = inner;
+
+            public IEnumerator<int> GetEnumerator()
+            {
+                Enumerations++;
+                return _inner.GetEnumerator();
+            }
+
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
         }
     }
 }
