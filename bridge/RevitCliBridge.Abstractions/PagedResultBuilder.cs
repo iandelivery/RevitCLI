@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace RevitCliBridge.Abstractions
@@ -36,21 +38,26 @@ namespace RevitCliBridge.Abstractions
         public const int DefaultOffset = 0;
 
         /// <summary>
-        /// Parses <c>limit</c> and <c>offset</c> from a parameter dictionary,
-        /// applying defaults and clamping to safe bounds:
-        /// limit in [1, <see cref="MaxLimit"/>], offset &gt;= 0. Missing or
-        /// invalid values fall back to defaults (backward compatible).
+        /// Reads <c>limit</c> and <c>offset</c> from a parameter dictionary.
+        /// An absent parameter takes its default. A present parameter must be
+        /// an integer in range, else the returned message names the parameter,
+        /// the accepted range, and the value received: limit in [1,
+        /// <paramref name="maxLimit"/>] and offset of 0 or more.
         /// </summary>
-        public static (int limit, int offset) GetPagingParams(Dictionary<string, object>? parameters)
+        public static (string? error, int limit, int offset) GetPagingParams(
+            Dictionary<string, object>? parameters, int defaultLimit, int maxLimit)
         {
-            int limit = GetIntOrNull(parameters, "limit") ?? DefaultLimit;
-            int offset = GetIntOrNull(parameters, "offset") ?? DefaultOffset;
+            var error = ReadInt(parameters, "limit", $"an integer from 1 to {maxLimit}",
+                1, maxLimit, defaultLimit, out var limit);
+            if (error is not null)
+                return (error, 0, 0);
 
-            if (limit < 1) limit = DefaultLimit;
-            if (limit > MaxLimit) limit = MaxLimit;
-            if (offset < 0) offset = DefaultOffset;
+            error = ReadInt(parameters, "offset", "an integer of 0 or more",
+                0, int.MaxValue, DefaultOffset, out var offset);
+            if (error is not null)
+                return (error, 0, 0);
 
-            return (limit, offset);
+            return (null, limit, offset);
         }
 
         /// <summary>
@@ -69,6 +76,8 @@ namespace RevitCliBridge.Abstractions
         /// <summary>
         /// Builds a <see cref="PagedResult{T}"/> from an already-ordered source.
         /// Applies Skip(offset).Take(limit+1) internally, then the has_more trick.
+        /// <paramref name="limit"/> and <paramref name="offset"/> must already
+        /// be in range, as <see cref="GetPagingParams"/> guarantees.
         /// </summary>
         public static PagedResult<T> Build<T>(IEnumerable<T> orderedSource, int limit, int offset)
         {
@@ -84,18 +93,28 @@ namespace RevitCliBridge.Abstractions
             };
         }
 
-        private static int? GetIntOrNull(Dictionary<string, object>? parameters, string key)
+        private static string? ReadInt(
+            Dictionary<string, object>? parameters, string key, string expectation,
+            long min, long max, int fallback, out int value)
         {
-            if (parameters is null || !parameters.TryGetValue(key, out var value))
+            value = fallback;
+            if (parameters is null || !parameters.TryGetValue(key, out var raw))
                 return null;
-            return value switch
+
+            long? parsed = raw switch
             {
                 int i => i,
-                long l => (int)l,
-                double d => (int)d,
-                string s when int.TryParse(s, out var parsed) => parsed,
+                long l => l,
+                double d when d >= int.MinValue && d <= int.MaxValue && Math.Truncate(d) == d => (long)d,
+                string s when long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var fromText) => fromText,
                 _ => null
             };
+
+            if (parsed is null || parsed < min || parsed > max)
+                return $"Parameter '{key}' must be {expectation}. Got '{Convert.ToString(raw, CultureInfo.InvariantCulture)}'.";
+
+            value = (int)parsed.Value;
+            return null;
         }
     }
 }

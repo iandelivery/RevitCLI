@@ -31,7 +31,7 @@ Revit-process dependencies, so they run identically locally and in CI/CD.
 | CommandResponse | `CommandResponseTests.cs` | 13 | `Success`/`Error` factory methods, default status values, `task_id` propagation (including null), stable JSON key ordering (`task_id`→`status`→`message`→`data`), complex payload nesting |
 | PortAllocator | `PortAllocatorTests.cs` | 9 | `GetBasePort` deterministic mapping by Revit version, version-range slots, fallback port chain, runtime `AllocatePort` with preferred-port-held and ephemeral fallback, port exhaustion behavior |
 | CliBridgeConfigAuth | `CliBridgeConfigAuthTests.cs` | 11 | API key validation, Bearer prefix stripping, constant-time comparison, empty/whitespace-key edge cases, `IsEnabled` semantics, `GenerateKey` URL-safe output & 200-iteration uniqueness |
-| PagedResultBuilder | `PagedResultBuilderTests.cs` | 11 | `GetPagingParams` parsing (string/int/double coercion), default limit/offset, `MaxLimit` clamping, `Build` truncation, `HasMore` boundary detection (exactly-N and N+1), custom `IEnumerable<T>` sources |
+| PagedResultBuilder | `PagedResultBuilderTests.cs` | 45 | `GetPagingParams` defaults, accepted forms (int, long, whole double, numeric string), and the error for a `limit` outside 1 to the caller's maximum, a negative `offset`, or a value that is not an integer; `Build` truncation, `HasMore` boundary detection (exactly-N and N+1), custom `IEnumerable<T>` sources |
 
 ### Unit tests — DTOs and attributes
 
