@@ -18,9 +18,17 @@ ThreeD, DrawingSheet, Section, Detail, Rendering — and
 `Schedule`/`Report`/browser types left the list (live 2026-12-12:
 `create_dimensions` publishes exactly those seven, and
 `create_dimensions` on 959491 still answers `Product/NotPrintable`
-with the narrowed list in the `rejection`). Twelve types have no view
-in the sample and stay unadvertised; read the list as the policy's
-ceiling, not a promise).
+with the narrowed list in the `rejection`). The table names 11 view
+types in all (`ViewEligibility.cs:107-130`); every other `ViewType`
+name stays unadvertised. Live 2026-12-13, the schema's
+`eligible_view_types`: `create_text_note` and `tag_rooms` publish
+FloorPlan, CeilingPlan, Elevation, DrawingSheet, DraftingView,
+EngineeringPlan, AreaPlan, Section, Detail (9);
+`create_detail_lines` and `create_filled_region` publish that list
+minus DrawingSheet (8); the two spot commands publish it with ThreeD
+in place of DrawingSheet (9); `create_dimensions` and the
+`AnyPrintableView` commands below publish the seven above. Read each
+list as the policy's ceiling, not a promise).
 A
 view-TEMPLATE id resolves as a View and fails AT the policy with the
 shared `View <id> is a view template. Pass a view that is not a
@@ -41,10 +49,15 @@ a 2D view.`). The policies are:
 | `SpotDimensionView` | `create_spot_elevation`, `create_spot_coordinate` | perspective → refuse; sheet → refuse; else printable (3D passes) | sheet: `Spot dimensions cannot be placed on sheet 'Plans'. Pass a model view.` / `Perspective views do not support spot dimensions. View 'Kitchen' is a perspective.` |
 | `AnyPrintableView` | `create_dimensions`, `isolate_elements`, `hide_elements`, `unhide_elements`, `clear_temporary_isolate` | must be printable (sheets AND 3D pass; schedules and browser rows fail) | `View 'Planting Schedule' cannot carry this operation.` / `View 'Project View' cannot carry this operation.` |
 
-Every refusal in this table, and both resolution failures (unknown or
-template id, no active view), carries a `rejection` object next to
-`message` (issue #146): `{kind, reason, policy, view_type?, view_id?,
+Every refusal in this table, and both resolution failures (unknown id,
+no active view), carries a `rejection` object next to `message` (issue
+#146): `{kind, reason, policy, view_type?, view_id?,
 eligible_view_types[]}`, enums as strings, exit code 4 for every kind.
+The resolver has only those two failures, `NotFound` and `NoActiveView`
+(`HandlerUtilities.cs:115-133`, source-read). A template id is not a
+resolution failure. It resolves as a View and fails at the policy with
+kind `Product` and reason `Template` (`ViewEligibility.cs:134-135`,
+`HandlerUtilities.cs:203-208`).
 `kind` says what to do next. `Crash`: the API faults the process for
 this view (spot dimension on a perspective). `Throws`: the API throws
 (spot dimension on a sheet). `Product`: the API would accept the view;
@@ -113,6 +126,14 @@ there was not driven.
   The element is resolved BEFORE the view: a missing `element_id`
   answers `Element with ID N not found.` even when the view would be
   refused too, and a lone `--x` or `--y` is accepted (live 2026-12-10).
+  Two more rungs follow the view gate (source-read, not driven:
+  `SpotDimensionSupport.cs:69-99`, `SpotReferenceFinder.cs:36,51`). The
+  element must be VISIBLE in the view, else `Element {id} is not
+  visible in view '{name}'. Pass a view that shows it.`. Then the face
+  lookup answers `No 3D view is available for the face lookup.` or a
+  ray miss, `No face of element {id} was hit from above. Element has
+  no bounding box and no x/y hint was given.` / `No face of element
+  {id} was hit from above at ({x}, {y}).`
   `create_spot_coordinate` → the same fields minus `elevation`, plus
   `lower_value_string` (both value strings empty; live 2026-12-06 keys:
   dry_run, element_id, leader, lower_value_string, spot_id, value_string,
@@ -124,18 +145,24 @@ there was not driven.
   (`FilteredElementCollector(doc, view.Id)`, `TagRoomsHandler.cs:150-156`,
   cap 500): the Level 1 plan answers "Tag rooms: 6 succeeded, 0 failed."
   and the Level 2 plan scopes to its own 8 rooms — the
-  `get_rooms --level_id 245423` count (live 2026-12-11). `room_ids` IS
+  `get_rooms --level_id 245423` total_count (its `count` is the page
+  size, equal at the default limit; live 2026-12-11). `room_ids` IS
   declared in the schema (`int[]`; typed flag or `raw -j`). `--dry-run`
   carries `dry_run:true` and `[DRY-RUN] Room tags validated and rolled
   back.`; real runs `dry_run:false` with the counts message — the
   rollback proof stays the `OST_RoomTags` count (14 → 20 after a real
-  run on plan 312, unchanged after the dry one; live 2026-12-11). An
-  unresolvable explicit `--tag_type_id` exits 4 `Room tag type with ID N
-  not found.`; only an OMITTED id keeps the default type (857184 in
-  rac). Guard order: rooms resolve FIRST, so a view with an empty
+  run on plan 312, unchanged after the dry one; live 2026-12-11, not
+  re-measured in the 2026-12-13 pass, which counted 6 rooms tagged).
+  An explicit `--tag_type_id` that is not a `FamilySymbol` exits 4
+  `Room tag type with ID N not found.` (`TagRoomsHandler.cs:54-59`;
+  live 2026-12-13 on plan 312 with `--tag_type_id 1 --dry-run`); only
+  an OMITTED id keeps the default type (857184 in rac). Any id that
+  resolves to a `FamilySymbol` passes, title block types included
+  (Gotchas). Guard order: rooms resolve FIRST, so a view with an empty
   visible-room set answers `No rooms found to tag.` even with a bad
-  `tag_type_id` (live 2026-12-11 — run the bad-type check with an
-  explicit plan `view_id`).
+  `tag_type_id` (live 2026-12-11 and 2026-12-13:
+  `tag_rooms --view_id 382617 --tag_type_id 1` — run the bad-type
+  check with an explicit plan `view_id`).
 - `create_dimensions --element_ids <grid ids> [--view_id --offset
   --line_start_x/y --line_end_x/y]` (element_ids REQUIRED, grids only)
   → `{dimension_id,view_id,element_ids,line{start_x,start_y,end_x,
@@ -151,7 +178,8 @@ there was not driven.
   two commands, no longer an alias) → `{view_id,view_name,action,count,
   element_ids}` with "Hidden N element(s) in view 'X'." / "Unhidden N
   element(s) ..."; no `dry_run` field and the dry-run message carries no
-  marker. Unknown ids in `element_ids` are dropped silently — one valid
+  marker, `isolate_elements` included (dry-run markers below). Unknown
+  ids in `element_ids` are dropped silently — one valid
   + one missing answers `Hidden 1 element(s)`, only-missing answers exit
   4 `No valid elements found.` (live 2026-12-10). The target view itself in `element_ids` → `View 'X' (id) cannot
   hide itself; remove it from element_ids.` See view-commands.md.
@@ -159,11 +187,25 @@ there was not driven.
   works ("Isolated 1 element(s) in view 'Plans'."), a schedule is
   refused with the generic `cannot carry this operation` text;
   `clear_temporary_isolate` rejects `--dry-run` client-side (exit 1
-  "command 'clear_temporary_isolate' does not support --dry-run");
+  "Error: command 'clear_temporary_isolate' does not support
+  --dry-run", then "Usage: ..."; live 2026-12-13);
   `get_element_boxes` on a template id (9599 in the rac sample) →
   `View 9599 is a view template. Pass a view that is not a template.`
   with the shared Template rejection (live 2026-12-03; the old
   "has no bounding box space" text is gone).
+- Dry-run markers (live 2026-12-13). The seven creators in this file
+  (`create_text_note`, `create_detail_lines`, `create_filled_region`,
+  `create_spot_elevation`, `create_spot_coordinate`, `tag_rooms`,
+  `create_dimensions`) carry both under `--dry-run`, `data.dry_run`
+  true and a `[DRY-RUN] <thing> validated and rolled back.` message.
+  `hide_elements`, `unhide_elements` and `isolate_elements` carry
+  neither. With `--dry-run` each exits 0 with its plain message and no
+  `dry_run` key (`Hidden 2 element(s) in view 'Level 1'.`, `Unhidden 2
+  element(s) in view 'Level 1'.`, `Isolated 1 element(s) in view
+  'Plans'.`) and the transaction rolls back (live 2026-12-13: an
+  `IsHidden` read is false after the dry-run hide and true after a real
+  one). `clear_temporary_isolate` has no dry run at all; the
+  client refuses the flag before any /api/execute call (bullet above).
 
 ## How to get to it (user POV)
 
@@ -190,11 +232,13 @@ Run "tn-dry"  ($U + @("create_text_note","--view_id","312","--text","Dry","--x",
 Run "tn-dryq" ($U + @("get_element_by_id","--element_id","<DRY_ID>"))         # exit 4 not found
 Run "tn-leader"  ($U + @("create_text_note","--view_id","312","--text","L","--x","3000","--y","5000",
                          "--leader","straight","--leader_end_x","3000","--leader_end_y","5600"))   # leader_count 1
-# error ladder (all exit 4 unless noted):
+# error ladder (all exit 4 unless noted). A bad view id beats the leader check (live 2026-12-13):
+Run "tn-badview-leader" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0","--leader","straight"))
+#   "View with ID 999999 not found."; rejection.kind "NotFound". The same call on view 312 reaches the leader check:
 Run "tn-leaderbad" ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--leader","straight"))
 #   "leader_end_x and leader_end_y are required when leader is not none."
-Run "tn-notext"   ($U + @("create_text_note","--view_id","312","--x","0","--y","0"))   # CLIENT exit 1 "--text is required"
-Run "tn-typo"     ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--widht","5"))   # CLIENT exit 1: unknown parameter '--widht' (PR #168)
+Run "tn-notext"   ($U + @("create_text_note","--view_id","312","--x","0","--y","0"))   # CLIENT exit 1 "Error: --text is required", then "Usage: ..."
+Run "tn-typo"     ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--widht","5"))   # CLIENT exit 1 "Error: unknown parameter '--widht' for 'create_text_note'", then "Known parameters: ..." (PR #168)
 Run "tn-empty"    ($U + @("raw","-j",'{"command":"create_text_note","parameters":{"view_id":312,"text":"","x":0,"y":0}}'))
 #   "text must be a non-empty string." (the binder binds "" — not a Missing required parameter error)
 Run "tn-badtype"  ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--type_id","<NOT_A_TEXT_TYPE>"))
@@ -243,7 +287,11 @@ Run "spot-noparam-raw" ($U + @("raw","-j",'{"command":"create_spot_elevation","p
 Run "coord"    ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804"))   # value_string "" / lower_value_string ""
 Run "coord-dry" ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804","--dry-run"))
 
-Run "tag-plan" ($U + @("tag_rooms","--view_id","312"))             # "Tag rooms: 14 succeeded, 0 failed."
+Run "tag-plan"      ($U + @("tag_rooms","--view_id","312"))                          # "Tag rooms: 6 succeeded, 0 failed." (not 14: live 2026-12-13 dry run on 312 counted success_count 6, fail_count 0)
+Run "tag-plan-dry"  ($U + @("tag_rooms","--view_id","312","--dry-run"))              # exit 0 "[DRY-RUN] Room tags validated and rolled back.", dry_run true, total 6, success_count 6, fail_count 0 (live 2026-12-13)
+Run "tag-badorder"  ($U + @("tag_rooms","--view_id","382617","--tag_type_id","1"))   # exit 4 "No rooms found to tag." Rooms are checked BEFORE the tag type (live 2026-12-13)
+Run "tag-badtype"   ($U + @("tag_rooms","--view_id","312","--tag_type_id","1","--dry-run"))   # exit 4 "Room tag type with ID 1 not found." (1 is not a FamilySymbol; live 2026-12-13)
+Run "tag-tbtype"    ($U + @("tag_rooms","--view_id","312","--tag_type_id","382615","--dry-run"))   # PRODUCT GAP: exit 0, success_count 6, tag_type_id 382615, the A1 metric title block type (live 2026-12-13)
 Run "tag-3d"   ($U + @("tag_rooms","--view_id","960621"))          # "Room tags cannot be placed in view '{3D}' (ThreeD)."
 Run "tag-tpl"  ($U + @("tag_rooms","--view_id","9599"))             # "View 9599 is a view template. Pass a view that is not a template." (Product/Template)
 
@@ -260,6 +308,9 @@ Run "dim-dryq"   ($U + @("get_element_by_id","--element_id","<DRY_DIMENSION_ID>"
 
 # re-guarded older commands:
 Run "iso-sheet" ($U + @("isolate_elements","--view_id","382617","--element_ids","176804"))   # exit 0 "Isolated 1 element(s) in view 'Plans'."
+Run "iso-dry"   ($U + @("isolate_elements","--view_id","382617","--element_ids","176804","--dry-run"))   # exit 0, the SAME message and no dry_run key (live 2026-12-13)
+Run "hide-dry"  ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239","--dry-run"))    # exit 0 "Hidden 2 element(s) in view 'Level 1'.", no dry_run key (live 2026-12-13)
+Run "unhide-dry" ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239","--dry-run"))  # exit 0 "Unhidden 2 element(s) in view 'Level 1'.", no dry_run key (live 2026-12-13)
 Run "iso-clear" ($U + @("clear_temporary_isolate","--view_id","382617"))                     # "Temporary hide/isolate cleared in view 'Plans'."
 Run "iso-sched" ($U + @("isolate_elements","--view_id","959491","--element_ids","176804"))  # "View 'Planting Schedule' cannot carry this operation."
 Run "clear-dry" ($U + @("clear_temporary_isolate","--view_id","382617","--dry-run"))         # CLIENT exit 1 "does not support --dry-run"
@@ -271,6 +322,22 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 
 ## Gotchas
 
+- Nothing in this feature is paged (source-read: no handler here
+  derives from `PaginatedQueryHandler`), and no response carries
+  `limit`, `offset`, `has_more` or `total_count`. `tag_rooms.total` is
+  the resolved-room count (`rooms.Count`, `TagRoomsHandler.cs:125`),
+  not a paging total. Probe caution: `create_dimensions.offset` is a
+  `unit_kind` length shift of the auto dimension line along the grid
+  (`CreateDimensionsHandler.cs:33`), only a namesake of the paging
+  `offset`.
+- `tag_rooms --tag_type_id` accepts any `FamilySymbol`, a product gap.
+  `TagRoomsHandler.cs:54-59` casts the element and never checks its
+  category. Live 2026-12-13: `tag_rooms --view_id 312 --tag_type_id
+  382615 --dry-run`, the A1 metric title block type, exits 0 with
+  `success_count` 6, `fail_count` 0 and `tag_type_id` echoed as
+  382615. The `Room tag type with ID N not found.` text answers only
+  an id that is not a `FamilySymbol`. A 4 here would mean the product
+  closed the gap, not a regression.
 - Failure preprocessor echoes (PR #219-era behavior, #228 logging; live
   2026-12-12) — when Revit's failure preprocessor resolves problems
   during the transaction, the success response gains a top-level

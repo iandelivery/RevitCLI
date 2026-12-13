@@ -13,6 +13,15 @@
   client prints key-sync guidance (`configure setup`) and exits 2 on
   execute paths; `status` and `task` answer the 401 with exit 1, while
   `health` is public and exits 0 even with a bad key (live 2026-12-06).
+  Client key precedence (`client\internal\client\auth\auth.go:98-126`):
+  the disk file
+  `%LOCALAPPDATA%\revit-cli\servers\apikey_<host>_<port>.txt` first
+  (127.0.0.1 folds to localhost), then the registry `api_key` of the
+  alive instance, else the client sends no header. Live 2026-12-13,
+  with junk in that file: `ping` exits 2 with "Unauthorized. Provide
+  'Authorization: Bearer <api_key>' header. The API key was rejected.
+  Run 'revit-cli configure setup' to re-sync keys, or restart Revit if
+  you just updated the bridge add-in."; `health` exits 0.
 - Raw execution gate — `execute_raw` (aliases `raw_exec`, `eval`) is
   enabled by default (`allow_raw_execution: true` in code AND shipped
   config); `raw-mode --disable` / `--enable` toggles it in-memory for the
@@ -22,15 +31,51 @@
 - Plugin trust — unsigned third-party DLLs in `CliBridgePlugins\` are
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
   restricts to known subjects when set.
-- Config keys — `schema_version`, `enabled`, `port` (seed only under
-  `auto_port`; the deployed base port is `5000+(year-2018)*10+1`),
-  `auto_port`, `timeout_seconds` (180; overridable per request as
-  `timeout_seconds`), `max_command_queue_size` (100 → 429),
-  `task_retention_seconds` (900, completed tasks only; failed/timeout
-  retention is fixed 3600 s), `allow_raw_execution`,
-  `max_request_body_size_bytes` (10485760 → 413), `api_key`,
-  `allow_unsigned_plugins`, `trusted_publishers`. There is no `host`
-  key. The config is a singleton: edits need a Revit restart.
+- Config keys — 14 keys at this head
+  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:18-132`),
+  with defaults: `schema_version` (string, null; declared at line 19 and
+  never read), `enabled` true, `port` 5000, `auto_port` true,
+  `timeout_seconds` 180 (overridable per request as `timeout_seconds`),
+  `max_command_queue_size` 100 (→ 429), `task_retention_seconds` 900
+  (completed tasks only; failed/timeout retention is fixed 3600 s),
+  `allow_raw_execution` true, `read_only` false,
+  `max_request_body_size_bytes` 10485760 (→ 413), `max_page_size_bytes`
+  4194304 (see "Paging budget"), `api_key` null, `allow_unsigned_plugins`
+  false, `trusted_publishers` null. There is no `host` key. `port` is
+  the listener port when `auto_port` is false or the version is unknown,
+  and the fallback when all ten range ports are busy, so it is not only
+  a seed. The deployed base port is `5000+(year-2018)*10+1`
+  (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:125-132`,
+  `PortAllocator.cs:37-56`). The config is a singleton that loads once
+  per Revit process (lines 144-170): edits need a Revit restart. No
+  environment variable overrides any bridge key: the bridge reads only
+  `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, all for the
+  instances folder (`InstanceRegistry.cs:196-214`).
+- Config validation. No key is range validated. Line 164 deserializes
+  straight into the class. Source-read: `max_page_size_bytes` of 0 or
+  negative keeps exactly one row per page with has_more true
+  (`bridge\RevitCliBridge.Abstractions\PagedResultBuilder.cs:135-154`);
+  `max_command_queue_size` of 0 or less always answers 429;
+  `max_request_body_size_bytes` of 0 or less answers 413 to every
+  non-empty body. The only refusal is a wrong JSON type or invalid
+  JSON: the exception escapes Initialize and `BridgeApp.cs:74-78` shows
+  "Failed to start: " with no listener.
+- Paging budget. `max_page_size_bytes` (long, 4194304) is in no shipped
+  template. The repo copy
+  `bridge\RevitCliBridge\.config\cli_bridge_setting.json` has 8 keys,
+  `build.ps1:246-256` writes 6, and the client's `configure setup`
+  writes 8 (`client\internal\client\builtin\configure.go:448-533`). It
+  is documented in `bridge\README.md:59,73`,
+  `bridge\docs\api-reference.md:123,139`, `bridge\docs\commands.md:59-61`
+  and `bridge\docs\testing.md:42`. Live 2026-12-13: after the
+  feat/240-byte-budget-per-page stack build the deployed file held eight
+  keys (`allow_raw_execution`, `api_key`, `auto_port`, `enabled`,
+  `max_command_queue_size`, `max_request_body_size_bytes`, `port`,
+  `timeout_seconds`). The key was added by hand before launch as 2400,
+  and `schema get_views` then printed "Maximum number of results in one
+  page. Default 500, maximum 5000. A page larger than 2400 bytes of JSON
+  is cut and answers has_more true." A change needs a restart (the
+  config loads once per Revit process, lines 144-170).
 - Deploy key preservation — `build.ps1 -Deploy` (and `configure setup`)
   read the deployed `api_key` before overwriting the config and re-add
   it; **every other key resets to the template**. The template a build
@@ -42,7 +87,10 @@
   and `max_command_queue_size: 100`, live-checked 2026-12-08) is
   overwritten in `dist` by it. So a
   verification deploy loses custom `timeout_seconds`/`allow_raw_execution`
-  edits: the live 2026-12-06 deployed file was exactly those six +
+  edits and also drops `max_page_size_bytes`, `read_only`,
+  `task_retention_seconds`, `allow_unsigned_plugins` and
+  `trusted_publishers` (source-read: none of the five is in the six-key
+  template): the live 2026-12-06 deployed file was exactly those six +
   `api_key`. A manual `robocopy /MIR /XF cli_bridge_setting.json` keeps
   the whole file (eight keys on 2026-12-03 — the set `configure setup`
   writes, incl. `max_request_body_size_bytes`; seven on 2026-12-06 after
@@ -67,9 +115,13 @@
   marker (ping, document_info, doc_list, get_units, search_elements,
   check_sheet_bounds, check_viewport_overlaps, and the get_* list
   commands); `execute_raw`, `batch`, every create/modify/delete, the
-  doc_* mutators, exports, and view-state commands (`set_active_view`,
-  `zoom_to_fit`) have no marker and are blocked — even with raw-mode
-  enabled and under `--dry-run`. Routes mirror raw-mode: `GET
+  doc_* mutators, exports, view-state commands (`set_active_view`,
+  `zoom_to_fit`) and `select_elements` have no marker and are blocked —
+  even with raw-mode enabled and under `--dry-run`. `select_elements`
+  is the one paged command without the marker, so the lock blocks its
+  read half too: `select_elements --limit 1` and `select_elements
+  --element_ids 198694` both exit 4 under the lock (live 2026-12-13).
+  Routes mirror raw-mode: `GET
   /api/read-only` → `{read_only}` (Bearer); `POST {"enabled":bool}` →
   `{read_only,message}` ("Read-only mode enabled. Write commands are now
   blocked." / "Read-only mode disabled. Write commands are now allowed.");
@@ -96,9 +148,10 @@
   `ResolveInstancesDir` method at `:194-227`):
   `REVIT_CLI_DATA_DIR` → `%LOCALAPPDATA%\revit-cli\instances` →
   `%USERPROFILE%\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
-  the Go client (`client\internal\client\discovery\cache.go:192-224`)
-  agrees on tiers 1-3 and ends at `<exe dir>\.revit-cli` (portable mode)
-  instead of `%APPDATA%`.
+  the Go client (`client\internal\client\discovery\cache.go:190-196`
+  for the tier comment, `:197-225` for `DataDir`) agrees on tiers 1-3
+  and ends at `<exe dir>\.revit-cli` (portable mode) instead of
+  `%APPDATA%`.
 - Client timeout — the Go client always sends `timeout_seconds`
   (default 120; `client\internal\client\sseclient.go:33,97`), so the
   config's 180 only reaches raw HTTP callers.
@@ -126,16 +179,30 @@ $env:REVIT_CLI_DATA_DIR = $dd
 #  junk key above must flip the message to "was rejected" — that is the proof the
 #  path is the one the client reads)
 Remove-Item Env:\REVIT_CLI_DATA_DIR         # else the next drives lose the registry discovery too
+# key precedence (client\internal\client\auth\auth.go:98-126): disk key file first, then the
+# registry api_key of the alive instance, else no header. Live 2026-12-13, default layout: back up
+# the real key file, plant junk, restore byte for byte (never leave junk in the user's file):
+$kf = "$env:LOCALAPPDATA\revit-cli\servers\apikey_localhost_$PORT.txt"; $bk = [IO.File]::ReadAllBytes($kf)
+try {
+  [IO.File]::WriteAllText($kf, 'junk-key-0000000000000000000000000000000000000')   # Set-Content is refused there by the agent harness
+  Run "junkkey-ping"   ($U + @("ping"))    # exit 2 "Unauthorized. Provide 'Authorization: Bearer <api_key>' header. The API key was rejected. Run 'revit-cli configure setup' to re-sync keys, or restart Revit if you just updated the bridge add-in."
+  Run "junkkey-health" ($U + @("health"))  # exit 0
+} finally { [IO.File]::WriteAllBytes($kf, $bk) }
+# the 401 text depends on the path (client\cmd\revit-cli\main.go:370-371; live 2026-12-13): a
+# dynamic command with NO cache file -> exit 2 "The bridge at http://localhost:5011 rejected the
+# API key (401). Run 'revit-cli configure setup' to re-sync keys, or restart Revit if you just
+# updated the bridge add-in."; `schema get_views` -> exit 1 "Cannot fetch command schema from bridge."
 
 Run "raw-on" ($U + @("execute_raw","--code","return 6*7;"))
 # exit 0, result "42" (always a string) — proves raw is enabled by default (needs a document open)
 Run "stdin"  ('return 2+2;' | & $cli @($U + @("execute_raw","--stdin"))) | Out-Null   # result "4" (a string)
 Run "mode-query" ($U + @("raw-mode"))                                 # {"allow_raw_execution":true}
-Run "mode-off" ($U + @("raw-mode","--disable"))
+# raw-mode texts live 2026-12-13:
+Run "mode-off" ($U + @("raw-mode","--disable"))                    # {"allow_raw_execution": false, "message": "Raw execution disabled. execute_raw command is now blocked."}
 Run "mode-query-off" ($U + @("raw-mode"))                             # {"allow_raw_execution":false}
-Run "raw-refused" ($U + @("execute_raw","--code","return 6*7;"))   # exit 4, refusal message
-Run "mode-on"  ($U + @("raw-mode","--enable"))                     # restore the session state
-Run "raw-restored" ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0, result = open doc title
+Run "raw-refused" ($U + @("execute_raw","--code","return 6*7;"))   # exit 4 "Raw execution is disabled. Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable."
+Run "mode-on"  ($U + @("raw-mode","--enable"))                     # "Raw execution enabled. execute_raw command is now available."
+Run "raw-restored" ($U + @("execute_raw","--code","return 6*7;"))  # exit 0, result "42"; needs an open document (exit 4 without one)
 
 # read-only lock cycle (live 2026-12-12):
 Run "ro-on"      ($U + @("read-only","--enable"))                       # exit 0, "Read-only mode enabled..."
@@ -143,21 +210,30 @@ Run "ro-query"   ($U + @("read-only"))                                  # {"read
 Run "ro-ping"    ($U + @("ping"))                                       # exit 0 (marker)
 Run "ro-levels"  ($U + @("get_levels"))                                 # exit 0 (marker)
 Run "ro-raw"     ($U + @("execute_raw","--code","return doc.Title;"))   # exit 4 "...is blocked: the bridge is in read-only mode."
+Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13)
 Run "ro-health"  — Invoke-RestMethod "$B/api/health"                    # read_only true
 Run "ro-off"     ($U + @("read-only","--disable"))                      # exit 0, "Read-only mode disabled..."
 Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again
 & $cli @($U + @("read-only","--enable","--disable"))                    # exit 1, mutually exclusive (zero HTTP)
+# read-only over raw HTTP (live 2026-12-13): the body field is 'enabled', not 'read_only'
+'{"read_only":true}' | Set-Content "$env:TEMP\ro0.json" -NoNewline
+& curl.exe -s -w " -> %{http_code}`n" -X POST -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary "@$env:TEMP\ro0.json" "$B/api/read-only"
+# {"error":"Request body must contain 'enabled' field."} -> 400
+'{"enabled":true}' | Set-Content "$env:TEMP\ro1.json" -NoNewline
+Invoke-RestMethod "$B/api/read-only" -Method Post -Headers $hdr -ContentType application/json -InFile "$env:TEMP\ro1.json"   # {"read_only": true, "message": "Read-only mode enabled. Write commands are now blocked."}
+Invoke-RestMethod "$B/api/health"                                                                     # read_only true
+Run "ro-off-http" ($U + @("read-only","--disable"))                                                   # restore: writes allowed again
 
 # read-only configure sub-commands (no --pid needed; they never write):
 Run "configure-check" (@("configure","check"))        # instances + add-ins + Connectivity + data paths
-Run "configure-port"  (@("configure","port","--json")) # [{version,base_port,port?,pid?}]
+Run "configure-port"  (@("configure","port","--json")) # [{version,base_port,port?,pid?}] live 2026-12-13: 2019 = base_port 5011 + live port/pid; 2020 to 2024 = base_port-only rows
 Run "configure-nope"  (@("configure","nope"))          # exit 1 "Unknown configure sub-command: nope"
 
 # config reality (read-only; live 2026-11-26):
 $cfg = Get-Content "$env:APPDATA\Autodesk\Revit\Addins\<YEAR>\RevitCliBridge\.config\cli_bridge_setting.json" -Raw | ConvertFrom-Json
 $cfg.api_key -cmatch '^[A-Za-z0-9_-]{43}$'                                                  # True
 (Get-Content "$env:LOCALAPPDATA\revit-cli\instances\revit-<YEAR>-<PID>.json" -Raw | ConvertFrom-Json).api_key -eq $cfg.api_key   # True
-$cfg.PSObject.Properties.Name   # live 2026-12-06: allow_raw_execution,api_key,auto_port,enabled,max_command_queue_size,port,timeout_seconds (the six-key build template + api_key)
+$cfg.PSObject.Properties.Name   # live 2026-12-06: allow_raw_execution,api_key,auto_port,enabled,max_command_queue_size,port,timeout_seconds (the six-key build template + api_key); live 2026-12-13 after the paging stack build: eight keys, adding max_request_body_size_bytes
 Invoke-RestMethod "$B/api/auth/status"                                                      # auth_enabled True, scheme Bearer
 Invoke-RestMethod "$B/api/raw-mode" -Headers $hdr                                           # {allow_raw_execution}
 '{"enabled":false}' | Set-Content "$env:TEMP\rm.json" -NoNewline
@@ -174,6 +250,9 @@ Invoke-RestMethod "$B/api/raw-mode" -Method Post -Headers $hdr -ContentType appl
   present under `%APPDATA%\Autodesk\Revit\Addins\<year>\RevitCliBridge\`)
   — its installed-addins test does not see the harness deploy. Trust the
   Connectivity block, and never "fix" it with `configure setup`.
+  Source-read: `configure.go:92-94` repairs an empty AddinsDir in setup
+  only; `check` (205-210) and `teardown` (162) do not, so a version found
+  in the registry always prints "not installed".
 - `execute_raw` needs an **active document** — a session without one
   fails with "Active document not found." (exit 4); that is not a raw-gate
   refusal.
@@ -188,3 +267,17 @@ Invoke-RestMethod "$B/api/raw-mode" -Method Post -Headers $hdr -ContentType appl
 - Unsigned-plugin rejection is only provable with an unsigned plugin
   DLL dropped into `CliBridgePlugins\` — the bridge log names the
   rejection; leaving one loaded would be a finding, not a pass.
+- Stale schema cache hides a 401. A failed live schema fetch (401, or
+  the bridge down) falls back to the disk schema cache at any age
+  (`client\internal\client\discovery\fetcher.go:129-131`,
+  `cache.go:85-98`). Live 2026-12-13: with a junk key and a cache
+  written on 2026-12-12 before PR #231, `get_views --limit 1` exited 1
+  "Error: unknown parameter '--limit' for 'get_views'" instead of exit
+  2, because the stale cache has no limit on get_views. Check
+  `%LOCALAPPDATA%\revit-cli\cache\servers\schema-cache_<host>_<port>.json`
+  before blaming the flag.
+- Product doc gaps (outside this skill): `bridge\README.md:75` says a
+  null or empty `api_key` disables auth, while
+  `CliBridgeConfig.cs:191-207` generates a key on every such load;
+  `bridge\docs\api-reference.md:135-138` promises a port range check
+  that line 164 does not do.

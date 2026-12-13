@@ -53,6 +53,14 @@
   Before #245 the JSON path created the task before the cap check, so
   the 429's task_id answered 200 `pending` forever and the retry
   replayed it.
+- Validation failures ride the same pipe (PRs #254-#257) — a handler
+  refusal such as a paging range error (`limit` 0) is an ordinary failed
+  task: SSE `failed`, sync JSON HTTP 500 with the `units` echo, async
+  200 pending then `failed` at `GET /api/task/{id}` with the text in
+  `result.message`. The client prints the result JSON to stderr and
+  exits 4. `--no-wait` still exits 0 with the task_id receipt, so poll
+  before trusting it. `/api/metrics` counts these under
+  `total_commands` with `errors` 0 (live 2026-12-13).
 - Timeout semantics — a command exceeding its budget terminates as
   `failed` with `"Revit API execution timed out."` (client exit 3).
   `--timeout` travels as `timeout_seconds` and is enforced by the
@@ -72,7 +80,9 @@
   parameter; the client's timeout stderr also carries the hint line
   `Run 'revit-cli task -ti <id>' later to read the outcome Revit
   reports.`). The same late_outcome path records
-  `{status:"skipped"}` for queued commands the timeout already doomed.
+  `{status:"skipped",message:"skipped, never started"}` for queued
+  commands the timeout already doomed (`TaskStateMachine.cs:125`,
+  source-read).
   Related log field: `command_executed` lines carry
   `warnings=N warning_texts=…` (the failure preprocessor's captured
   warnings, deduplicated — see annotation-commands.md).
@@ -154,3 +164,8 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   yourself before trusting the result.
 - Retention means "poll much later" journeys fail with 404 — that is the
   contract, record it as such.
+- The live log is the daily file `cli_bridge_<yyyy-MM-dd>.log` under
+  `%LOCALAPPDATA%\RevitCliBridge\Logs` (`CliLogger.cs:138`).
+  `bridge-log.txt` in this skill is only the evidence copy (live
+  2026-12-13: the `request_dedup request_id=maint1-dedup` line sat in
+  `cli_bridge_2026-12-13.log`).

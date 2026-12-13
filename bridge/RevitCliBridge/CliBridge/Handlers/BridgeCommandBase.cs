@@ -88,7 +88,8 @@ namespace RevitCliBridge.Handlers
 
             UnitsContext.ApplyInputs(cmd, units, Parameters);
 
-            return UnitsContext.Finish(this, units, Execute(app, cmd));
+            var result = Execute(app, cmd);
+            return UnitsContext.Finish(this, units, cmd.DryRun ? CommandResponse.MarkDryRun(result) : result);
         }
 
         /// <summary>

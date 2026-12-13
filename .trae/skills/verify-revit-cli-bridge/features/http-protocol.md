@@ -14,7 +14,10 @@
   The scheme prefix is optional and case-insensitive: `Bearer <key>`,
   `bearer <key>` and the bare key all pass; a case-flipped key is 401.
   **Auth runs before routing**: an unknown `/api/*` path WITHOUT a key
-  answers 401, not 404 (live 2026-11-26).
+  answers 401, not 404 (live 2026-11-26). Case note: the public trio
+  matches case-insensitively (`AuthPolicy.cs:14-19`) while routes match
+  case-sensitively (`CliHttpServer.cs:207`), so `GET /API/health`
+  without a key is 404 (live 2026-12-13).
 - Schema + ETag — `GET /api/commands` and `/api/catalog` share one ETag
   (`"{bridgeVersion}:{count}:{hash}"`, so a commands ETag 304s the
   catalog); `/api/commands/{name}` carries `"{bridgeVersion}:{hash}"`.
@@ -33,6 +36,16 @@
   byte file; no load needed); exactly 10 MiB passes the gate and fails
   the body parse instead — a NUL-filled body answers the same 400
   `Invalid request: missing 'command' field.` as `{}` (live 2026-12-06).
+- Paging outcome (PRs #254-#257 and #260) — 23 commands take `limit` (1 to
+  5000) and `offset` (0 or more) and answer
+  `{count,total_count,offset,limit,has_more,<items>}`. A value outside
+  those ranges is a handler error, not a 400: the sync JSON path answers
+  500 with the error JSON plus the `units` echo, SSE ends in `event:
+  failed` on HTTP 200, `async:true` answers 200 pending and the task
+  later reads `failed`, and the client exits 4. `/api/metrics` books it
+  under `total_commands`, not `total_errors` (live 2026-12-13). A page
+  whose rows weigh more than `max_page_size_bytes` (4 MiB) is cut and
+  answers `has_more:true` (auth-and-config.md).
 - Read-only shapes — `/api/status`
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,
@@ -46,7 +59,10 @@
   SCHEMA version, the bridge build is `server_info.bridge_version`.
   Every CommandDef in `/api/commands` and `/api/commands/{name}` carries
   `read_only` (always present; true for the 31 marker commands — live
-  2026-12-12: `schema ping` shows `"read_only": true`).
+  2026-12-12: `schema ping` shows `"read_only": true`). `active_tasks`
+  in `/api/metrics` always reads 0 (live 2026-12-13; source-read:
+  `MetricsCollector.cs:50-51` declares the counter and nothing
+  increments it), a product gap.
 - Read-only routes — `GET /api/read-only` → `{read_only}` and
   `POST /api/read-only` `{"enabled":bool}` →
   `{read_only,message}` ("Read-only mode enabled. Write commands are now
@@ -80,9 +96,10 @@ try { Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" } catch { [int]$_.
 $r1 = Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" -Headers $hdr
 $etag = $r1.Headers.ETag
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" -Headers ($hdr + @{ 'If-None-Match' = $etag })   # 304
+Invoke-WebRequest "http://127.0.0.1:$PORT/api/catalog"  -Headers ($hdr + @{ 'If-None-Match' = $etag })   # 304 too, the ETag is shared (live 2026-12-13)
 
 # client-side index:
-Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 111 command lines; also served from a disk cache under 30 min old when the bridge is unreachable (live 2026-12-10)
+Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 111 command lines; also served from the disk cache when the bridge is unreachable, at any age (live 2026-12-10 and 2026-12-13)
 Run "catalog"  ($U + @("catalog"))         # "Bridge version: <bridgeVersion>" (catalog_version; 2019.3.0 live 2026-12-08, tag v3.0.0) + 111 lines
 Run "schema404" ($U + @("schema","definitely_not_a_command"))   # exit 1
 Run "llms"      ($U + @("llms"))           # exit 0, "# Revit CLI Bridge - API Reference"; the "## BuiltIn Categories" table appears only AFTER a command ran — a fresh bridge prints "# Note: Full reference requires at least one command execution." on line 3 instead (live 2026-12-10)
@@ -119,7 +136,10 @@ $A = @("-H","Authorization: Bearer $key")
   (http.sys keeps the stream open until the client closes) — always add
   `--max-time 4` to raw SSE probes.
 - `X-Request-Id` is echoed on every response (from header or minted) —
-  useful to correlate client transcripts with `bridge-log.txt`.
+  useful to correlate client transcripts with the daily bridge log
+  `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_<yyyy-MM-dd>.log`
+  (`CliLogger.cs:138`; `bridge-log.txt` is only the evidence copy name,
+  live 2026-12-13).
 - The listener binds BOTH `localhost` and `127.0.0.1` prefixes; either
   spelling works.
 - Port ownership shows as PID 4 (http.sys) — identity is proven via
@@ -127,7 +147,16 @@ $A = @("-H","Authorization: Bearer $key")
 - The client's disk schema cache
   (`%LOCALAPPDATA%\revit-cli\cache\servers\schema-cache_<host>_<port>.json`)
   is keyed by the HOST STRING. With the bridge stopped, `--url
-  http://localhost:<port> commands` and `schema <name>` print from a cache
-  under 30 min old (exit 0, identical output); the same calls through
+  http://localhost:<port> commands` and `schema <name>` print from that
+  cache at ANY age (exit 0, identical output; live 2026-12-13 with the
+  file backdated two hours. The 30 min TTL only skips the network while
+  the bridge is up, `fetcher.go:129-131`, `cache.go:85-98`); the same calls through
   `http://127.0.0.1:<port>` miss that cache and exit 1 `Cannot fetch
   command schema from bridge.` (live 2026-12-10).
+- A failed live fetch (a rejected key, a stopped bridge) takes the same
+  fallback, so a stale cache can reject a flag it predates: with a junk
+  key and a cache written before PR #231, `get_views --limit 1` exited
+  1 `Error: unknown parameter '--limit' for 'get_views'` instead of
+  exit 2 (live 2026-12-13; see auth-and-config.md).
+- The 413 gate compares only `Content-Length` (`HttpIo.cs:62`), so a
+  chunked body is never refused (source-read, not driven).
