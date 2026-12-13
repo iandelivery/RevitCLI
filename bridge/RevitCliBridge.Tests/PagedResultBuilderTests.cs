@@ -171,85 +171,58 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void ApplyPaging_FewerThanLimit_ReturnsAll_NoHasMore()
+        public void Build_CutPage_ReportsTheWholeListSize()
         {
-            var data = Enumerable.Range(1, 5).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(5, items.Count);
-            Assert.False(hasMore);
-        }
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 100), 10, 0);
 
-        [Fact]
-        public void ApplyPaging_ExactlyLimit_ReturnsAll_NoHasMore()
-        {
-            var data = Enumerable.Range(1, 10).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(10, items.Count);
-            Assert.False(hasMore);
-        }
-
-        [Fact]
-        public void ApplyPaging_MoreThanLimit_Truncates_SetsHasMore()
-        {
-            var data = Enumerable.Range(1, 11).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(10, items.Count);
-            Assert.True(hasMore);
-            Assert.Equal(1, items[0]);
-            Assert.Equal(10, items[9]);
-        }
-
-        [Fact]
-        public void ApplyPaging_EmptyList_ReturnsEmpty_NoHasMore()
-        {
-            var data = new List<int>();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Empty(items);
-            Assert.False(hasMore);
-        }
-
-        [Fact]
-        public void Build_FirstPage_FullData_ReturnsCorrectPage()
-        {
-            var source = Enumerable.Range(1, 100);
-            var result = PagedResultBuilder.Build(source, 10, 0);
+            Assert.Equal(Enumerable.Range(1, 10), result.Items);
             Assert.Equal(10, result.Count);
+            Assert.Equal(100, result.TotalCount);
             Assert.Equal(0, result.Offset);
             Assert.Equal(10, result.Limit);
             Assert.True(result.HasMore);
-            Assert.Equal(1, result.Items[0]);
-            Assert.Equal(10, result.Items[9]);
         }
 
         [Fact]
-        public void Build_SecondPage_ReturnsCorrectOffset()
+        public void Build_MiddlePage_StartsAtTheOffset()
         {
-            var source = Enumerable.Range(1, 100);
-            var result = PagedResultBuilder.Build(source, 10, 10);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 100), 10, 10);
+
+            Assert.Equal(Enumerable.Range(11, 10), result.Items);
             Assert.Equal(10, result.Count);
+            Assert.Equal(100, result.TotalCount);
             Assert.Equal(10, result.Offset);
             Assert.True(result.HasMore);
-            Assert.Equal(11, result.Items[0]);
-            Assert.Equal(20, result.Items[9]);
         }
 
         [Fact]
-        public void Build_LastPage_PartialData_NoHasMore()
+        public void Build_LastPartialPage_ReportsTheWholeListSize_WithNoMore()
         {
-            var source = Enumerable.Range(1, 25);
-            var result = PagedResultBuilder.Build(source, 10, 20);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 25), 10, 20);
+
+            Assert.Equal(Enumerable.Range(21, 5), result.Items);
             Assert.Equal(5, result.Count);
+            Assert.Equal(25, result.TotalCount);
             Assert.False(result.HasMore);
-            Assert.Equal(21, result.Items[0]);
-            Assert.Equal(25, result.Items[4]);
         }
 
         [Fact]
-        public void Build_OffsetBeyondData_ReturnsEmpty_NoHasMore()
+        public void Build_OffsetPastTheEnd_ReturnsNoRow_AndStillReportsTheWholeListSize()
         {
-            var source = Enumerable.Range(1, 10);
-            var result = PagedResultBuilder.Build(source, 10, 100);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 10), 10, 100);
+
+            Assert.Empty(result.Items);
             Assert.Equal(0, result.Count);
+            Assert.Equal(10, result.TotalCount);
+            Assert.False(result.HasMore);
+        }
+
+        [Fact]
+        public void Build_OffsetEqualsTheListSize_ReturnsNoRow_WithNoMore()
+        {
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 10), 10, 10);
+            Assert.Equal(0, result.Count);
+            Assert.Equal(10, result.TotalCount);
             Assert.False(result.HasMore);
             Assert.Empty(result.Items);
         }
@@ -257,29 +230,41 @@ namespace RevitCliBridge.Tests
         [Fact]
         public void Build_ExactlyOnePage_NoHasMore()
         {
-            var source = Enumerable.Range(1, 10);
-            var result = PagedResultBuilder.Build(source, 10, 0);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 10), 10, 0);
             Assert.Equal(10, result.Count);
+            Assert.Equal(10, result.TotalCount);
             Assert.False(result.HasMore);
         }
 
         [Fact]
         public void Build_OneMoreThanPage_HasMore()
         {
-            var source = Enumerable.Range(1, 11);
-            var result = PagedResultBuilder.Build(source, 10, 0);
+            var result = PagedResultBuilder.Build(Enumerable.Range(1, 11), 10, 0);
             Assert.Equal(10, result.Count);
+            Assert.Equal(11, result.TotalCount);
             Assert.True(result.HasMore);
         }
 
         [Fact]
-        public void Build_EmptySource_ReturnsEmpty_NoHasMore()
+        public void Build_EmptySource_ReturnsEmpty_NoHasMore_TotalZero()
         {
             var source = Enumerable.Empty<int>();
             var result = PagedResultBuilder.Build(source, 10, 0);
             Assert.Equal(0, result.Count);
+            Assert.Equal(0, result.TotalCount);
             Assert.False(result.HasMore);
             Assert.Empty(result.Items);
+        }
+
+        [Fact]
+        public void Build_EnumeratesTheSourceOnce()
+        {
+            var source = new CountOnceEnumerable(Enumerable.Range(1, 25));
+
+            var result = PagedResultBuilder.Build(source, 10, 0);
+
+            Assert.Equal(1, source.Enumerations);
+            Assert.Equal(10, result.Count);
         }
 
         [Fact]
@@ -288,24 +273,6 @@ namespace RevitCliBridge.Tests
             var param = new Dictionary<string, object> { ["limit"] = new { x = 1 } };
             var (error, _, _) = PagedResultBuilder.GetPagingParams(param, PagedResultBuilder.DefaultLimit, PagedResultBuilder.MaxLimit);
             Assert.Equal("Parameter 'limit' must be an integer from 1 to 5000. Got '{ x = 1 }'.", error);
-        }
-
-        [Fact]
-        public void ApplyPaging_CountExactlyOneMoreThanLimit_TruncatesAndSetsHasMore()
-        {
-            var data = Enumerable.Range(1, 11).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 10);
-            Assert.Equal(10, items.Count);
-            Assert.True(hasMore);
-        }
-
-        [Fact]
-        public void ApplyPaging_LimitLargerThanAvailable_ReturnsAll_NoHasMore()
-        {
-            var data = Enumerable.Range(1, 3).ToList();
-            var (items, hasMore) = PagedResultBuilder.ApplyPaging(data, 100);
-            Assert.Equal(3, items.Count);
-            Assert.False(hasMore);
         }
 
         [Fact]
@@ -364,7 +331,24 @@ namespace RevitCliBridge.Tests
             Assert.Equal(2, result.Count);
             Assert.Equal("beta", result.Items[0]);
             Assert.Equal("gamma", result.Items[1]);
+            Assert.Equal(5, result.TotalCount);
             Assert.True(result.HasMore);
+        }
+
+        private sealed class CountOnceEnumerable : IEnumerable<int>
+        {
+            private readonly IEnumerable<int> _inner;
+            public int Enumerations { get; private set; }
+
+            public CountOnceEnumerable(IEnumerable<int> inner) => _inner = inner;
+
+            public IEnumerator<int> GetEnumerator()
+            {
+                Enumerations++;
+                return _inner.GetEnumerator();
+            }
+
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
         }
     }
 }

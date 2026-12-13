@@ -44,10 +44,13 @@ The list queries page instead of returning every row. Each accepts two
 optional parameters: `limit` (page size, default 500, at most 5000) and
 `offset` (rows to skip, default 0). The description of `limit` in each
 command's schema states its default and its maximum. Each answers with the
-page's `count`, the echoed `offset` and `limit`, and `has_more` (`true` when
-another page follows). Rows are ordered by element id, so paging with the
-same filter walks the list without repeats or gaps. A page that returns fewer
-rows than `limit` with `has_more: false` is the last page.
+page's `count`, `total_count` (the number of rows the filter matches, across
+all pages), the echoed `offset` and `limit`, and `has_more` (`true` when
+another page follows). An `offset` past the end answers `count: 0` and
+`has_more: false` with the full `total_count`. Rows are ordered by element
+id, so paging with the same filter walks the list without repeats or gaps. A
+page that returns fewer rows than `limit` with `has_more: false` is the last
+page.
 
 A `limit` outside 1 to 5000, a negative `offset`, or a value that is not an
 integer, such as `5o0`, fails the command. The error names the parameter, the
@@ -57,9 +60,9 @@ accepted range, and the value received, and the client exits with code 4.
 `search_elements`, `get_ducts`, `get_duct_types`, `get_duct_system_types`,
 `get_pipes`, `get_pipe_types`, `get_pipe_system_types`, `get_cable_trays`,
 `get_cable_tray_types`, `get_levels`, `get_sheets`, `get_views`, `get_rooms`,
-`get_selected_elements`, and `get_symbol_instances` page this way. On a moved
-command `count` is the size of the page, not of the whole list — a caller
-that needs the whole list pages until `has_more` is `false`.
+`get_selected_elements`, and `get_symbol_instances` page this way. `count`
+is the size of the page and `total_count` is the size of the whole list. A
+caller that needs the whole list pages until `has_more` is `false`.
 
 ## Command Versioning
 
