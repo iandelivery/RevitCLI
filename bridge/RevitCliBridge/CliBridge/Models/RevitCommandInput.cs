@@ -27,7 +27,8 @@ namespace RevitCliBridge.Models
         public Dictionary<string, object>? Parameters { get; set; }
 
         /// <summary>
-        /// Timeout override in seconds (default: 30).
+        /// Timeout override in seconds for one request. A null value uses
+        /// the config `timeout_seconds`. Ignored when `async` is true.
         /// </summary>
         [JsonProperty("timeout_seconds", NullValueHandling = NullValueHandling.Ignore)]
         public int? TimeoutSeconds { get; set; }

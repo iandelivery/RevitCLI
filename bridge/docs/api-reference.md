@@ -73,7 +73,7 @@ indicates each handler's version.
 | `task_id` | `string` | No | auto-generated | Task identifier |
 | `command` | `string` | Yes | — | Command name |
 | `parameters` | `object` | No | `{}` | Command-specific params |
-| `timeout_seconds` | `int` | No | `120` | Execution timeout (min 1) |
+| `timeout_seconds` | `int` | No | config value | Timeout for this request. Ignored when `async` is true. Not range-checked: 0 times out at once, and a negative value fails the request with no result |
 | `async` | `bool` | No | `false` | Return `task_id` immediately |
 
 ## Response Model — `CommandResponse`
@@ -146,7 +146,7 @@ The unredacted text is kept in the bridge log under `command_failed`.
 `CliBridgeConfigLoader.Config` uses double-check locking. The bridge loader
 checks no range. It deserializes the file into the class and keeps each value as
 written. Invalid JSON or a wrong JSON type is the only load failure. A key that
-the file omits takes the default from the table.
+the file omits keeps the default in the table or in `CliBridgeConfig`.
 
 The Go client keeps its own copy of this config for `configure`. That copy runs
 `Validate` on load and only logs a warning (`client/internal/config/config.go`).
@@ -158,6 +158,13 @@ start Revit (source-read):
   the queue count is always at least 0.
 - `max_request_body_size_bytes` of 0 or less answers 413 to every request body
   that declares a length above 0.
+- `timeout_seconds` of 0 on a request times the command out at once. The sync
+  path answers HTTP 200 with `status: "error"`, the SSE path sends a `failed`
+  event with `status: "timeout"`, and the client exits 3. The config value
+  feeds the same delay.
+- A negative `timeout_seconds` on a request fails the request with HTTP 500
+  and no result. On the SSE path the stream ends after `accepted` with no
+  result frame.
 
 ## Example HTTP Calls
 
