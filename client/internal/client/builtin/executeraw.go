@@ -18,12 +18,13 @@ func (ExecuteRawHandler) Metadata() abstractions.CommandMetadata {
 	return abstractions.CommandMetadata{
 		Name:        "execute_raw",
 		Description: "Execute C# code on the bridge",
-		Usage:       "execute_raw --code <code> | --file <path> | --stdin [--language csharp]",
+		Usage:       "execute_raw --code <code> | --file <path> | --stdin [--language csharp] [--dry-run]",
 		Category:    abstractions.CategoryRaw,
 		Examples: []string{
 			`revit-cli.exe execute_raw --language csharp --code "return doc.Title;"`,
 			`revit-cli.exe execute_raw --file script.cs`,
 			`Get-Content script.cs -Raw | revit-cli.exe execute_raw --stdin`,
+			`revit-cli.exe execute_raw --code "doc.Delete(new ElementId(12345));" --dry-run`,
 		},
 	}
 }
@@ -85,6 +86,9 @@ func (ExecuteRawHandler) Handle(ctx context.Context, args []string, send abstrac
 	params := map[string]interface{}{
 		"code":     code,
 		"language": lang,
+	}
+	if abstractions.HasFlag(args, "--dry-run") {
+		params["dry_run"] = true
 	}
 	return send(ctx, "execute_raw", params)
 }

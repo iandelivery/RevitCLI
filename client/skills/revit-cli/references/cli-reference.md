@@ -27,7 +27,7 @@ Instance registry files are stored under `%AppData%\revit-cli\instances\`, one J
 | `commands [--refresh]` | List all commands (with local cache) |
 | `schema <name>` | Show command parameter details |
 | `raw -j <json>` | Send raw JSON command |
-| `execute_raw --code <code>` | Execute C# code on the bridge |
+| `execute_raw --code <code> [--dry-run]` | Execute C# code on the bridge; `--dry-run` simulates and rolls back |
 | `raw-mode [--enable\|--disable]` | Query or toggle raw execution mode |
 | `configure <setup\|teardown\|check\|port>` | Manage bridge installation and configuration |
 | `skill <install\|show\|update\|uninstall>` | Install and manage the AI agent skill (SKILL.md); see the Skill Installation section in SKILL.md |

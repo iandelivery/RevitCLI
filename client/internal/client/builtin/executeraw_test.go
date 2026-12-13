@@ -88,6 +88,40 @@ func TestExecuteRawShortFlagsAndLanguageParam(t *testing.T) {
 	}
 }
 
+func TestExecuteRawDryRunForwardedToParams(t *testing.T) {
+	send, captured := stubSend(t)
+	args := []string{"--code", "doc.Title = \"Draft\";", "--dry-run"}
+	if code := (ExecuteRawHandler{}).Handle(context.Background(), args, send); code != 0 {
+		t.Fatalf("Handle exit = %d, want 0", code)
+	}
+	params, ok := captured.parameters.(map[string]interface{})
+	if !ok {
+		t.Fatalf("parameters type = %T, want map[string]interface{}", captured.parameters)
+	}
+	v, exists := params["dry_run"]
+	if !exists {
+		t.Fatalf(`parameters must contain "dry_run" when --dry-run is passed`)
+	}
+	if v != true {
+		t.Fatalf("dry_run = %v (%T), want Go bool true", v, v)
+	}
+}
+
+func TestExecuteRawOmitsDryRunWithoutFlag(t *testing.T) {
+	send, captured := stubSend(t)
+	args := []string{"--code", "return doc.Title;"}
+	if code := (ExecuteRawHandler{}).Handle(context.Background(), args, send); code != 0 {
+		t.Fatalf("Handle exit = %d, want 0", code)
+	}
+	params, ok := captured.parameters.(map[string]interface{})
+	if !ok {
+		t.Fatalf("parameters type = %T, want map[string]interface{}", captured.parameters)
+	}
+	if _, exists := params["dry_run"]; exists {
+		t.Fatalf(`parameters must not contain "dry_run" without --dry-run`)
+	}
+}
+
 func TestExecuteRawRequiresCode(t *testing.T) {
 	send := func(_ context.Context, _ string, _ interface{}, _ ...map[string]interface{}) int {
 		t.Fatal("send must not be called when code is missing")
