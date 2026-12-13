@@ -25,6 +25,19 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void PagingParameters_PublishesTheCallersDefaultAndMaximum()
+        {
+            var schema = PagedResultBuilder.PagingParameters(defaultLimit: 20, maxLimit: 100);
+
+            Assert.Equal("limit", schema[0].Name);
+            Assert.Equal("int", schema[0].Type);
+            Assert.Equal(20, schema[0].Default);
+            Assert.Equal("Maximum number of results in one page. Default 20, maximum 100.", schema[0].Description);
+            Assert.Equal("offset", schema[1].Name);
+            Assert.Equal(PagedResultBuilder.DefaultOffset, schema[1].Default);
+        }
+
+        [Fact]
         public void GetPagingParams_ValidLimitOffset_ReturnsThem()
         {
             var param = new Dictionary<string, object> { ["limit"] = 100, ["offset"] = 200 };
