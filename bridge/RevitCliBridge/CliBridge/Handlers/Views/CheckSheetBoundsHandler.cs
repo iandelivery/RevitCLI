@@ -8,7 +8,7 @@ using RevitCliBridge.HandlerSupport;
 
 namespace RevitCliBridge.Handlers.Views
 {
-    public class CheckSheetBoundsHandler : DocumentCommandBase, IReadOnlyCommand
+    public class CheckSheetBoundsHandler : PaginatedQueryHandler<Dictionary<string, object?>>, IReadOnlyCommand
     {
         private static readonly IReadOnlyDictionary<string, string> FieldKinds =
             new Dictionary<string, string>
@@ -30,7 +30,12 @@ namespace RevitCliBridge.Handlers.Views
         public override string Category => "Query";
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
 
-        public override CommandParamSchema[] Parameters => new[]
+        private (int SheetId, ViewSheet Sheet, FamilyInstance TitleBlock, SheetRect Region,
+            List<Viewport> Viewports, bool IncludeLabel)? _check;
+
+        protected override string ItemsProperty => "viewports";
+
+        protected override CommandParamSchema[] BaseParameters => new[]
         {
             new CommandParamSchema { Name = "sheet_id", Type = "int", Required = true, Description = "Sheet element ID" },
             new CommandParamSchema { Name = "titleblock_id", Type = "int", Required = false, Description = "Title block instance on the sheet (defaults to the sheet's single title block)" },
@@ -50,15 +55,98 @@ namespace RevitCliBridge.Handlers.Views
             "{ \"command\": \"check_sheet_bounds\", \"parameters\": { \"sheet_id\": 12345, \"margin_left\": 5, \"margin_right\": 40, \"include_label\": false } }"
         };
 
-        protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        protected override string? PreQuery(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        {
+            var (check, error) = Resolve(doc, parameters);
+            if (check is null)
+                return CommandResponse.Error(cmd.TaskId, error!).ToJson();
+
+            _check = check;
+            return null;
+        }
+
+        protected override IEnumerable<Dictionary<string, object?>> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        {
+            var check = _check!.Value;
+            foreach (var viewport in check.Viewports)
+                yield return Measure(doc, check.Region, viewport, check.IncludeLabel);
+        }
+
+        protected override void MergeExtraFields(Dictionary<string, object> result,
+            IReadOnlyList<Dictionary<string, object?>> allRows, Dictionary<string, object> parameters)
+        {
+            var check = _check!.Value;
+            var outOfBoundsCount = 0;
+            var unmeasuredLabelCount = 0;
+            foreach (var row in allRows)
+            {
+                if (!(bool)row["box_in_bounds"]! || (bool?)row["label_in_bounds"] == false)
+                    outOfBoundsCount++;
+                if (row["label_error"] is not null)
+                    unmeasuredLabelCount++;
+            }
+
+            result["sheet_id"] = check.SheetId;
+            result["sheet_number"] = check.Sheet.SheetNumber;
+            result["title_block_id"] = ElementIdCompat.ValueOf(check.TitleBlock.Id);
+            result["allowed_region"] = SheetViewportHelpers.RectJsonToInternal(check.Region);
+            result["out_of_bounds_count"] = outOfBoundsCount;
+            result["unmeasured_label_count"] = unmeasuredLabelCount;
+            result["all_in_bounds"] = (object?)SheetBoundsCalculator.Verdict(
+                allRows.Count, outOfBoundsCount, unmeasuredLabelCount).AllInBounds!;
+        }
+
+        protected override string SuccessMessage(Dictionary<string, object> result, int count) =>
+            SheetBoundsCalculator.Verdict(
+                (int)result["total_count"],
+                (int)result["out_of_bounds_count"],
+                (int)result["unmeasured_label_count"]).Message;
+
+        private static Dictionary<string, object?> Measure(
+            Document doc, SheetRect region, Viewport viewport, bool includeLabel)
+        {
+            var view = (View?)doc.GetElement(viewport.ViewId);
+            var box = SheetViewportHelpers.BoxRect(viewport);
+            string? labelError = null;
+            var label = includeLabel ? SheetViewportHelpers.LabelRect(doc, viewport, out labelError) : null;
+            var center = viewport.GetBoxCenter();
+
+            var boxInBounds = SheetBoundsCalculator.Contains(region, box);
+            var labelInBounds = SheetBoundsCalculator.LabelInBounds(region, label);
+            var overflow = SheetBoundsCalculator.OverflowAgainst(region, box);
+
+            return new Dictionary<string, object?>
+            {
+                ["viewport_id"] = ElementIdCompat.ValueOf(viewport.Id),
+                ["view_id"] = ElementIdCompat.ValueOf(viewport.ViewId),
+                ["view_name"] = view?.Name,
+                ["center"] = new { x = center.X, y = center.Y },
+                ["box"] = SheetViewportHelpers.RectJsonToInternal(box),
+                ["label"] = label.HasValue ? SheetViewportHelpers.RectJsonToInternal(label!.Value) : null,
+                ["label_error"] = labelError,
+                ["box_in_bounds"] = boxInBounds,
+                ["label_in_bounds"] = labelInBounds,
+                ["overflow"] = new
+                {
+                    left = overflow.Left.MillimeterToFeet(),
+                    right = overflow.Right.MillimeterToFeet(),
+                    top = overflow.Top.MillimeterToFeet(),
+                    bottom = overflow.Bottom.MillimeterToFeet()
+                }
+            };
+        }
+
+        private static ((int SheetId, ViewSheet Sheet, FamilyInstance TitleBlock, SheetRect Region,
+            List<Viewport> Viewports, bool IncludeLabel)? Check, string? Error)
+            Resolve(Document doc, Dictionary<string, object> parameters)
         {
             int? sheetId = HandlerUtilities.GetIntOrNull(parameters, "sheet_id");
             if (!sheetId.HasValue)
-                return CommandResponse.Error(cmd.TaskId, "Missing 'sheet_id' parameter.").ToJson();
+                return (null, "Missing 'sheet_id' parameter.");
 
             var sheet = SheetViewportHelpers.ResolveSheet(doc, sheetId.Value, out var sheetReason);
             if (sheet is null)
-                return CommandResponse.Error(cmd.TaskId, sheetReason!).ToJson();
+                return (null, sheetReason!);
 
             var margin = HandlerUtilities.GetDoubleOrNull(parameters, "margin") ?? 0;
             var marginLeft = HandlerUtilities.GetDoubleOrNull(parameters, "margin_left") ?? margin;
@@ -67,16 +155,16 @@ namespace RevitCliBridge.Handlers.Views
             var marginBottom = HandlerUtilities.GetDoubleOrNull(parameters, "margin_bottom") ?? margin;
 
             if (margin < 0 || marginLeft < 0 || marginRight < 0 || marginTop < 0 || marginBottom < 0)
-                return CommandResponse.Error(cmd.TaskId, "margin must be nonnegative.").ToJson();
+                return (null, "margin must be nonnegative.");
 
             var titleBlock = ResolveTitleBlock(doc, sheet, HandlerUtilities.GetIntOrNull(parameters, "titleblock_id"), out var tbError);
             if (titleBlock is null)
-                return CommandResponse.Error(cmd.TaskId, tbError!).ToJson();
+                return (null, tbError!);
 
             var bbox = titleBlock.get_BoundingBox(sheet);
             if (bbox is null)
-                return CommandResponse.Error(cmd.TaskId,
-                    $"Title block {ElementIdCompat.ValueOf(titleBlock.Id)} has no geometry to derive bounds from.").ToJson();
+                return (null,
+                    $"Title block {ElementIdCompat.ValueOf(titleBlock.Id)} has no geometry to derive bounds from.");
 
             var region = SheetBoundsCalculator.Shrink(
                 SheetViewportHelpers.ToRect(bbox.Min, bbox.Max),
@@ -86,71 +174,15 @@ namespace RevitCliBridge.Handlers.Views
             var viewports = SheetViewportHelpers.GetViewports(doc, sheet);
             var filterError = FilterViewports(parameters, viewports, out var selected);
             if (filterError is not null)
-                return CommandResponse.Error(cmd.TaskId, filterError).ToJson();
+                return (null, filterError);
 
             var includeLabel = true;
             if (parameters.TryGetValue("include_label", out var rawLabel)
                 && !ParamConverter.TryConvertBool(rawLabel, out includeLabel))
-                return CommandResponse.Error(cmd.TaskId, "'include_label' must be a boolean.").ToJson();
+                return (null, "'include_label' must be a boolean.");
 
-            var entries = new List<object>();
-            var outOfBoundsCount = 0;
-            var unmeasuredLabelCount = 0;
-
-            foreach (var viewport in selected)
-            {
-                var view = (View?)doc.GetElement(viewport.ViewId);
-                var box = SheetViewportHelpers.BoxRect(viewport);
-                string? labelError = null;
-                var label = includeLabel ? SheetViewportHelpers.LabelRect(doc, viewport, out labelError) : null;
-                var center = viewport.GetBoxCenter();
-
-                var boxInBounds = SheetBoundsCalculator.Contains(region, box);
-                var labelInBounds = SheetBoundsCalculator.LabelInBounds(region, label);
-                var overflow = SheetBoundsCalculator.OverflowAgainst(region, box);
-
-                if (!boxInBounds || labelInBounds == false)
-                    outOfBoundsCount++;
-                if (labelError is not null)
-                    unmeasuredLabelCount++;
-
-                entries.Add(new
-                {
-                    viewport_id = ElementIdCompat.ValueOf(viewport.Id),
-                    view_id = ElementIdCompat.ValueOf(viewport.ViewId),
-                    view_name = view?.Name,
-                    center = new { x = center.X, y = center.Y },
-                    box = SheetViewportHelpers.RectJsonToInternal(box),
-                    label = label.HasValue ? SheetViewportHelpers.RectJsonToInternal(label!.Value) : null,
-                    label_error = labelError,
-                    box_in_bounds = boxInBounds,
-                    label_in_bounds = labelInBounds,
-                    overflow = new
-                    {
-                        left = overflow.Left.MillimeterToFeet(),
-                        right = overflow.Right.MillimeterToFeet(),
-                        top = overflow.Top.MillimeterToFeet(),
-                        bottom = overflow.Bottom.MillimeterToFeet()
-                    }
-                });
-            }
-
-            var verdict = SheetBoundsCalculator.Verdict(entries.Count, outOfBoundsCount, unmeasuredLabelCount);
-
-            var result = new
-            {
-                sheet_id = sheetId.Value,
-                sheet_number = sheet.SheetNumber,
-                title_block_id = ElementIdCompat.ValueOf(titleBlock.Id),
-                allowed_region = SheetViewportHelpers.RectJsonToInternal(region),
-                count = entries.Count,
-                viewports = entries,
-                out_of_bounds_count = outOfBoundsCount,
-                unmeasured_label_count = unmeasuredLabelCount,
-                all_in_bounds = verdict.AllInBounds
-            };
-
-            return CommandResponse.Success(cmd.TaskId, result, verdict.Message).ToJson();
+            return ((sheetId.Value, sheet, titleBlock, region,
+                selected.OrderBy(vp => ElementIdCompat.ValueOf(vp.Id)).ToList(), includeLabel), null);
         }
 
         private static FamilyInstance? ResolveTitleBlock(Document doc, ViewSheet sheet, int? titleblockId, out string? error)

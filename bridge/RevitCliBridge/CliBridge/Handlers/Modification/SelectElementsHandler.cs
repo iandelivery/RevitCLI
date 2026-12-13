@@ -11,13 +11,18 @@ namespace RevitCliBridge.Handlers.Modification
     /// Gets or sets the selected elements in Revit.
     /// Supports retrieving current selection or setting selection by element ID list.
     /// </summary>
-    public class SelectElementsHandler : DocumentCommandBase
+    public class SelectElementsHandler : PaginatedQueryHandler<object>
     {
         public override string CommandName => "select_elements";
         public override string Description => "Gets or sets the selected elements in Revit";
         public override string Category => "UI";
 
-        public override CommandParamSchema[] Parameters => new[]
+        protected override string ItemsProperty => "elements";
+
+        protected override string SuccessMessage(Dictionary<string, object> result, int count) =>
+            (int)result["total_count"] == 0 ? "No elements selected." : $"Retrieved {count} selected elements.";
+
+        protected override CommandParamSchema[] BaseParameters => new[]
         {
             new CommandParamSchema { Name = "element_ids", Type = "int[]", Required = false, Description = "Element IDs to select (omit to get current selection)" }
         };
@@ -28,67 +33,31 @@ namespace RevitCliBridge.Handlers.Modification
             "{ \"command\": \"select_elements\", \"parameters\": { \"element_ids\": [123, 456, 789] } }"
         };
 
-        protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
+        protected override string? PreQuery(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
-            var uiDoc = app.ActiveUIDocument;
-            if (uiDoc is null)
-                return CommandResponse.Error(cmd.TaskId, "No active document.").ToJson();
-
             var elementIds = HandlerUtilities.GetIntArrayOrNull(parameters, "element_ids");
+            if (elementIds is null || elementIds.Length == 0)
+                return null;
 
-            if (elementIds is not null && elementIds.Length > 0)
-            {
-                return SetSelection(uiDoc, cmd, elementIds);
-            }
-            else
-            {
-                return GetSelection(uiDoc, cmd);
-            }
+            return SetSelection(app.ActiveUIDocument!, cmd, elementIds);
         }
 
-        private string GetSelection(UIDocument uiDoc, QueuedCommand cmd)
+        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
-            var selection = uiDoc.Selection;
-            var selectedIds = selection.GetElementIds();
-
-            if (selectedIds.Count == 0)
-            {
-                var emptyResult = new
+            return app.ActiveUIDocument!.Selection.GetElementIds()
+                .OrderBy(id => ElementIdCompat.ValueOf(id))
+                .Select(id => doc.GetElement(id))
+                .Where(e => e is not null)
+                .Select(e => (object)new
                 {
-                    count = 0,
-                    elements = Array.Empty<object>()
-                };
-                return CommandResponse.Success(cmd.TaskId, emptyResult, "No elements selected.").ToJson();
-            }
-
-            var doc = uiDoc.Document;
-            var elements = new List<object>();
-
-            foreach (var id in selectedIds)
-            {
-                var element = doc.GetElement(id);
-                if (element is not null)
-                {
-                    elements.Add(new
-                    {
-                        id = ElementIdCompat.ValueOf(id),
-                        name = element.Name ?? string.Empty,
-                        category = element.Category?.Name,
-                        class_type = element.GetType().Name
-                    });
-                }
-            }
-
-            var result = new
-            {
-                count = elements.Count,
-                elements = elements
-            };
-
-            return CommandResponse.Success(cmd.TaskId, result, $"Retrieved {elements.Count} selected elements.").ToJson();
+                    id = ElementIdCompat.ValueOf(e!.Id),
+                    name = e.Name ?? string.Empty,
+                    category = e.Category?.Name,
+                    class_type = e.GetType().Name
+                });
         }
 
-        private string SetSelection(UIDocument uiDoc, QueuedCommand cmd, int[] elementIds)
+        private static string SetSelection(UIDocument uiDoc, QueuedCommand cmd, int[] elementIds)
         {
             var doc = uiDoc.Document;
             var idsToSelect = new List<ElementId>();

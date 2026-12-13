@@ -81,7 +81,8 @@ namespace RevitCliBridge.Handlers.Query
                 .ToList();
         }
 
-        protected override void MergeExtraFields(Dictionary<string, object> result, Dictionary<string, object> parameters)
+        protected override void MergeExtraFields(Dictionary<string, object> result,
+            IReadOnlyList<object> allRows, Dictionary<string, object> parameters)
         {
             result["symbol_id"] = _symbolId;
             result["symbol_name"] = _symbol?.Name ?? string.Empty;

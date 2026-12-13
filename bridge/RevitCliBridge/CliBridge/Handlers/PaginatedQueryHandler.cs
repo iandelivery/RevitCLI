@@ -3,6 +3,7 @@ using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
 using RevitCliBridge.Models;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RevitCliBridge.Handlers
 {
@@ -78,8 +79,11 @@ namespace RevitCliBridge.Handlers
         /// <summary>
         /// Hook for subclasses to inject extra envelope fields (e.g.
         /// search_elements echoes the filter criteria). Default: no-op.
+        /// <paramref name="allRows"/> holds every row the query matched,
+        /// before the page was cut.
         /// </summary>
-        protected virtual void MergeExtraFields(Dictionary<string, object> result, Dictionary<string, object> parameters) { }
+        protected virtual void MergeExtraFields(Dictionary<string, object> result,
+            IReadOnlyList<TItem> allRows, Dictionary<string, object> parameters) { }
 
         /// <summary>
         /// Pre-query validation hook. Return an error message to short-circuit
@@ -104,6 +108,13 @@ namespace RevitCliBridge.Handlers
         /// </summary>
         protected virtual string SuccessMessage(int count) => $"Retrieved {count} items.";
 
+        /// <summary>
+        /// Success message built from the finished envelope, after
+        /// <see cref="MergeExtraFields"/> ran. <paramref name="count"/> is
+        /// the page size. Default delegates to <see cref="SuccessMessage(int)"/>.
+        /// </summary>
+        protected virtual string SuccessMessage(Dictionary<string, object> result, int count) => SuccessMessage(count);
+
         protected sealed override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
             var (pagingError, limit, offset) = PagedResultBuilder.GetPagingParams(parameters, DefaultLimit, MaxLimit);
@@ -118,8 +129,8 @@ namespace RevitCliBridge.Handlers
             if (preQuery is not null)
                 return preQuery;
 
-            var source = QuerySource(app, doc, parameters);
-            var paged = PagedResultBuilder.Build(source, limit, offset);
+            var allRows = QuerySource(app, doc, parameters).ToList();
+            var paged = PagedResultBuilder.Slice(allRows, limit, offset);
             PagedResultBuilder.TrimToByteBudget(paged, PageBudgetBytes);
 
             var result = new Dictionary<string, object>
@@ -131,9 +142,9 @@ namespace RevitCliBridge.Handlers
                 ["has_more"] = paged.HasMore,
                 [ItemsProperty] = paged.Items
             };
-            MergeExtraFields(result, parameters);
+            MergeExtraFields(result, allRows, parameters);
 
-            return CommandResponse.Success(cmd.TaskId, result, SuccessMessage(paged.Count)).ToJson();
+            return CommandResponse.Success(cmd.TaskId, result, SuccessMessage(result, paged.Count)).ToJson();
         }
     }
 }

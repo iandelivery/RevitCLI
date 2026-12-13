@@ -100,7 +100,18 @@ namespace RevitCliBridge.Abstractions
         /// </summary>
         public static PagedResult<T> Build<T>(IEnumerable<T> orderedSource, int limit, int offset)
         {
-            var all = orderedSource.ToList();
+            return Slice(orderedSource.ToList(), limit, offset);
+        }
+
+        /// <summary>
+        /// Cuts a page out of a list that is already materialized.
+        /// <see cref="PagedResult{T}.TotalCount"/> is the length of the list,
+        /// so the caller keeps the list and also learns its size.
+        /// <paramref name="limit"/> and <paramref name="offset"/> must
+        /// already be in range, as <see cref="GetPagingParams"/> guarantees.
+        /// </summary>
+        public static PagedResult<T> Slice<T>(List<T> all, int limit, int offset)
+        {
             var items = all.Skip(offset).Take(limit).ToList();
             return new PagedResult<T>
             {

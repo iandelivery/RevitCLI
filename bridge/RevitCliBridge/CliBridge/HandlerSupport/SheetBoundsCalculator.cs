@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace RevitCliBridge.HandlerSupport
 {
@@ -158,6 +159,27 @@ namespace RevitCliBridge.HandlerSupport
                 return null;
 
             return new SheetRect(minX, minY, maxX, maxY);
+        }
+
+        /// <summary>
+        /// Every pair of rectangles that overlaps, in the order of the
+        /// input: for each rectangle, the rectangles after it. A pair
+        /// yields the index of both rectangles and their intersection.
+        /// </summary>
+        public static IEnumerable<(int First, int Second, SheetRect Overlap)> OverlappingPairs(
+            IReadOnlyList<SheetRect> boxes)
+        {
+            for (var i = 0; i < boxes.Count; i++)
+            {
+                for (var j = i + 1; j < boxes.Count; j++)
+                {
+                    var overlap = Intersect(boxes[i], boxes[j]);
+                    if (overlap is null)
+                        continue;
+
+                    yield return (i, j, overlap.Value);
+                }
+            }
         }
 
         /// <summary>Rectangle area in squared caller units.</summary>
