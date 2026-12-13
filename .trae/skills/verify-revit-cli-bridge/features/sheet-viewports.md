@@ -139,7 +139,25 @@
   coordinates are the REQUESTED ones (the snapshot is evaluated inside
   the transaction before the rollback — PR #179/#180; live 2026-12-08:
   requesting {center.x + 1000, center.y} echoes exactly that), so the
-  rollback proof is the re-query, not the echo.
+  rollback proof is the re-query, not the echo. Since PR #275 the
+  schema description says the coordinates are absolute (`Sets each
+  viewport's box center to absolute sheet coordinates. Not a relative
+  offset.`, live 2026-12-13) — issue #272 called the old wording
+  ambiguous.
+- Offset — `offset_viewport --offsets '[{viewport_id, dx, dy}]'` (since
+  PR #275, alias `viewport_offset`; nested array, unit_kind length,
+  dx/dy required) moves each viewport box center by a RELATIVE delta —
+  the absolute sibling is `move_viewport` above — and creates no copy.
+  Result `{count,moved[{viewport_id,x,y}]}` where x/y are the NEW
+  absolute centers. It shares `ViewportMoveHandlerBase` with move, so
+  the dry-run echo is built inside the transaction the same way: live
+  2026-12-13, center (227.374, 400.678) with dx 100 dy 50 echoes
+  (327.374, 450.678) under `dry_run:true` and the center stays put on
+  the re-query; the real run lands exactly and the negated delta
+  restores (227.374, 400.678). Errors name the per-command fields
+  (`'offsets' item 0 is missing 'dx' or 'dy'.` while move still asks
+  for 'x' or 'y'), and a foreign id exits 4 `Element with ID N is not
+  a viewport.`
 - Remove — `remove_view_from_sheet --sheet_id --view_ids <int[]>` →
   `{sheet_id,removed_count,results[{view_id,viewport_id,removed,reason?}]}`.
   Removing a view that is not on the sheet is **exit 0** with
@@ -149,15 +167,17 @@
   None of these carry a `rejection` object — `place_on_sheet` guards
   itself via `Viewport.CanAddViewToSheet` with a plain error, and none
   of these commands implements `IViewPolicyCommand`.
-- `--dry-run` — place/move/remove support it; since PR #264 every
-  successful dry-run result carries `data.dry_run:true` (MarkDryRun
+- `--dry-run` — place/move/offset/remove support it; since PR #264
+  every successful dry-run result carries `data.dry_run:true` (MarkDryRun
   stamps it above the handler, and the message stays the real-run
   text, e.g. `Moved 1 viewports.`), so the rollback proof is the
   re-query of `get_sheet_viewports` (count and centers unchanged).
   The typed flag behaves like `raw -j` for place, move and remove
   (live 2026-12-13: `Placed 1 views on sheet A102.`,
   `Removed 1 views from sheet A102. ...`, and `Moved 1 viewports.`,
-  each with `dry_run:true`, and the count and centers do not move).
+  each with `dry_run:true`, and the count and centers do not move);
+  offset's dry run is proven through the typed flag the same day
+  (`Offset 1 viewports.`, echo = center + delta, center unchanged).
 
 ## How to get to it (user POV)
 
@@ -169,9 +189,11 @@ detect overlaps/boundary violations, nudge, take off again.
 `views`/`moves` are nested object arrays. The client forwards a bound
 flag's token verbatim and the bridge's units middleware parses a JSON
 STRING back into the array (`bridge\RevitCliBridge\CliBridge\Units\UnitsJson.cs:53-55`),
-so the typed flags work with a quoted JSON string (live 2026-12-06):
-`place_on_sheet --sheet_id 382617 --views '[{"view_id":8157,"x":100,"y":200}]'`
-and `move_viewport --moves '[{"viewport_id":N,"x":300,"y":300}]'`; a
+so the typed flags work with a quoted JSON string (live 2026-12-06,
+`offset_viewport --offsets` live 2026-12-13):
+`place_on_sheet --sheet_id 382617 --views '[{"view_id":8157,"x":100,"y":200}]'`,
+`move_viewport --moves '[{"viewport_id":N,"x":300,"y":300}]'` and
+`offset_viewport --offsets '[{"viewport_id":N,"dx":100,"dy":50}]'`; a
 non-JSON token (`--views foo`) is exit 4 `'views' must be an array of
 objects.` `raw -j` remains the alternative. In a pwsh script, inline
 JSON with `\"` reaches the exe with literal backslashes (400); write the
@@ -224,6 +246,17 @@ Run "bounds2" ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit
 Run "move-dry" ($U + @("raw","-j",(Get-Content "$SCRATCH\movedry.json" -Raw)))   # exit 0, "Moved 1 viewports.", moved[0] == {100,200}
 Run "viewports3" ($U + @("get_sheet_viewports","--sheet_id","382617"))           # center STILL {2000,1200} — the rollback proof
 
+# offset_viewport (since PR #275, alias viewport_offset) is
+# move_viewport's RELATIVE sibling: dx/dy from the CURRENT box center,
+# no copy. Live 2026-12-13 on viewport 382629 at (227.374, 400.678):
+# the dry run echoed (327.374, 450.678) with data.dry_run:true and the
+# center stayed put; the real run landed and dx -100/dy -50 restored.
+Run "offset-dry" ($U + @("offset_viewport","--offsets",('[{"viewport_id":' + $vpId + ',"dx":100,"dy":50}]'),"--dry-run"))   # exit 0, dry_run:true, "Offset 1 viewports.", moved[0] == {2100,1250} (center + delta)
+Run "viewports3b" ($U + @("get_sheet_viewports","--sheet_id","382617"))     # center STILL {2000,1200} — the rollback proof
+Run "offset" ($U + @("offset_viewport","--offsets",('[{"viewport_id":' + $vpId + ',"dx":100,"dy":50}]')))   # "Offset 1 viewports.", moved[0] == {2100,1250}
+Run "viewports4" ($U + @("get_sheet_viewports","--sheet_id","382617"))      # center == {2100,1250}
+Run "offset-back" ($U + @("offset_viewport","--offsets",('[{"viewport_id":' + $vpId + ',"dx":-100,"dy":-50}]')))   # moved[0] == {2000,1200} — restored
+
 # foreign viewport id in a --viewport_ids filter (raw -j, both check commands):
 '{"command":"check_viewport_overlaps","parameters":{"sheet_id":382617,"viewport_ids":[1]}}' | Set-Content "$SCRATCH\badvp.json" -NoNewline
 Run "overlaps-badvp" ($U + @("raw","-j",(Get-Content "$SCRATCH\badvp.json" -Raw)))   # exit 4 "Viewport 1 is not on this sheet."
@@ -267,20 +300,22 @@ Live 2026-12-13, disposable Revit 2019 on the rac sample:
   dry runs (live 2026-12-13: the dry run answers `Moved 1 viewports.`
   with `dry_run:true`, and a real run moved 382629 to (150, 250) and
   back). A single object without the brackets,
-  `--moves '{"viewport_id":N,"x":2000,"y":1200}'`, answers exit 4 with
+  `--moves '{"viewport_id":N,"x":2000,"y":1200}'`, used to exit 4 with
   the cryptic `Can not add Newtonsoft.Json.Linq.JProperty to
-  Newtonsoft.Json.Linq.JArray.`: the units converter parses the string
-  and iterates the JObject's properties (`UnitsJson.cs:53-56`) before
-  the handler's own `'moves' must be an array of objects.` check can
-  run. Issue #272 tracks the error text. `place_on_sheet --views`
-  shares the converter and parser, so the same trap applies
-  (source-read).
+  Newtonsoft.Json.Linq.JArray.` — the units converter iterated the
+  JObject's properties before the parser's own check could run (issue
+  #272). PR #275 makes the converter cast the parsed string `as JArray`
+  (`UnitsJson.cs:55`), so the token reaches the parser untouched: live
+  2026-12-13, the single object answers the clean exit 4 `'moves' must
+  be an array of objects.` and `place_on_sheet --views` answers
+  `'views' must be an array of objects.` the same way.
 - `place_on_sheet` with view 312 exits 4 `View 312 cannot be placed on
   sheet A102. A view can sit on one sheet only, and schedules are placed
   as ScheduleSheetInstance, not viewports.`
 
 Aliases (handler-level, still routed after PR #143 removed the router
-alias table): `viewport_move` → move_viewport, `delete_viewport` →
+alias table): `viewport_move` → move_viewport, `viewport_offset` →
+offset_viewport (PR #275), `delete_viewport` →
 remove_view_from_sheet, `list_sheet_viewports` → get_sheet_viewports;
 only the primary names appear in `revit-cli commands`.
 

@@ -16,7 +16,7 @@ Harness setup (Launch/Doctor/Evidence/Cleanup, safety rules) is defined in
 | SSE execution and task lifecycle (frames, no-wait, poll, dedup, late_outcome) | [sse-and-tasks.md](sse-and-tasks.md) | yes |
 | The units contract (vocabulary, conversion, echo, get_units) | [units-contract.md](units-contract.md) | yes |
 | Document commands (doc_open, levels, create_wall, undo, dry-run) | [document-commands.md](document-commands.md) | yes |
-| Sheet viewport commands (place/move/remove/check/query, symbol instances) | [sheet-viewports.md](sheet-viewports.md) | yes |
+| Sheet viewport commands (place/move/offset/remove/check/query, symbol instances) | [sheet-viewports.md](sheet-viewports.md) | yes |
 | Auth, raw-mode, the read-only lock, and config | [auth-and-config.md](auth-and-config.md) | yes |
 | Annotation commands (text note, detail lines, filled region, spot dimensions, dimensions) | [annotation-commands.md](annotation-commands.md) | yes |
 | View commands (create/duplicate/activate/zoom, template, section box, exports, hide/isolate) | [view-commands.md](view-commands.md) | yes |
