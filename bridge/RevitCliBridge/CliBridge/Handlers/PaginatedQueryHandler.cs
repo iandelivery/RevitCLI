@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Models;
 using System.Collections.Generic;
 
 namespace RevitCliBridge.Handlers
@@ -45,6 +46,8 @@ namespace RevitCliBridge.Handlers
         /// </summary>
         protected virtual int MaxLimit => PagedResultBuilder.MaxLimit;
 
+        private static long PageBudgetBytes => CliBridgeConfigLoader.Config.MaxPageSizeBytes;
+
         /// <summary>
         /// Final <see cref="Parameters"/> schema: BaseParameters + limit + offset.
         /// Sealed so subclasses can't accidentally drop the paging params.
@@ -54,7 +57,7 @@ namespace RevitCliBridge.Handlers
             get
             {
                 var baseParams = BaseParameters;
-                var paging = PagedResultBuilder.PagingParameters(DefaultLimit, MaxLimit);
+                var paging = PagedResultBuilder.PagingParameters(DefaultLimit, MaxLimit, PageBudgetBytes);
                 var result = new CommandParamSchema[baseParams.Length + paging.Length];
                 for (var i = 0; i < baseParams.Length; i++)
                     result[i] = baseParams[i];
@@ -117,6 +120,7 @@ namespace RevitCliBridge.Handlers
 
             var source = QuerySource(app, doc, parameters);
             var paged = PagedResultBuilder.Build(source, limit, offset);
+            PagedResultBuilder.TrimToByteBudget(paged, PageBudgetBytes);
 
             var result = new Dictionary<string, object>
             {

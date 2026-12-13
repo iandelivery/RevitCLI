@@ -25,16 +25,75 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void PagingParameters_PublishesTheCallersDefaultAndMaximum()
+        public void PagingParameters_PublishesTheCallersDefaultMaximumAndBudget()
         {
-            var schema = PagedResultBuilder.PagingParameters(defaultLimit: 20, maxLimit: 100);
+            var schema = PagedResultBuilder.PagingParameters(defaultLimit: 20, maxLimit: 100, maxPageBytes: 2L * 1024 * 1024);
 
             Assert.Equal("limit", schema[0].Name);
             Assert.Equal("int", schema[0].Type);
             Assert.Equal(20, schema[0].Default);
-            Assert.Equal("Maximum number of results in one page. Default 20, maximum 100.", schema[0].Description);
+            Assert.Equal("Maximum number of results in one page. Default 20, maximum 100. A page larger than 2 MiB of JSON is cut and answers has_more true.", schema[0].Description);
             Assert.Equal("offset", schema[1].Name);
             Assert.Equal(PagedResultBuilder.DefaultOffset, schema[1].Default);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_PageUnderBudget_ChangesNothing()
+        {
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 3).Select(i => new { id = i }), 3, 0);
+
+            Assert.False(PagedResultBuilder.TrimToByteBudget(page, 10_000));
+            Assert.Equal(3, page.Count);
+            Assert.False(page.HasMore);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_PageOverBudget_DropsTheLastRows_AndSetsHasMore()
+        {
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 3).Select(i => new { id = i }), 3, 0);
+
+            Assert.True(PagedResultBuilder.TrimToByteBudget(page, 16));
+
+            Assert.Equal(new[] { 1, 2 }, page.Items.Select(i => i.id));
+            Assert.Equal(2, page.Count);
+            Assert.True(page.HasMore);
+            Assert.Equal(3, page.TotalCount);
+            Assert.Equal(3, page.Limit);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_SingleRowOverBudget_KeepsTheRow()
+        {
+            var page = PagedResultBuilder.Build(new[] { new { id = 123456789 } }, 1, 0);
+
+            Assert.False(PagedResultBuilder.TrimToByteBudget(page, 4));
+
+            Assert.Single(page.Items);
+            Assert.Equal(1, page.Count);
+            Assert.False(page.HasMore);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_TwoRowsEachOverBudget_KeepsTheFirst()
+        {
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 2).Select(i => new { id = i }), 2, 0);
+
+            Assert.True(PagedResultBuilder.TrimToByteBudget(page, 4));
+
+            Assert.Single(page.Items);
+            Assert.Equal(1, page.Items[0].id);
+            Assert.True(page.HasMore);
+        }
+
+        [Fact]
+        public void TrimToByteBudget_WeighsUtf8Bytes_NotCharacters()
+        {
+            var heavy = new string('é', 100);
+            var page = PagedResultBuilder.Build(new[] { heavy, heavy, heavy }, 3, 0);
+
+            Assert.True(PagedResultBuilder.TrimToByteBudget(page, 250));
+
+            Assert.Single(page.Items);
         }
 
         [Fact]

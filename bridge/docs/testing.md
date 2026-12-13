@@ -31,7 +31,7 @@ Revit-process dependencies, so they run identically locally and in CI/CD.
 | CommandResponse | `CommandResponseTests.cs` | 13 | `Success`/`Error` factory methods, default status values, `task_id` propagation (including null), stable JSON key ordering (`task_id`→`status`→`message`→`data`), complex payload nesting |
 | PortAllocator | `PortAllocatorTests.cs` | 9 | `GetBasePort` deterministic mapping by Revit version, version-range slots, fallback port chain, runtime `AllocatePort` with preferred-port-held and ephemeral fallback, port exhaustion behavior |
 | CliBridgeConfigAuth | `CliBridgeConfigAuthTests.cs` | 11 | API key validation, Bearer prefix stripping, constant-time comparison, empty/whitespace-key edge cases, `IsEnabled` semantics, `GenerateKey` URL-safe output & 200-iteration uniqueness |
-| PagedResultBuilder | `PagedResultBuilderTests.cs` | 42 | `GetPagingParams` defaults, accepted forms (int, long, whole double, numeric string), and the error for a `limit` outside 1 to the caller's maximum, a negative `offset`, or a value that is not an integer; `PagingParameters` publishing the caller's default and maximum; `Build` slicing with `TotalCount` for a cut page, a partial last page, and an offset past the end, one enumeration of the source, `HasMore` boundary detection (exactly-N and N+1), custom `IEnumerable<T>` sources |
+| PagedResultBuilder | `PagedResultBuilderTests.cs` | 47 | `GetPagingParams` defaults, accepted forms (int, long, whole double, numeric string), and the error for a `limit` outside 1 to the caller's maximum, a negative `offset`, or a value that is not an integer; `PagingParameters` publishing the caller's default, maximum, and byte budget; `Build` slicing with `TotalCount` for a cut page, a partial last page, and an offset past the end, one enumeration of the source, `HasMore` boundary detection (exactly-N and N+1), custom `IEnumerable<T>` sources; `TrimToByteBudget` leaving an under-budget page alone, dropping last rows and setting `HasMore` over budget, keeping the first row when one row is over budget, weighing UTF-8 bytes |
 
 ### Unit tests — DTOs and attributes
 
@@ -39,7 +39,7 @@ Revit-process dependencies, so they run identically locally and in CI/CD.
 |-------|------|:-----:|--------|
 | SchemaDtoContract | `SchemaDtoContractTests.cs` | 18 | JSON field names & `NullValueHandling.Ignore` for `CommandDef`, `CommandParamSchema`, `CommandSchema`, `CommandCatalog`, `CatalogEntry`, `ServerInfo`, `ServerFeatures`, `QueuedCommand`. Default values, non-null required fields, array-vs-list serialization. |
 | ParamAttribute | `ParamAttributeTests.cs` | 8 | `[Param(Required = true)]` flag, default `Description`/`ShortFlag`/`Default` nullability, exception message format for `MissingParameterException` & `ParameterTypeException` |
-| CliBridgeConfigDefaults | `CliBridgeConfigDefaultsTests.cs` | 7 | Security defaults (`ApiKey` null → auth disabled), resource defaults (`MaxConcurrentTasks`, `TaskTimeoutSeconds`), network defaults (`Host` = `localhost`), serialization defaults |
+| CliBridgeConfigDefaults | `CliBridgeConfigDefaultsTests.cs` | 14 | Constructor default of every config key (`Enabled`, `Port`, `TimeoutSeconds`, `MaxCommandQueueSize`, `MaxRequestBodySizeBytes`, `MaxPageSizeBytes`, auth and plugin keys), every property overridable, JSON key names `read_only` and `max_page_size_bytes` |
 
 ### Unit tests — observability and runtime state
 
