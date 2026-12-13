@@ -95,20 +95,24 @@ namespace RevitCliBridge.Handlers.Views
 
             var entries = new List<object>();
             var outOfBoundsCount = 0;
+            var unmeasuredLabelCount = 0;
 
             foreach (var viewport in selected)
             {
                 var view = (View?)doc.GetElement(viewport.ViewId);
                 var box = SheetViewportHelpers.BoxRect(viewport);
-                var label = includeLabel ? SheetViewportHelpers.LabelRect(viewport) : null;
+                string? labelError = null;
+                var label = includeLabel ? SheetViewportHelpers.LabelRect(doc, viewport, out labelError) : null;
                 var center = viewport.GetBoxCenter();
 
                 var boxInBounds = SheetBoundsCalculator.Contains(region, box);
-                var labelInBounds = label is null || SheetBoundsCalculator.Contains(region, label!.Value);
+                var labelInBounds = SheetBoundsCalculator.LabelInBounds(region, label);
                 var overflow = SheetBoundsCalculator.OverflowAgainst(region, box);
 
-                if (!boxInBounds || !labelInBounds)
+                if (!boxInBounds || labelInBounds == false)
                     outOfBoundsCount++;
+                if (labelError is not null)
+                    unmeasuredLabelCount++;
 
                 entries.Add(new
                 {
@@ -118,6 +122,7 @@ namespace RevitCliBridge.Handlers.Views
                     center = new { x = center.X, y = center.Y },
                     box = SheetViewportHelpers.RectJsonToInternal(box),
                     label = label.HasValue ? SheetViewportHelpers.RectJsonToInternal(label!.Value) : null,
+                    label_error = labelError,
                     box_in_bounds = boxInBounds,
                     label_in_bounds = labelInBounds,
                     overflow = new
@@ -130,6 +135,8 @@ namespace RevitCliBridge.Handlers.Views
                 });
             }
 
+            var verdict = SheetBoundsCalculator.Verdict(entries.Count, outOfBoundsCount, unmeasuredLabelCount);
+
             var result = new
             {
                 sheet_id = sheetId.Value,
@@ -139,13 +146,11 @@ namespace RevitCliBridge.Handlers.Views
                 count = entries.Count,
                 viewports = entries,
                 out_of_bounds_count = outOfBoundsCount,
-                all_in_bounds = outOfBoundsCount == 0
+                unmeasured_label_count = unmeasuredLabelCount,
+                all_in_bounds = verdict.AllInBounds
             };
 
-            return CommandResponse.Success(cmd.TaskId, result,
-                outOfBoundsCount == 0
-                    ? $"All {entries.Count} viewports sit inside the title block drawable area."
-                    : $"{outOfBoundsCount} of {entries.Count} viewports cross the title block drawable area.").ToJson();
+            return CommandResponse.Success(cmd.TaskId, result, verdict.Message).ToJson();
         }
 
         private static FamilyInstance? ResolveTitleBlock(Document doc, ViewSheet sheet, int? titleblockId, out string? error)

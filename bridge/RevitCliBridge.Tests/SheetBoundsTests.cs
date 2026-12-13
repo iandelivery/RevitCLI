@@ -114,6 +114,57 @@ namespace RevitCliBridge.Tests
             {
                 Assert.Equal(200, SheetBoundsCalculator.Area(new SheetRect(0, 0, 20, 10)));
             }
+
+            [Fact]
+            public void LabelInBounds_NullWithoutAMeasuredOutline()
+            {
+                var region = new SheetRect(0, 0, 100, 50);
+
+                Assert.Null(SheetBoundsCalculator.LabelInBounds(region, null));
+            }
+
+            [Fact]
+            public void LabelInBounds_TrueInsideAndFalseWhenCrossing()
+            {
+                var region = new SheetRect(0, 0, 100, 50);
+
+                Assert.True(SheetBoundsCalculator.LabelInBounds(region, new SheetRect(10, 10, 90, 40)));
+                Assert.False(SheetBoundsCalculator.LabelInBounds(region, new SheetRect(0, 40, 100, 60)));
+            }
+        }
+
+        public class Verdict
+        {
+            [Fact]
+            public void TrueOnlyWhenEveryRequestedCheckRan()
+            {
+                var verdict = SheetBoundsCalculator.Verdict(count: 3, outOfBoundsCount: 0, unmeasuredLabelCount: 0);
+
+                Assert.True(verdict.AllInBounds);
+                Assert.Equal("All 3 viewports sit inside the title block drawable area.", verdict.Message);
+            }
+
+            [Fact]
+            public void NullWhenNoViewportCrossesButALabelOutlineIsUnmeasurable()
+            {
+                var verdict = SheetBoundsCalculator.Verdict(count: 5, outOfBoundsCount: 0, unmeasuredLabelCount: 5);
+
+                Assert.Null(verdict.AllInBounds);
+                Assert.Equal(
+                    "0 of 5 viewports cross the title block drawable area. Revit could not measure the label outline on 5 of them.",
+                    verdict.Message);
+            }
+
+            [Fact]
+            public void FalseWhenAViewportCrossesEvenIfALabelOutlineIsUnmeasurable()
+            {
+                var verdict = SheetBoundsCalculator.Verdict(count: 5, outOfBoundsCount: 2, unmeasuredLabelCount: 1);
+
+                Assert.False(verdict.AllInBounds);
+                Assert.Equal(
+                    "2 of 5 viewports cross the title block drawable area. Revit could not measure the label outline on 1 of them.",
+                    verdict.Message);
+            }
         }
 
         public class PlacementParser

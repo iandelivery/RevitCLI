@@ -53,7 +53,7 @@ namespace RevitCliBridge.Handlers.Views
 
                 var view = (View?)doc.GetElement(viewport.ViewId);
                 var center = viewport.GetBoxCenter();
-                var label = SheetViewportHelpers.LabelRect(viewport);
+                var label = SheetViewportHelpers.LabelRect(doc, viewport, out _);
 
                 viewports.Add(new
                 {

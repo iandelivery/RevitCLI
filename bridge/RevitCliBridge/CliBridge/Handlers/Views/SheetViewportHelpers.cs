@@ -67,19 +67,27 @@ namespace RevitCliBridge.Handlers.Views
 
         /// <summary>
         /// The viewport label outline in millimeters, or null when the
-        /// viewport carries no label, which Revit reports as an outline
-        /// whose minimum exceeds its maximum, or when Revit throws while
-        /// it computes the label outline.
+        /// viewport shows no title, which its type decides, when Revit
+        /// reports an outline whose minimum exceeds its maximum, or when
+        /// Revit throws while it computes the label outline.
+        /// <paramref name="error"/> carries the exception message in the
+        /// last case, so a caller can tell a failed measurement from an
+        /// absent label.
         /// </summary>
-        internal static SheetRect? LabelRect(Viewport viewport)
+        internal static SheetRect? LabelRect(Document doc, Viewport viewport, out string? error)
         {
+            error = null;
+            if (!ShowsTitle(doc, viewport))
+                return null;
+
             Outline? outline;
             try
             {
                 outline = viewport.GetLabelOutline();
             }
-            catch (Autodesk.Revit.Exceptions.ApplicationException)
+            catch (Autodesk.Revit.Exceptions.ApplicationException ex)
             {
+                error = ex.Message;
                 return null;
             }
 
@@ -89,6 +97,13 @@ namespace RevitCliBridge.Handlers.Views
                 return null;
 
             return ToRect(outline);
+        }
+
+        private static bool ShowsTitle(Document doc, Viewport viewport)
+        {
+            var showTitle = doc.GetElement(viewport.GetTypeId())
+                ?.get_Parameter(BuiltInParameter.VIEWPORT_ATTR_SHOW_LABEL);
+            return showTitle is null || showTitle.AsInteger() != 0;
         }
 
         /// <summary>

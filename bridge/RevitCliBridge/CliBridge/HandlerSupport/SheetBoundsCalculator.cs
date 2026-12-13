@@ -98,6 +98,38 @@ namespace RevitCliBridge.HandlerSupport
         }
 
         /// <summary>
+        /// The label verdict of one viewport against a region: true or
+        /// false when a label outline was measured, null when none was.
+        /// A skipped, absent, or unmeasurable label therefore never reads
+        /// as in bounds.
+        /// </summary>
+        public static bool? LabelInBounds(SheetRect region, SheetRect? label)
+        {
+            return label.HasValue ? Contains(region, label.Value) : (bool?)null;
+        }
+
+        /// <summary>
+        /// The verdict of a whole bounds check. AllInBounds is true only
+        /// when no viewport crosses and every requested label outline was
+        /// measured, false when a viewport crosses, and null when no
+        /// viewport crosses but Revit could not measure a label outline.
+        /// The message names the crossing count, and the unmeasured count
+        /// when it is not zero.
+        /// </summary>
+        public static (bool? AllInBounds, string Message) Verdict(
+            int count, int outOfBoundsCount, int unmeasuredLabelCount)
+        {
+            if (outOfBoundsCount == 0 && unmeasuredLabelCount == 0)
+                return (true, $"All {count} viewports sit inside the title block drawable area.");
+
+            var message = $"{outOfBoundsCount} of {count} viewports cross the title block drawable area.";
+            if (unmeasuredLabelCount > 0)
+                message += $" Revit could not measure the label outline on {unmeasuredLabelCount} of them.";
+
+            return (outOfBoundsCount > 0 ? false : (bool?)null, message);
+        }
+
+        /// <summary>
         /// Measures how far the box crosses the region on each edge. An edge
         /// that sits inside yields zero. The four values feed a move command
         /// directly: shifting the box by the reported overflow pulls it in.
