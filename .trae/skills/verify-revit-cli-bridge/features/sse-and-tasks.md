@@ -80,7 +80,9 @@
   parameter; the client's timeout stderr also carries the hint line
   `Run 'revit-cli task -ti <id>' later to read the outcome Revit
   reports.`). The same late_outcome path records
-  `{status:"skipped"}` for queued commands the timeout already doomed.
+  `{status:"skipped",message:"skipped, never started"}` for queued
+  commands the timeout already doomed (`TaskStateMachine.cs:125`,
+  source-read).
   Related log field: `command_executed` lines carry
   `warnings=N warning_texts=…` (the failure preprocessor's captured
   warnings, deduplicated — see annotation-commands.md).

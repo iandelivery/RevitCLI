@@ -54,7 +54,7 @@
 - Config validation. No key is range validated. Line 164 deserializes
   straight into the class. Source-read: `max_page_size_bytes` of 0 or
   negative keeps exactly one row per page with has_more true
-  (`bridge\RevitCliBridge.Abstractions\PagedResultBuilder.cs:124-143`);
+  (`bridge\RevitCliBridge.Abstractions\PagedResultBuilder.cs:135-154`);
   `max_command_queue_size` of 0 or less always answers 429;
   `max_request_body_size_bytes` of 0 or less answers 413 to every
   non-empty body. The only refusal is a wrong JSON type or invalid
@@ -115,9 +115,13 @@
   marker (ping, document_info, doc_list, get_units, search_elements,
   check_sheet_bounds, check_viewport_overlaps, and the get_* list
   commands); `execute_raw`, `batch`, every create/modify/delete, the
-  doc_* mutators, exports, and view-state commands (`set_active_view`,
-  `zoom_to_fit`) have no marker and are blocked — even with raw-mode
-  enabled and under `--dry-run`. Routes mirror raw-mode: `GET
+  doc_* mutators, exports, view-state commands (`set_active_view`,
+  `zoom_to_fit`) and `select_elements` have no marker and are blocked —
+  even with raw-mode enabled and under `--dry-run`. `select_elements`
+  is the one paged command without the marker, so the lock blocks its
+  read half too: `select_elements --limit 1` and `select_elements
+  --element_ids 198694` both exit 4 under the lock (live 2026-12-13).
+  Routes mirror raw-mode: `GET
   /api/read-only` → `{read_only}` (Bearer); `POST {"enabled":bool}` →
   `{read_only,message}` ("Read-only mode enabled. Write commands are now
   blocked." / "Read-only mode disabled. Write commands are now allowed.");
