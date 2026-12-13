@@ -72,13 +72,13 @@ Edit `.config\cli_bridge_setting.json`:
 | `max_command_queue_size` | `100` | Maximum pending commands |
 | `max_page_size_bytes` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true` |
 | `allow_raw_execution` | `true` | Allow `execute_raw` command (C# code execution) |
-| `api_key` | `null` | Bearer token for `/api/*` endpoints. Auto-generated on first startup or by `configure setup`. `null`/empty disables auth (legacy mode). |
+| `api_key` | `null` | Bearer token for `/api/*` endpoints. Auto-generated on first startup or by `configure setup`. The bridge replaces a `null` or empty value with a generated key at load, so an empty value never disables auth. |
 
 ### Authentication
 
-When `api_key` is non-empty, all `/api/*` endpoints (except `/api/health`,
-`/api/identity`, and `/api/auth/status`) require an `Authorization: Bearer <api_key>`
-header. The key is auto-generated on first bridge startup and persisted to
+All `/api/*` endpoints (except `/api/health`, `/api/identity`, and
+`/api/auth/status`) require an `Authorization: Bearer <api_key>` header. The key
+is auto-generated on first bridge startup and persisted to
 `cli_bridge_setting.json`. The client syncs this key into its auth cache during
 `configure setup`, so authenticated commands work transparently.
 
@@ -86,7 +86,8 @@ To rotate the key, delete the `api_key` field from the config file and restart
 Revit — a new key will be generated. Then re-run `configure setup` so the
 client cache is updated.
 
-To disable authentication, set `api_key` to `null` or `""` in the config.
+No config value turns authentication off. A `null` or empty `api_key` is
+replaced by a generated key the next time the config loads.
 
 ### Upgrading
 

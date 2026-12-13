@@ -23,10 +23,11 @@
 | GET  | `/api/raw-mode` | ✓ | Whether `execute_raw` is currently enabled |
 | POST | `/api/raw-mode` | ✓ | Enable/disable raw execution: `{"enabled": bool}` |
 
-**Authentication**: When `api_key` is set in config, all `/api/*` endpoints
-**except** `/api/health`, `/api/identity`, `/api/auth/status` require
-`Authorization: Bearer <api_key>`. Comparison is constant-time. Empty/null key
-disables auth (open access). Server listens on `localhost` only.
+**Authentication**: All `/api/*` endpoints **except** `/api/health`,
+`/api/identity`, `/api/auth/status` require
+`Authorization: Bearer <api_key>`. Comparison is constant-time. The bridge
+generates a key at load when the config has none, so no config value disables
+auth. Server listens on `localhost` only.
 
 **Request tracing**: Every response includes an `X-Request-Id` header. Clients
 may pass their own `X-Request-Id` to correlate; otherwise a short ID is
@@ -72,7 +73,7 @@ indicates each handler's version.
 | `task_id` | `string` | No | auto-generated | Task identifier |
 | `command` | `string` | Yes | — | Command name |
 | `parameters` | `object` | No | `{}` | Command-specific params |
-| `timeout_seconds` | `int` | No | `120` | Execution timeout (min 1) |
+| `timeout_seconds` | `int` | No | config value | Timeout for this request. Ignored when `async` is true. Not range-checked: 0 times out at once, and a negative value fails the request with no result |
 | `async` | `bool` | No | `false` | Return `task_id` immediately |
 
 ## Response Model — `CommandResponse`
@@ -132,18 +133,38 @@ The unredacted text is kept in the bridge log under `command_failed`.
 |------|------|---------|------|
 | `schema_version` | `string?` | `"1"` | Schema version for migrations |
 | `enabled` | `bool` | `true` | Auto-start on Revit launch |
-| `port` | `int` | `5000` | Fallback TCP port (1–65535) |
+| `port` | `int` | `5000` | Fallback TCP port |
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
-| `timeout_seconds` | `int` | `180` | Command timeout (min 1) |
-| `max_command_queue_size` | `int` | `100` | Max pending commands (min 1) |
+| `timeout_seconds` | `int` | `180` | Command timeout in seconds |
+| `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true` |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
-| `api_key` | `string?` | `""` | API key; empty disables auth |
+| `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |
 | `trusted_publishers` | `string[]?` | `[]` | Trusted cert subject CNs; empty = accept any valid signature |
 
-`CliBridgeConfigLoader.Config` uses double-check locking. Both Go and C# loaders
-validate port/timeout/queue ranges on load.
+`CliBridgeConfigLoader.Config` uses double-check locking. The bridge loader
+checks no range. It deserializes the file into the class and keeps each value as
+written. Invalid JSON or a wrong JSON type is the only load failure. A key that
+the file omits keeps the default in the table or in `CliBridgeConfig`.
+
+The Go client keeps its own copy of this config for `configure`. That copy runs
+`Validate` on load and only logs a warning (`client/internal/config/config.go`).
+
+An out-of-range value is not refused at load time, so check these before you
+start Revit (source-read):
+
+- `max_command_queue_size` of 0 or less answers 429 to every command, because
+  the queue count is always at least 0.
+- `max_request_body_size_bytes` of 0 or less answers 413 to every request body
+  that declares a length above 0.
+- `timeout_seconds` of 0 on a request times the command out at once. The sync
+  path answers HTTP 200 with `status: "error"`, the SSE path sends a `failed`
+  event with `status: "timeout"`, and the client exits 3. The config value
+  feeds the same delay.
+- A negative `timeout_seconds` on a request fails the request with HTTP 500
+  and no result. On the SSE path the stream ends after `accepted` with no
+  result frame.
 
 ## Example HTTP Calls
 
