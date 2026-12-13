@@ -2,14 +2,32 @@
 
 ## Sub-features
 
-Read-only lock — since PR #233 EVERY command in this file is a WRITE to
-the lock: none carries `IReadOnlyCommand`, so `set_active_view`,
+Read-only lock — since PR #233 every command in this file is a WRITE to
+the lock except `get_element_boxes`. That one carries
+`IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`), and its schema
+shows `read_only` true (live 2026-12-13). So the router lets it through
+while the lock is on (`CommandRouter.cs:165`; source-read, not driven
+under the lock). No write command here carries it, so `set_active_view`,
 `zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
 are refused with exit 4 "…is blocked: the bridge is in read-only mode."
 while the lock is on (see auth-and-config.md). `get_views` — the read
-sibling of this family — is itself paged since PR #231 (count = page
-size, offset/limit/has_more, default 500; live 2026-12-12) and IS
-marked read-only.
+sibling of this family — is itself paged since PR #231 and IS
+marked read-only. Its envelope has the keys count, has_more, limit,
+offset, total_count and views (`PaginatedQueryHandler.cs:125-133`).
+In it, count is the rows on this page and total_count is every row
+the filter matches. The default `limit` is 500 (live 2026-12-12). Live
+2026-12-13 on rac_basic: `get_views` answers count 45 equal to
+total_count 45 with has_more false. `--limit 2` answers count 2,
+total_count 45 and has_more true, and the client prints
+`has_more: true. Run again with --offset 2 for the next page.` on
+stderr (PR #252). `limit` is 1 to 5000 and `offset` is 0 or more
+(`PagedResultBuilder.cs:52-66`). Any other value is status `error`,
+client exit 4 (`--limit 0`: `Parameter 'limit' must be an integer from
+1 to 5000. Got '0'.`, live 2026-12-13). A page over
+`max_page_size_bytes` (4 MiB default) is cut and answers has_more
+true. On golden_nugget with `max_page_size_bytes` at 2400,
+`get_views --limit 100` gave 22 of 426, and `--offset 22` gave the
+next 23 (live 2026-12-13).
 
 Shared guard — the temporary-visibility quartet (`hide_elements`,
 `unhide_elements`, `isolate_elements`, `clear_temporary_isolate`)
@@ -27,7 +45,9 @@ bespoke resolvers below (`set_section_box`, `export_view`,
 landed in PR #143: a non-printable target (`CanBePrinted == false`:
 schedules, Project Browser, placeholder sheets) is refused before the
 Revit API is touched, and the target view itself cannot be in
-`element_ids`. Sheets ARE printable, so plan/sheet/3D pass and only
+`element_ids`. Only hide and unhide enforce that second rule
+(`HideElementsHandler.cs:60-62`). `isolate_elements` has no self check
+(see Gotchas). Sheets ARE printable, so plan/sheet/3D pass and only
 schedules and browser rows fall to the generic refusal.
 
 - `create_view --type plan|ceiling_plan|structural_plan|area_plan|section|3d
@@ -39,7 +59,8 @@ schedules and browser rows fall to the generic refusal.
   plan, section, ceiling_plan, structural_plan, area_plan, 3d.` (raw only —
   typed, the client exits 1 `Error: --type is required`); bad type →
   `Unsupported view type: 'nope'. Supported: plan, ceiling_plan,
-  structural_plan, area_plan, section, 3d.` (live order 2026-12-08,
+  structural_plan, area_plan, section, 3d.` (live order 2026-12-08 and
+  2026-12-13 for `--type nope --level_id 311`, exit 4;
   `CreateViewHandler.cs:84`);
   missing/bad level → `Failed to create view. Check level_id and view
   type.`. Since PR #243 a `template_id` that names no view template —
@@ -57,7 +78,12 @@ schedules and browser rows fall to the generic refusal.
   afterwards, so prove the rollback by re-querying it.
 - `duplicate_view --view_id [--mode duplicate|with_detailing|as_dependent
   --name --template_id --activate]` → `{new_view_id,name,mode,activated}`.
-  Missing id → `View with ID N not found.` with a `rejection`
+  A missing id stops before the view lookup. Typed, the client exits 1
+  with `Error: --view_id is required` plus a Usage line. Raw
+  `{"command":"duplicate_view","parameters":{}}` exits 4 with `Missing
+  required parameter: view_id.` (`DuplicateViewHandler.cs:37-39`).
+  Both live 2026-12-13. An id that names no View → `View with ID N not
+  found.` (`HandlerUtilities.cs:173-177`) with a `rejection`
   {kind:"NotFound",reason:"None",policy:"AnyPrintableView"} (live
   2026-12-03; the old `Element with ID N is not a view.` is gone with the
   guard rework). Template source → `View N is a view template. Pass a
@@ -78,7 +104,8 @@ schedules and browser rows fall to the generic refusal.
   view_type:"CeilingPlan",view_id}; missing id → `View with ID N not
   found.` (kind NotFound); a schedule is REFUSED — `View 'Planting
   Schedule' (Schedule) is not a printable view.`
-  {reason:"NotPrintable"} — because a schedule cannot be activated
+  {reason:"NotPrintable"} (exit 4, live 2026-12-13 with
+  `--view_id 959491`) — because a schedule cannot be activated
   anyway (the Revit API answers "Cannot make a template view active" for
   templates). Sheets and 3D are printable and activate.
 - `zoom_to_fit [--element_id | --element_ids]` → `{zoom_type:"all"}` or
@@ -92,9 +119,10 @@ schedules and browser rows fall to the generic refusal.
   plus target selectors `view_ids`, `view_id`, `view_type`, `all_views`,
   `all_non_template`. → `{template_id,total,success_count,fail_count,
   results[{view_id,view_name,success,error}]}` — the result carries
-  `template_id` even when the caller passed `template_name` (live:
-  `--template-name "Architectural Elevation" --view-type Elevation`
-  answers `template_id: 9605`, `total: 4`). `all_non_template` is read
+  `template_id` even when the caller passed `template_name` (live
+  2026-12-13: `--template-name "Architectural Elevation" --view-type
+  Elevation` answers `template_id: 9605`, `total: 4`,
+  `success_count: 4`). `all_non_template` is read
   as an alias of `all_views` (live: `--template-id 9599
   --all-non-template true` reports rows for every non-template view).
   Per-view failures are rows, the command stays exit 0. `Element with ID
@@ -120,7 +148,8 @@ schedules and browser rows fall to the generic refusal.
   output_path,file_size,file_type,dpi,fit_direction,zoom_type,resolution,
   export_range,shadow_file_type}` and "View exported successfully."
   (live 2026-12-10, after PR #187: by name it exits 0, `--dpi 72` echoes
-  `dpi:"DPI_72"`, file_size 98225). The handler checks only `IsTemplate`
+  `dpi:"DPI_72"`, file_size 98225. Live 2026-12-13 the same drive
+  exits 0 with file_size 98410). The handler checks only `IsTemplate`
   on the view that is ACTIVE when the command starts
   (`ExportViewHandler.cs:43-48` — no `TryResolveView`, no printability
   guard; the `cannot be exported` text is handed to `ViewRejected`, which
@@ -137,9 +166,14 @@ schedules and browser rows fall to the generic refusal.
   exit 4 `More than one view is named '<name>'. Pass a unique view name.
   Candidates: <id> <name> (<view_type>); ...` listing every candidate
   (PR #208, `ViewEligibility.AmbiguousNameMessage`,
-  ViewEligibility.cs:194-195; live 2026-12-11: rac 'Kitchen' lists
+  ViewEligibility.cs:185-186; live 2026-12-11: rac 'Kitchen' lists
   `699851 Kitchen (ThreeD); 998189 Kitchen (Rendering)`). The refusal is
-  a plain error — NO structured `rejection` object. With a name the
+  a plain error — NO structured `rejection` object
+  (live 2026-12-13: `export_view --view_name Kitchen` exits 4 with
+  `More than one view is named 'Kitchen'. Pass a unique view name.
+  Candidates: 699851 Kitchen (ThreeD); 998189 Kitchen (Rendering)`. The
+  JSON has the keys message, status, task_id and units and no rejection
+  key). With a name the
   handler switches the active view to the target BEFORE opening the
   transaction (`:124-133`) and restores the previous one in a `finally`
   (`:153-157`), so the
@@ -151,7 +185,11 @@ schedules and browser rows fall to the generic refusal.
   `:88-95`). The
   result echoes `export_range` (`CurrentView`) and `shadow_file_type`
   (`PNG`) although neither is a declared parameter — as flags they are a
-  client exit 1 `Error: unknown parameter '--export_range'` (PR #168).
+  client exit 1 with three lines on stderr: `Error: unknown parameter
+  '--export_range' for 'export_view'`, then `Known parameters:
+  view_name, output_path, file_type, dpi, fit_direction, zoom_type,
+  resolution, zoom_value`, then a `Usage:` line (`dynamic.go:59-74`,
+  PR #168; live 2026-12-13).
   `--dry-run` is refused on both paths: client exit 1 `command
   'export_view' does not support --dry-run`, raw exit 4 `Command
   'export_view' does not support --dry-run`. No `CanBePrinted` guard: a
@@ -177,7 +215,10 @@ schedules and browser rows fall to the generic refusal.
   element(s) in view 'X'." / "Unhidden N element(s) ...". Both are
   idempotent in Revit 2019 (hiding a hidden element, unhiding a visible
   one: exit 0). Self → `View 'X' (N) cannot hide itself; remove it from
-  element_ids.`; non-printable → `View 'X' cannot carry this operation.`
+  element_ids.` (live 2026-12-13: `hide_elements --view_id 312
+  --element_ids 312` exits 4 with `View 'Level 1' (312) cannot hide
+  itself; remove it from element_ids.`); non-printable → `View 'X'
+  cannot carry this operation.`
 - `isolate_elements --element_ids [--view_id]` → "Isolated N element(s)
   in view 'X'." — sheets support temporary hide/isolate in 2019, so
   `--view_id 382617` succeeds; `clear_temporary_isolate --view_id` →
@@ -257,13 +298,42 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
   check to the view active at call time
   (`ExportViewHandler.cs:46`) — a template is theoretically refused
   there, which stays unreachable; see the export_view bullet.
-- `dry_run` appears in the result only for create_view; the other
-  dry-run commands (duplicate_view, apply_view_template —
-  `ApplyViewTemplateHandler.cs:15`, hide/unhide, isolate, section box)
-  commit-or-rollback silently with no field and no `[DRY-RUN]` text.
-  One exception to "silently": `duplicate_view --dry-run --activate true`
-  SKIPS the activation (`didActivate = activate && !t.IsDryRun`,
-  `DuplicateViewHandler.cs:102`) and answers `activated:false` — live
+- Product gap, recorded and not fixed: `isolate_elements` accepts its
+  own target view in `element_ids`. `isolate_elements --view_id 312
+  --element_ids 312` exits 0 with `Isolated 1 element(s) in view
+  'Level 1'.` (live 2026-12-13). The handler builds `validIds` from
+  the ids that resolve and never compares them with the view id
+  (`IsolateElementsHandler.cs:43-52`). `hide_elements` refuses the same
+  input with exit 4.
+- `--limit` is not universal, although the paging stack makes it look
+  that way. Three list-like commands in this family are unpaged:
+  `get_element_boxes` returns `elements`, `select_elements` without
+  `element_ids` returns `{count,elements}` (live 2026-12-13: `No
+  elements selected.`), and `apply_view_template` returns `results`.
+  None of the three declares `limit`, so a typed `--limit` is a client
+  exit 1 `unknown parameter` (schema 2026-12-13, `dynamic.go:59-75`,
+  source-read). stderr then adds a `Commands accepting 'limit': ...`
+  line that names up to three paged commands in schema order.
+- Dry-run markers, as one matrix. Eight commands in this file declare
+  `supports_dry_run` true (schema 2026-12-13). `create_view` is the
+  only one that carries BOTH markers: the result has `dry_run:true` and
+  the message is `[DRY-RUN] View validated and rolled back.` (live
+  2026-12-13). The other seven carry NEITHER: no `dry_run` key, no
+  `[DRY-RUN]` text, and a success message that reads like a real
+  commit. `duplicate_view` is live 2026-12-13: `--view_id 312 --name
+  "ZT dup" --activate true --dry-run` exits 0 with `View duplicated as
+  'ZT dup'.` and `activated:false`. Hide, unhide and isolate are live 2026-12-13 as well
+  (`Hidden 2 element(s) in view 'Level 1'.`, `Unhidden 2 element(s) in
+  view 'Level 1'.`, `Isolated 1 element(s) in view 'Plans'.`).
+  `apply_view_template` (`ApplyViewTemplateHandler.cs:108-118`),
+  `set_section_box` (`SetSectionBoxHandler.cs:97-110`) and
+  `toggle_section_box` (`ToggleSectionBoxHandler.cs:47-54`) are
+  source-read. All seven commit-or-rollback
+  with no field and no marker, so `dry_run` appears in the result only
+  for create_view. One visible effect remains on `duplicate_view
+  --dry-run --activate true`: it SKIPS the activation (`didActivate =
+  activate && !t.IsDryRun`, `DuplicateViewHandler.cs:104`) and answers
+  `activated:false` — live
   2026-12-08, the active view is unchanged after a dry-run duplicate.
 - `export_view --view_name` used to fail through v3.0.0 (live
   2026-12-08, 3/3: `Failed to export view: Cannot change the active view
@@ -275,8 +345,10 @@ Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))         
   a REGRESSION.
 - Bare `toggle_section_box` on a view whose section box is ALREADY active
   answers `Section box enabled.` with `active:true` again (live
-  2026-12-08, 3 consecutive drives) — it does not flip off. To turn the
-  box off, pass `--enable false` (live proven 2026-12-03 as
+  2026-12-08, 3 consecutive drives, and live 2026-12-13: two bare
+  `toggle_section_box --view_id 960621` drives in a row both answered
+  `Section box enabled.` with active true) — it does not flip off. To
+  turn the box off, pass `--enable false` (live proven 2026-12-03 as
   "Section box disabled."). Product gap candidate; re-drive before
   trusting either way.
 - `set_section_box` element boxes: a WALL id answered `No bounding boxes
