@@ -56,7 +56,9 @@ for ($i = 0; $i -lt 15; $i++) {
     foreach ($d in $dlgs) {
         $title = [Win32Sweep]::Title($d)
         $btns = [Win32Sweep]::Buttons($d)
-        $want = if ($title -match 'Unsigned') { 'Load Once' } else { 'Close' }
+        $want = if ($title -match 'Unsigned') { 'Load Once' }
+                elseif ($title -match 'Unresolved References') { 'Ignore' }
+                else { 'Close' }
         $btn = $btns | Where-Object { $_.Key -replace '&','' -match [regex]::Escape($want) } | Select-Object -First 1
         if ($btn) {
             "round $i : '$title' -> clicking '$($btn.Key)'"

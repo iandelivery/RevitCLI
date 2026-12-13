@@ -10,22 +10,31 @@
   string `"project"` (needs an active document; the echo then carries
   the RESOLVED project kinds, which on the mm-based sample models equal
   the canonical mm/m2/m3/deg — a dropped `project` resolution is
-  invisible there). Declared `unit_kind` inputs (schema-level, incl.
+  invisible there; a project display unit outside the sixteen mapped
+  ones echoes the canonical unit, `UnitsContext.cs:161-183`,
+  source-read). Declared `unit_kind` inputs (schema-level, incl.
   defaults and nested object items) convert request-unit → internal
-  feet, never rounded. `create_text_note --width` joined them in PR #172
+  units (feet, ft2, ft3, radians; `UnitContracts.cs:62-89`), never
+  rounded. `create_text_note --width` joined them in PR #172
   (annotation-commands.md).
 - Response side — fields named in the handler's `ResponseFieldKinds`
   convert internal → request unit, rounded to 3 decimals; every response
   the handler RETURNS carries a top-level `units` echo with ALL FOUR
   kinds — `{"length":"ft","area":"m2","volume":"m3","angle":"deg"}` for
-  `--units length=ft` — on success AND on error. The echo is absent on:
+  `--units length=ft` — on success AND on error, and it survives a
+  paging range error (live 2026-12-13: `get_rooms --limit 0 --units
+  area=ft2` exits 4 with the echo). The echo is absent on:
   a units parse failure, `"project"` without a document, `--dry-run` on
-  an unsupported command, an unknown command, and any exception thrown
-  out of a handler (all built outside `UnitsContext.Finish`; the
+  an unsupported command, an unknown command, a document mismatch
+  (`--expect-document`, `CommandRouter.cs:147-154`), the read-only block
+  (`CommandRouter.cs:165-170`; both live 2026-12-13), and any exception
+  thrown out of a handler (all built outside `UnitsContext.Finish`; the
   unsupported-dry-run branch needs `raw -j` — typed, the client exits 1
   before the bridge). The rewrite recurses into paged item arrays:
-  `get_pipes` (x/y/z/diameter/length) and — since PR #231 — `get_rooms`
-  (`area` declared as `UnitKinds.Area`, `GetRoomsHandler.cs:14-19`; the
+  `get_pipes` (x/y/z/diameter/length), `get_ducts`, `get_cable_trays`
+  and `get_cable_tray_types` (source-read), and — since PR #231 —
+  `get_rooms` (`area` declared as `UnitKinds.Area`,
+  `GetRoomsHandler.cs:13-22`; the
   row emits raw internal ft² and the middleware converts, replacing the
   old `UnitContracts.FromInternal(cmd.ResolvedUnits, …)` call — same
   output, e.g. `--units area=ft2` echoes ft2 values).
@@ -114,17 +123,34 @@ Run "undo"          ($U + @("undo"))
 Run "units-after-name" ($U + @("get_levels","--units","length=ft"))   # exit 0, echo ft — the flag is scanned over the whole argument line
 Run "units-bad-value"  ($U + @("--units","ft","get_units"))           # CLIENT exit 1: invalid --units value: ft (expected 'project' or kind=unit, e.g. length=ft)
 Run "units-dryrun"     ($U + @("get_units","--dry-run"))              # CLIENT exit 1: command 'get_units' does not support --dry-run
+
+# paging keeps the echo, and the flag beats the JSON (live 2026-12-13):
+Run "rooms-paged-ft2" ($U + @("--units","area=ft2","get_rooms","--limit","1"))   # count 1, total_count 14, has_more true, 290.316 ft2 for a 26.971 m2 room
+Run "rooms-bad-ft2"   ($U + @("--units","area=ft2","get_rooms","--limit","0"))   # exit 4 range error, and the error JSON still carries units.area ft2
+Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"length":"yard"}}',"--units","length=mm"))   # exit 0, echo mm
 ```
 
 ## Gotchas
 
 - `--units` is a client flag scanned over the whole argument line
-  (`client\cmd\revit-cli\main.go:71-131`), so it works before OR after
+  (`client\cmd\revit-cli\main.go:72-142`, the `--units` case at
+  131-132), so it works before OR after
   the command name (live 2026-12-06: `get_units --units length=ft`
   echoes ft). The client validates only the flag's SHAPE (`--units ft`
   → exit 1 `invalid --units value: ft (expected 'project' or kind=unit,
   e.g. length=ft)`); kind and unit typos reach the bridge and draw the
   vocabulary errors above.
+- A `--units` flag placed after `raw -j` replaces a `units` key inside
+  the JSON (`main.go:260-264` appends it after the raw handler's own
+  extras and the later map wins, `sseclient.go:111-115`; live
+  2026-12-13: the JSON said yard, the flag said mm, exit 0 with an mm
+  echo). Bad-unit probes must not carry the flag.
+- The page byte budget (`max_page_size_bytes`, 4 MiB default) weighs
+  rows in INTERNAL units before this rewrite
+  (`PaginatedQueryHandler.cs:122-123`, then `UnitsContext.cs:92-96`),
+  so an mm2 page can exceed the budget on the wire. Live 2026-12-13 on
+  golden_nugget with a 2400 budget: `get_rooms` answered 26 rows under
+  m2, mm2 and ft2 at 2337, 2494 and 2367 wire bytes.
 - `"project"` without a document fails with `units "project" requires an
   active document.` — drive it only with a document open.
 - To prove `project` resolution against a non-canonical document unit,
@@ -162,9 +188,11 @@ Run "units-dryrun"     ($U + @("get_units","--dry-run"))              # CLIENT e
   already rewrote the field, the consumer's ApplyInputs converts it back
   under the shared map). Send sub-command numbers in REQUEST units —
   canonical numbers under a `units` map convert twice (1000x for m).
-- Client-side shape checks stop two mistakes before any HTTP call (live
-  2026-12-10): `--units project --units length=ft ...` exits 1 `cannot
-  mix 'project' with kind=unit pairs in --units` (`main.go:229-233`),
+- Client-side shape checks stop two mistakes before any /api/execute
+  call (live 2026-12-10; the schema fetch still runs first,
+  `main.go:297-301`): `--units project --units length=ft ...` exits 1
+  `cannot mix 'project' with kind=unit pairs in --units`
+  (`main.go:240-243`),
   and a `units` that is some other string reaches the bridge and
   answers exit 4 `'units' must be an object of kind-to-unit pairs or
   the string "project".` (`UnitContracts.cs:201,212`).
