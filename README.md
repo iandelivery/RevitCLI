@@ -7,7 +7,7 @@ A command-line interface toolkit that enables AI agents and automation scripts t
 
 ## Features
 
-- **111 built-in commands** — create walls/doors/windows, manage cable trays, ducts, and pipes, query elements, modify parameters, export views, manage documents
+- **112 built-in commands** — create walls/doors/windows, manage cable trays, ducts, and pipes, query elements, modify parameters, export views, manage documents
 - **Units contract** — an agent never sees a Revit internal unit: per-invocation units via `--units`, the `project` sentinel, `get_units`, and a `units` echo on every response
 - **SSE real-time streaming** — live progress updates for long-running operations
 - **Schema discovery** — the client auto-discovers available commands from the bridge
