@@ -52,7 +52,7 @@ namespace RevitCliBridge.Units
                 IEnumerable? items;
                 if (value is string json)
                 {
-                    try { items = JToken.Parse(json) as IEnumerable; }
+                    try { items = JToken.Parse(json) as JArray; }
                     catch { items = null; }
                 }
                 else

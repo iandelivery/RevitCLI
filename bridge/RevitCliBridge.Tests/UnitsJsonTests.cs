@@ -221,6 +221,29 @@ namespace RevitCliBridge.Tests
             }
 
             [Fact]
+            public void NestedProperties_FromStringEncodedSingleObject_IsLeftUntouched()
+            {
+                var encoded = "{\"viewport_id\": 7, \"x\": 1000.0}";
+                var parameters = new Dictionary<string, object> { ["moves"] = encoded };
+                var schemas = new[]
+                {
+                    new CommandParamSchema
+                    {
+                        Name = "moves", Type = "object", UnitKind = UnitKinds.Length,
+                        Properties = new[]
+                        {
+                            new CommandParamSchema { Name = "viewport_id", Type = "int" },
+                            new CommandParamSchema { Name = "x", Type = "double", UnitKind = UnitKinds.Length }
+                        }
+                    }
+                };
+
+                UnitsJson.ApplyToParameters(parameters, schemas, Canonical);
+
+                Assert.Equal(encoded, parameters["moves"]);
+            }
+
+            [Fact]
             public void UnconvertibleScalar_PassesThroughUntouched()
             {
                 var parameters = new Dictionary<string, object> { ["x"] = "not-a-number" };

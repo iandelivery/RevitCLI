@@ -6,18 +6,19 @@ using System.Collections.Generic;
 namespace RevitCliBridge.HandlerSupport
 {
     /// <summary>
-    /// One entry of a `views` or `moves` array: an element ID plus optional
-    /// sheet coordinates in millimeters.
+    /// One entry of a `views`, `moves` or `offsets` array: an element ID
+    /// plus sheet coordinates in millimeters. For `offsets` entries X and Y
+    /// hold the requested deltas.
     /// </summary>
     public sealed class PlacementItem
     {
         /// <summary>The parsed element ID.</summary>
         public long Id { get; }
 
-        /// <summary>X in millimeters, or null when the entry omits it.</summary>
+        /// <summary>X in millimeters (or the delta for offset entries), or null when the entry omits it.</summary>
         public double? X { get; }
 
-        /// <summary>Y in millimeters, or null when the entry omits it.</summary>
+        /// <summary>Y in millimeters (or the delta for offset entries), or null when the entry omits it.</summary>
         public double? Y { get; }
 
         public PlacementItem(long id, double? x, double? y)
@@ -29,9 +30,9 @@ namespace RevitCliBridge.HandlerSupport
     }
 
     /// <summary>
-    /// Parses the {id, x, y} object arrays that the sheet viewport commands
-    /// receive as raw Newtonsoft tokens. Pure logic, so the test project
-    /// links this file directly.
+    /// Parses the {id, coordinate, coordinate} object arrays that the sheet
+    /// viewport commands receive as raw Newtonsoft tokens. Pure logic, so
+    /// the test project links this file directly.
     /// </summary>
     public static class SheetPlacementParser
     {
@@ -44,14 +45,20 @@ namespace RevitCliBridge.HandlerSupport
         /// <param name="raw">The parameter value, typically a JArray.</param>
         /// <param name="arrayName">Parameter name for error messages.</param>
         /// <param name="idName">ID field name, "view_id" or "viewport_id".</param>
-        /// <param name="requireCoordinates">True when x and y must be present.</param>
+        /// <param name="requireCoordinates">True when coordinates must be present.</param>
+        /// <param name="items">The parsed items.</param>
+        /// <param name="error">The named error, or null on success.</param>
+        /// <param name="coordXName">Coordinate field name read as X, default "x".</param>
+        /// <param name="coordYName">Coordinate field name read as Y, default "y".</param>
         public static bool TryParse(
             object? raw,
             string arrayName,
             string idName,
             bool requireCoordinates,
             out List<PlacementItem> items,
-            out string? error)
+            out string? error,
+            string coordXName = "x",
+            string coordYName = "y")
         {
             items = new List<PlacementItem>();
             error = null;
@@ -86,23 +93,23 @@ namespace RevitCliBridge.HandlerSupport
                     return false;
                 }
 
-                var xOk = TryReadDouble(obj, "x", out var x);
-                var yOk = TryReadDouble(obj, "y", out var y);
+                var xOk = TryReadDouble(obj, coordXName, out var x);
+                var yOk = TryReadDouble(obj, coordYName, out var y);
                 if (!xOk || !yOk)
                 {
-                    error = $"'{arrayName}' item {index} needs numeric 'x' and 'y'.";
+                    error = $"'{arrayName}' item {index} needs numeric '{coordXName}' and '{coordYName}'.";
                     return false;
                 }
 
                 if ((x is null) != (y is null))
                 {
-                    error = $"'{arrayName}' item {index} must set both 'x' and 'y'.";
+                    error = $"'{arrayName}' item {index} must set both '{coordXName}' and '{coordYName}'.";
                     return false;
                 }
 
                 if (requireCoordinates && (x is null || y is null))
                 {
-                    error = $"'{arrayName}' item {index} is missing 'x' or 'y'.";
+                    error = $"'{arrayName}' item {index} is missing '{coordXName}' or '{coordYName}'.";
                     return false;
                 }
 
