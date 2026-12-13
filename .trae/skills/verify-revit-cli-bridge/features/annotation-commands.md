@@ -177,8 +177,9 @@ there was not driven.
 - `hide_elements` / `unhide_elements --view_id --element_ids` (PR #143:
   two commands, no longer an alias) → `{view_id,view_name,action,count,
   element_ids}` with "Hidden N element(s) in view 'X'." / "Unhidden N
-  element(s) ..."; no `dry_run` field and the dry-run message carries no
-  marker, `isolate_elements` included (dry-run markers below). Unknown
+  element(s) ..."; since PR #264 a dry run adds `data.dry_run:true`
+  while the message carries no marker, `isolate_elements` included
+  (live 2026-12-13), and real runs carry no field. Unknown
   ids in `element_ids` are dropped silently — one valid
   + one missing answers `Hidden 1 element(s)`, only-missing answers exit
   4 `No valid elements found.` (live 2026-12-10). The target view itself in `element_ids` → `View 'X' (id) cannot
@@ -198,11 +199,12 @@ there was not driven.
   `create_spot_elevation`, `create_spot_coordinate`, `tag_rooms`,
   `create_dimensions`) carry both under `--dry-run`, `data.dry_run`
   true and a `[DRY-RUN] <thing> validated and rolled back.` message.
-  `hide_elements`, `unhide_elements` and `isolate_elements` carry
-  neither. With `--dry-run` each exits 0 with its plain message and no
-  `dry_run` key (`Hidden 2 element(s) in view 'Level 1'.`, `Unhidden 2
-  element(s) in view 'Level 1'.`, `Isolated 1 element(s) in view
-  'Plans'.`) and the transaction rolls back (live 2026-12-13: an
+  `hide_elements`, `unhide_elements` and `isolate_elements` keep
+  their plain message, and since PR #264 their dry runs add
+  `data.dry_run:true` (`Hidden 2 element(s) in view 'Level 1'.`,
+  `Unhidden 2 element(s) in view 'Level 1'.`, `Isolated 1 element(s)
+  in view 'Plans'.`, each with `dry_run:true`; live 2026-12-13) and
+  the transaction rolls back (live 2026-12-13: an
   `IsHidden` read is false after the dry-run hide and true after a real
   one). `clear_temporary_isolate` has no dry run at all; the
   client refuses the flag before any /api/execute call (bullet above).
@@ -308,9 +310,9 @@ Run "dim-dryq"   ($U + @("get_element_by_id","--element_id","<DRY_DIMENSION_ID>"
 
 # re-guarded older commands:
 Run "iso-sheet" ($U + @("isolate_elements","--view_id","382617","--element_ids","176804"))   # exit 0 "Isolated 1 element(s) in view 'Plans'."
-Run "iso-dry"   ($U + @("isolate_elements","--view_id","382617","--element_ids","176804","--dry-run"))   # exit 0, the SAME message and no dry_run key (live 2026-12-13)
-Run "hide-dry"  ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239","--dry-run"))    # exit 0 "Hidden 2 element(s) in view 'Level 1'.", no dry_run key (live 2026-12-13)
-Run "unhide-dry" ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239","--dry-run"))  # exit 0 "Unhidden 2 element(s) in view 'Level 1'.", no dry_run key (live 2026-12-13)
+Run "iso-dry"   ($U + @("isolate_elements","--view_id","382617","--element_ids","176804","--dry-run"))   # exit 0, the SAME message plus data.dry_run:true (live 2026-12-13)
+Run "hide-dry"  ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239","--dry-run"))    # exit 0 "Hidden 2 element(s) in view 'Level 1'.", dry_run:true (live 2026-12-13)
+Run "unhide-dry" ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239","--dry-run"))  # exit 0 "Unhidden 2 element(s) in view 'Level 1'.", dry_run:true (live 2026-12-13)
 Run "iso-clear" ($U + @("clear_temporary_isolate","--view_id","382617"))                     # "Temporary hide/isolate cleared in view 'Plans'."
 Run "iso-sched" ($U + @("isolate_elements","--view_id","959491","--element_ids","176804"))  # "View 'Planting Schedule' cannot carry this operation."
 Run "clear-dry" ($U + @("clear_temporary_isolate","--view_id","382617","--dry-run"))         # CLIENT exit 1 "does not support --dry-run"

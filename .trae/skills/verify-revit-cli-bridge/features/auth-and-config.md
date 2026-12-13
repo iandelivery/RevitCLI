@@ -46,12 +46,15 @@
   and the fallback when all ten range ports are busy, so it is not only
   a seed. The deployed base port is `5000+(year-2018)*10+1`
   (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:125-132`,
+  formula at `PortAllocator.cs:25-28`, range scan
   `PortAllocator.cs:37-56`). The config is a singleton that loads once
-  per Revit process (lines 144-170): edits need a Revit restart. No
+  per Revit process (`CliBridgeConfig.cs:145-171`): edits need a Revit
+  restart. No
   environment variable overrides any bridge key: the bridge reads only
   `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, all for the
   instances folder (`InstanceRegistry.cs:196-214`).
-- Config validation. No key is range validated. Line 164 deserializes
+- Config validation. No key is range validated. `CliBridgeConfig.cs:165`
+  deserializes
   straight into the class. Source-read: `max_page_size_bytes` of 0 or
   negative keeps exactly one row per page with has_more true
   (`bridge\RevitCliBridge.Abstractions\PagedResultBuilder.cs:135-154`);
@@ -278,6 +281,6 @@ Invoke-RestMethod "$B/api/raw-mode" -Method Post -Headers $hdr -ContentType appl
   before blaming the flag.
 - Product doc gaps (outside this skill): `bridge\README.md:75` says a
   null or empty `api_key` disables auth, while
-  `CliBridgeConfig.cs:191-207` generates a key on every such load;
+  `CliBridgeConfig.cs:192-208` generates a key on every such load;
   `bridge\docs\api-reference.md:135-138` promises a port range check
-  that line 164 does not do.
+  that `CliBridgeConfig.cs:165` does not do.

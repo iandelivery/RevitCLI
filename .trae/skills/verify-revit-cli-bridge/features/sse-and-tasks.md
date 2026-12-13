@@ -61,6 +61,26 @@
   exits 4. `--no-wait` still exits 0 with the task_id receipt, so poll
   before trusting it. `/api/metrics` counts these under
   `total_commands` with `errors` 0 (live 2026-12-13).
+- Pre-queue refusals (PRs #269-#271) — an unknown top-level key
+  (`dryRun`, `bogus`, anything unlisted) and a `dry_run` key directly
+  under `parameters` are refused before dedup and before the SSE
+  headers: plain `application/json` 400 with
+  `Invalid JSON: Could not find member '<key>' ...` or
+  `dry_run is a top-level request key. Move it out of parameters.`,
+  zero `event:` lines, no task (the body's task_id 404s), and the
+  client prints the body and exits 4 (live 2026-12-13). Top-level
+  `DRY_RUN` binds case-insensitively and rides the normal frames
+  (live 2026-12-13: ping answers its usual frames ending in the
+  does-not-support failure, which only a bound flag reaches). The
+  typed `execute_raw --dry-run` forwards the flag and the bridge now
+  compiles the code without running it: a compile failure is an
+  ordinary failed task whose message starts
+  `C# compilation failed:`, no document answers
+  `Active document not found.`, and success data is
+  `{dry_run:true,language,code_length,message:"[DRY-RUN] Code
+  compiled without errors. Nothing was executed."}` with no `result`
+  key (live 2026-12-13; the same throwing code without the flag
+  answers `C# execution error: executed`).
 - Timeout semantics — a command exceeding its budget terminates as
   `failed` with `"Revit API execution timed out."` (client exit 3).
   `--timeout` travels as `timeout_seconds` and is enforced by the
