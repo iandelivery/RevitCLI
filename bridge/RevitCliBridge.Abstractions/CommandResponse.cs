@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
 
 namespace RevitCliBridge.Abstractions
@@ -99,6 +100,37 @@ namespace RevitCliBridge.Abstractions
                     : $"Document mismatch: expected '{expected}', but the active document is '{title}' ({path}). Pass the title or path from document_info.",
                 DocumentMismatch = new DocumentMismatchInfo(expected, title, path)
             };
+
+        /// <summary>
+        /// Marks a successful response as the result of a dry run by
+        /// setting <c>data.dry_run</c> to true. A response without
+        /// <c>data</c> gains <c>data</c> with that one key. An error
+        /// response, a response whose <c>data</c> is not an object, and
+        /// text that is not JSON come back unchanged.
+        /// </summary>
+        public static string MarkDryRun(string json)
+        {
+            try
+            {
+                var obj = JObject.Parse(json);
+                if ((string?)obj["status"] != "success")
+                    return json;
+
+                var data = obj["data"];
+                if (data is JObject bag)
+                    bag["dry_run"] = true;
+                else if (data is null || data.Type == JTokenType.Null)
+                    obj["data"] = new JObject { ["dry_run"] = true };
+                else
+                    return json;
+
+                return obj.ToString(Formatting.None);
+            }
+            catch
+            {
+                return json;
+            }
+        }
 
         public string ToJson() => JsonConvert.SerializeObject(this);
     }

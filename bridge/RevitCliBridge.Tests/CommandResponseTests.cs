@@ -234,5 +234,70 @@ namespace RevitCliBridge.Tests
             Assert.Null((string?)bare["document_mismatch"]?["actual_title"]);
             Assert.Null(bare["document_mismatch"]?["actual_path"]);
         }
+
+        [Fact]
+        public void MarkDryRun_SetsTheKeyOnSuccessDataAndKeepsEveryOtherField()
+        {
+            var json = CommandResponse.Success("t", new
+            {
+                element_id = 7,
+                dry_run = false,
+                nested = new { count = 2 }
+            }, "ok").ToJson();
+
+            var marked = JObject.Parse(CommandResponse.MarkDryRun(json));
+
+            Assert.Equal("success", (string?)marked["status"]);
+            Assert.Equal("ok", (string?)marked["message"]);
+            Assert.Equal(7, (int)marked["data"]!["element_id"]!);
+            Assert.Equal(2, (int)marked["data"]!["nested"]!["count"]!);
+            Assert.True((bool)marked["data"]!["dry_run"]!);
+        }
+
+        [Fact]
+        public void MarkDryRun_AddsDataToASuccessThatCarriesNone()
+        {
+            var marked = JObject.Parse(CommandResponse.MarkDryRun(CommandResponse.Success("t", null, "ok").ToJson()));
+
+            Assert.Equal("ok", (string?)marked["message"]);
+            Assert.True((bool)marked["data"]!["dry_run"]!);
+            Assert.Single(marked["data"]!);
+        }
+
+        [Fact]
+        public void MarkDryRun_ReplacesAnExplicitNullDataWithTheKey()
+        {
+            var json = "{\"task_id\":\"t\",\"status\":\"success\",\"message\":\"ok\",\"data\":null}";
+
+            var marked = JObject.Parse(CommandResponse.MarkDryRun(json));
+
+            Assert.True((bool)marked["data"]!["dry_run"]!);
+            Assert.Single(marked["data"]!);
+        }
+
+        [Fact]
+        public void MarkDryRun_LeavesAnErrorResponseUnchanged()
+        {
+            var json = CommandResponse.Error("t", "boom").ToJson();
+
+            Assert.Equal(json, CommandResponse.MarkDryRun(json));
+        }
+
+        [Theory]
+        [InlineData("\"text\"")]
+        [InlineData("[1,2]")]
+        [InlineData("42")]
+        public void MarkDryRun_LeavesDataThatIsNotAnObjectUnchanged(string data)
+        {
+            var json = "{\"task_id\":\"t\",\"status\":\"success\",\"message\":\"ok\",\"data\":" + data + "}";
+
+            Assert.Equal(json, CommandResponse.MarkDryRun(json));
+        }
+
+        [Fact]
+        public void MarkDryRun_ReturnsTextThatIsNotJsonUnchanged()
+        {
+            Assert.Equal("not json", CommandResponse.MarkDryRun("not json"));
+        }
     }
 }
