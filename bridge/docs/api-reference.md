@@ -64,7 +64,10 @@ indicates each handler's version.
   "command": "get_elements",
   "parameters": { "category": "OST_Walls" },
   "timeout_seconds": 120,
-  "async": false
+  "async": false,
+  "dry_run": false,
+  "units": "project",
+  "expected_document": "rac_basic"
 }
 ```
 
@@ -75,6 +78,14 @@ indicates each handler's version.
 | `parameters` | `object` | No | `{}` | Command-specific params |
 | `timeout_seconds` | `int` | No | config value | Timeout for this request. Ignored when `async` is true. Not range-checked: 0 times out at once, and a negative value fails the request with no result |
 | `async` | `bool` | No | `false` | Return `task_id` immediately |
+| `dry_run` | `bool` | No | `false` | Compile or validate without committing. A top-level key only: a `dry_run` key inside `parameters` answers 400 with "dry_run is a top-level request key. Move it out of parameters." |
+| `units` | `object` or `"project"` | No | canonical | Per-kind unit map or `"project"`; see the units contract |
+| `expected_document` | `string` | No | — | Title or path the request expects to act on; a mismatch refuses the command before it runs |
+
+The table above is the complete legal key list. Any other top-level key
+fails the request with 400 and names the key, so a misspelling such as
+`dryRun` cannot silently fall back to a real run.
+
 
 ## Response Model — `CommandResponse`
 
