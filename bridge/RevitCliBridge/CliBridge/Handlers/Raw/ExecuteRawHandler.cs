@@ -55,7 +55,7 @@ namespace RevitCliBridge.Handlers.Raw
                         "Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable this command",
                         "Only accessible from localhost for security",
                         "Wrap modifications in a Transaction when changing the Revit model",
-                        "Use --dry-run to validate code without committing changes"
+                        "Use --dry-run to compile the code without executing it"
                     },
                     LanguageNotes = new Dictionary<string, string>
                     {
@@ -119,13 +119,10 @@ namespace RevitCliBridge.Handlers.Raw
             {
                 if (cmd.DryRun)
                 {
-                    return CommandResponse.Success(cmd.TaskId, new
-                    {
-                        dry_run = true,
-                        language,
-                        code_length = code.Length,
-                        message = "[DRY-RUN] Code would be compiled and executed. No changes committed."
-                    }).ToJson();
+                    var (assembly, compileErrors) = CompileCSharp(BuildCSharpScriptClass(code));
+                    return ExecuteRawDryRun.Response(cmd.TaskId, language, code.Length,
+                        assembly == null ? compileErrors : null,
+                        app.ActiveUIDocument?.Document is not null);
                 }
 
                 return ExecuteCSharp(app, cmd, code);
