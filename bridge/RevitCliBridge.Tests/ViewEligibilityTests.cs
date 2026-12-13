@@ -22,6 +22,7 @@ namespace RevitCliBridge.Tests
         {
             [Theory]
             [InlineData(ViewPolicy.AnyPrintableView)]
+            [InlineData(ViewPolicy.Annotation2D)]
             [InlineData(ViewPolicy.Annotation2DWithSheet)]
             [InlineData(ViewPolicy.SpotDimensionView)]
             public void EveryPolicy_RejectsTemplates(ViewPolicy policy)
