@@ -154,11 +154,10 @@
   stamps it above the handler, and the message stays the real-run
   text, e.g. `Moved 1 viewports.`), so the rollback proof is the
   re-query of `get_sheet_viewports` (count and centers unchanged).
-  The typed flag behaves like `raw -j` for place and remove (live
-  2026-12-13: `Placed 1 views on sheet A102.` and `Removed 1 views
-  from sheet A102. ...` with `dry_run:true`, and the count does not
-  move). Typed move is broken at this head — see the typed-move note
-  below.
+  The typed flag behaves like `raw -j` for place, move and remove
+  (live 2026-12-13: `Placed 1 views on sheet A102.`,
+  `Removed 1 views from sheet A102. ...`, and `Moved 1 viewports.`,
+  each with `dry_run:true`, and the count and centers do not move).
 
 ## How to get to it (user POV)
 
@@ -214,8 +213,9 @@ Run "move" ($U + @("raw","-j",(Get-Content "$SCRATCH\move.json" -Raw)))   # data
 Run "viewports2" ($U + @("get_sheet_viewports","--sheet_id","382617"))     # center == {2000,1200}
 Run "bounds2" ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit 0; all_in_bounds:false; overflow.right ~1417, top ~690
 
-# dry-run move (raw -j; typed is broken, Gotcha below): reports success
-# with data.dry_run:true (PR #264), and the echoed moved[]
+# dry-run move (typed array form; a single object without brackets is
+# the trap below): reports success with data.dry_run:true (PR #264),
+# and the echoed moved[]
 # coordinates are the REQUESTED {100,200} (the snapshot is built inside the
 # transaction before the rollback, PR #179/#180; live 2026-12-08) — NOT the
 # original center any more
@@ -262,16 +262,19 @@ Live 2026-12-13, disposable Revit 2019 on the rac sample:
   box_in_bounds false, label_in_bounds false and overflow.left 162.522,
   and `check_viewport_overlaps` reports overlap_count 1 and
   viewport_count 3.
-- The typed `move_viewport --moves
-  '[{"viewport_id":N,"x":2000,"y":1200}]'` is BROKEN at this head
-  (issue #272, live 2026-12-13): real and dry both answer exit 4
-  `Can not add Newtonsoft.Json.Linq.JProperty to
-  Newtonsoft.Json.Linq.JArray.` because the typed client sends `moves`
-  as a JSON string and the handler takes an array. `raw -j` with a
-  real array is the working path. The dry-run move answers
-  `Moved 1 viewports.` with `dry_run:true` (PR #264; the older
-  no-`dry_run`-key notes in this file predate that stamp), and the
-  center stays at 2000, 1200.
+- The `moves` value is an ARRAY. The typed form
+  `--moves '[{"viewport_id":N,"x":2000,"y":1200}]'` works for real and
+  dry runs (live 2026-12-13: the dry run answers `Moved 1 viewports.`
+  with `dry_run:true`, and a real run moved 382629 to (150, 250) and
+  back). A single object without the brackets,
+  `--moves '{"viewport_id":N,"x":2000,"y":1200}'`, answers exit 4 with
+  the cryptic `Can not add Newtonsoft.Json.Linq.JProperty to
+  Newtonsoft.Json.Linq.JArray.`: the units converter parses the string
+  and iterates the JObject's properties (`UnitsJson.cs:53-56`) before
+  the handler's own `'moves' must be an array of objects.` check can
+  run. Issue #272 tracks the error text. `place_on_sheet --views`
+  shares the converter and parser, so the same trap applies
+  (source-read).
 - `place_on_sheet` with view 312 exits 4 `View 312 cannot be placed on
   sheet A102. A view can sit on one sheet only, and schedules are placed
   as ScheduleSheetInstance, not viewports.`
