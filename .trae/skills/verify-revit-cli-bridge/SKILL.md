@@ -1,6 +1,6 @@
 ---
 name: verify-revit-cli-bridge
-description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# test suite, then launch a disposable Revit, doctor it, and drive the live HTTP /api/* surface and the 111 registered commands through the revit-cli client with evidence. Use when asked to verify, prove, or regression-test the bridge side of revit-cli.
+description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# test suite, then launch a disposable Revit, doctor it, and drive the live HTTP /api/* surface and the 112 registered commands through the revit-cli client with evidence. Use when asked to verify, prove, or regression-test the bridge side of revit-cli.
 ---
 
 # Verify RevitCliBridge (the bridge)
@@ -151,7 +151,7 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
-**111 commands** (`Handlers\` reflection registry) on the Revit main thread
+**112 commands** (`Handlers\` reflection registry) on the Revit main thread
 and streaming results over SSE. Its users are the revit-cli Go client and
 any HTTP caller.
 
@@ -205,7 +205,7 @@ any HTTP caller.
   weighs internal-unit rows before the units rewrite.
 - **Command families** (see `features/`): Documents 7, Creation 10,
   Annotation 5, Query 17, Views 15 (incl. the sheet-viewport six),
-  Piping/Mechanical/Electrical 31, Modification 11 (incl. hide/unhide/
+  Piping/Mechanical/Electrical 31, Modification 12 (incl. hide/unhide/
   isolate/clear), Parameters 3, Structural 4, Batch 2, Architecture 2,
   MEP 1, General 2 (ping/undo), Raw 1 (execute_raw, gated by
   `allow_raw_execution` which defaults **true**).
@@ -329,10 +329,11 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    (height applied; omitted → wall type height) → element-level re-query →
    undo (`steps_posted`, one queued undo per call) → gone; dry-run rollback
    proof.
-5. `features/sheet-viewports.md` — the viewport six: get_sheets /
+5. `features/sheet-viewports.md` — the viewport seven: get_sheets /
    get_views → place_on_sheet (nested `views` JSON) → get_sheet_viewports
    (center round-trip) → check_viewport_overlaps / check_sheet_bounds →
-   move_viewport (`moves` array) → remove_view_from_sheet (`view_ids`).
+   move_viewport (`moves` array) → offset_viewport (`offsets` array) →
+   remove_view_from_sheet (`view_ids`).
 6. `features/auth-and-config.md` — auth reality (EnsureApiKey), raw-mode
    runtime toggle, config keys, api_key preservation across deploys.
 7. `features/annotation-commands.md` — the five annotation commands

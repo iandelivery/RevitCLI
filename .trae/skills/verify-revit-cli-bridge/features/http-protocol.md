@@ -98,7 +98,7 @@ $B   = "http://127.0.0.1:$PORT"
 
 # public trio, no auth:
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/health"        # 200 {"status":"ok"}
-Invoke-WebRequest "http://127.0.0.1:$PORT/api/identity"      # 200 pid/port/commands_count=111 (live 2026-12-08, main 51b3592)
+Invoke-WebRequest "http://127.0.0.1:$PORT/api/identity"      # 200 pid/port/commands_count=112 (live 2026-12-13, main 64d1f46; 111 on 2026-12-08)
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/auth/status"   # 200 auth_enabled:true
 
 # protected without header -> 401 + WWW-Authenticate: Bearer:
@@ -111,8 +111,8 @@ Invoke-WebRequest "http://127.0.0.1:$PORT/api/commands" -Headers ($hdr + @{ 'If-
 Invoke-WebRequest "http://127.0.0.1:$PORT/api/catalog"  -Headers ($hdr + @{ 'If-None-Match' = $etag })   # 304 too, the ETag is shared (live 2026-12-13)
 
 # client-side index:
-Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 111 command lines; also served from the disk cache when the bridge is unreachable, at any age (live 2026-12-10 and 2026-12-13)
-Run "catalog"  ($U + @("catalog"))         # "Bridge version: <bridgeVersion>" (catalog_version; 2019.3.0 live 2026-12-08, tag v3.0.0) + 111 lines
+Run "commands" ($U + @("commands"))        # "Bridge version: 2.0.0" (the SCHEMA version) + 112 command lines since PR #275 (111 at the 2026-12-10 and 2026-12-13 passes); also served from the disk cache when the bridge is unreachable, at any age (live 2026-12-10 and 2026-12-13)
+Run "catalog"  ($U + @("catalog"))         # "Bridge version: <bridgeVersion>" (catalog_version; 2019.3.0 live 2026-12-08, tag v3.0.0) + 112 lines (111 before PR #275; live 2026-12-13 names offset_viewport)
 Run "schema404" ($U + @("schema","definitely_not_a_command"))   # exit 1
 Run "llms"      ($U + @("llms"))           # exit 0, "# Revit CLI Bridge - API Reference"; the "## BuiltIn Categories" table appears only AFTER a command ran — a fresh bridge prints "# Note: Full reference requires at least one command execution." on line 3 instead (live 2026-12-10)
 Run "documents" ($U + @("raw","-j",'{"command":"doc_list"}'))  # or GET /api/documents
