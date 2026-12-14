@@ -60,9 +60,12 @@
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
   `max_page_size_bytes` or `max_request_body_size_bytes` of 0 or less
   falls back to 4194304 or 10485760, and a `warning_policy` that is
-  neither `suppress` nor `rollback` (case-insensitive) falls back to
-  `suppress` (live 2026-12-14: `rollbak` logged `key=warning_policy
-  value=rollbak fallback=suppress` and the session behaved as suppress).
+  neither `suppress` nor `rollback` (case-insensitive) resolves to
+  `rollback` (PR #303; live 2026-12-15: `rollbak` logged
+  `key=warning_policy value=rollbak fallback=rollback` and the session
+  behaved as rollback). A null, empty or whitespace `warning_policy` is
+  the default, `suppress`, set silently (the 2026-12-14 build resolved a
+  misspelling to `suppress`).
   Every other key is deserialized as written. Source-read:
   `max_command_queue_size` of 0 or less always answers 429.
   The only refusal is a wrong JSON type or invalid
@@ -182,8 +185,17 @@
   `SetClearAfterRollback(true)` under this policy: without it Revit
   2019 blocks `Commit()` on a modal warning dialog (the #284 probe
   waited 521 s for a Cancel). Default `suppress` keeps today's
-  behavior; a write touching an element with an older warning rolls
-  back too (no baseline yet).
+  behavior. Only failures the command raises roll a write back: Revit
+  did not post an existing warning pair again when the command touched
+  its element (live 2026-12-15 on golden_nugget with 179 warnings:
+  moving wall 1091122 (overlap), opening 1620601 (cuts its host) and
+  instance 1371697 (identical in place) committed with
+  `rollback_failures=0`; moving door 1172660 raised two NEW warnings and
+  rolled back with 6 messages, 2 distinct texts; a parameter write on a
+  warned analytical element committed). Other Revit versions were not
+  measured. An rvt-mcp style baseline (definition guid + element-id
+  subset from `Document.GetWarnings()`) was prototyped on this build
+  family and fired in none of these cases, so the bridge ships none.
 - Client `configure` sub-commands — only `setup`, `teardown`, `check`,
   `port` (there is no `configure set/get`; anything else → exit 1
   "Unknown configure sub-command"). `configure check` is read-only:

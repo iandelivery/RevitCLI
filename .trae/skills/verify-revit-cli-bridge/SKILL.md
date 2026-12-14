@@ -163,6 +163,15 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > task's `timeout_seconds` is never enforced (sse-and-tasks.md), and a
 > bare file name is neither title nor path for `--expect-document`
 > (document-commands.md)).
+> maintained 2026-12-15 against main `19683c8` (PR #303, scoped to
+> auth-and-config: re-read from source and re-driven live on a disposable
+> Revit 2019 with golden_nugget; evidence
+> `dist/verify-bridge-evidence/wb-20261215/`. Doc fixes: a misspelled
+> `warning_policy` resolves to `rollback`, a blank one to `suppress`; the
+> "an older warning rolls the write back" claim replaced by the
+> measurement (no existing pair was re-posted by touching its element;
+> only new warnings rolled back). The other seven features were not
+> re-driven in this pass; the 2026-12-14 pass below stands for them).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
