@@ -103,6 +103,43 @@ namespace RevitCliBridge.Abstractions
                 ? $"Revit auto-resolved {count} error(s), see resolved_failures."
                 : $"{message} Revit auto-resolved {count} error(s), see resolved_failures.";
 
+        /// <summary>
+        /// The refusal for a transaction that warning_policy=rollback rolled
+        /// back. <paramref name="failures"/> are the descriptions the
+        /// preprocessor recorded; a repeated text is listed once and the
+        /// count in the message is that distinct count.
+        /// </summary>
+        public static CommandResponse RolledBackByPolicy(string taskId, IReadOnlyList<string> failures)
+        {
+            var texts = failures.Distinct().ToList();
+            return Error(taskId,
+                $"Rolled back by warning_policy=rollback: {texts.Count} warning(s): {string.Join(" | ", texts)}");
+        }
+
+        /// <summary>
+        /// Turns a success response into the <see cref="RolledBackByPolicy"/>
+        /// error when the command's capture holds failures the policy rolled
+        /// a transaction back for. An error response (the handler noticed
+        /// the rollback and said so itself), a null or empty list, and text
+        /// that is not JSON come back unchanged.
+        /// </summary>
+        public static string ApplyWarningPolicy(string json, IReadOnlyList<string>? rollbackFailures)
+        {
+            if (rollbackFailures is null || rollbackFailures.Count == 0)
+                return json;
+            try
+            {
+                var obj = JObject.Parse(json);
+                if ((string?)obj["status"] != "success")
+                    return json;
+                return RolledBackByPolicy((string?)obj["task_id"] ?? string.Empty, rollbackFailures).ToJson();
+            }
+            catch
+            {
+                return json;
+            }
+        }
+
         public static CommandResponse Error(string taskId, string message, string? errorDetails = null) =>
             new CommandResponse
             {

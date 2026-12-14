@@ -22,6 +22,11 @@ namespace RevitCliBridge.Models
         public const long DefaultMaxPageSizeBytes = 4L * 1024 * 1024;
 
         /// <summary>
+        /// Default of <see cref="WarningPolicy"/>.
+        /// </summary>
+        public const string DefaultWarningPolicy = "suppress";
+
+        /// <summary>
         /// Schema version for future config format migrations.
         /// Current version: 1.
         /// </summary>
@@ -81,6 +86,24 @@ namespace RevitCliBridge.Models
         /// </summary>
         [JsonProperty("require_expected_document")]
         public bool RequireExpectedDocument { get; set; }
+
+        /// <summary>
+        /// What a transaction does when Revit posts a warning or an error
+        /// while it commits. <c>suppress</c> (default) deletes every warning,
+        /// resolves every error and commits. <c>rollback</c> rolls the
+        /// transaction back instead and the command answers an error that
+        /// names the texts. The value ignores case; any other value falls
+        /// back to <c>suppress</c> when the config loads.
+        /// </summary>
+        [JsonProperty("warning_policy")]
+        public string WarningPolicy { get; set; } = DefaultWarningPolicy;
+
+        /// <summary>
+        /// Whether <see cref="WarningPolicy"/> is <c>rollback</c>.
+        /// </summary>
+        [JsonIgnore]
+        public bool RollbackOnFailures =>
+            string.Equals(WarningPolicy, "rollback", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Whether to auto-detect an available port based on the Revit version.
@@ -187,6 +210,7 @@ namespace RevitCliBridge.Models
                     var loadedConfig = JsonConvert.DeserializeObject<CliBridgeConfig>(File.ReadAllText(configPath));
                     _config = loadedConfig ?? new CliBridgeConfig();
                     ValidateSizeLimits(_config);
+                    ValidateWarningPolicy(_config);
                     EnsureApiKey(_config, configPath);
                     return _config;
                 }
@@ -219,6 +243,26 @@ namespace RevitCliBridge.Models
                     ("fallback", CliBridgeConfig.DefaultMaxRequestBodySizeBytes));
                 config.MaxRequestBodySizeBytes = CliBridgeConfig.DefaultMaxRequestBodySizeBytes;
             }
+        }
+
+        /// <summary>
+        /// Replaces a <see cref="CliBridgeConfig.WarningPolicy"/> that is
+        /// neither <c>suppress</c> nor <c>rollback</c> (case-insensitive)
+        /// with <c>suppress</c> and logs a warning that names the key and the
+        /// replaced value. A misspelled policy would otherwise read as the
+        /// default without a trace.
+        /// </summary>
+        public static void ValidateWarningPolicy(CliBridgeConfig config)
+        {
+            if (string.Equals(config.WarningPolicy, CliBridgeConfig.DefaultWarningPolicy, StringComparison.OrdinalIgnoreCase)
+                || config.RollbackOnFailures)
+                return;
+
+            CliLogger.Warn("config_value_invalid",
+                ("key", "warning_policy"),
+                ("value", config.WarningPolicy),
+                ("fallback", CliBridgeConfig.DefaultWarningPolicy));
+            config.WarningPolicy = CliBridgeConfig.DefaultWarningPolicy;
         }
 
         /// <summary>

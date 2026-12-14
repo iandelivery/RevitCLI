@@ -161,6 +161,18 @@ other success keeps its shape. The bridge log carries the same texts on the
 `command_executed` line as `resolved_errors=N resolved_error_texts=…`, next
 to `warnings=N warning_texts=…` for the warnings the preprocessor deleted.
 
+Under `warning_policy: "rollback"` the preprocessor records every failure
+instead of handling it, the transaction ends rolled back, and a success
+response becomes an error, so the client exits 4:
+```json
+{ "task_id": "abc-123", "status": "error",
+  "message": "Rolled back by warning_policy=rollback: 1 warning(s): Room is not in a properly enclosed region" }
+```
+A repeated text is listed once and counted once. The `command_executed` line
+carries the texts as `rollback_failures=N rollback_texts=…`. A handler that
+noticed the rollback itself and answered an error keeps its own response.
+`--dry-run` rolls back as before and never reaches the policy.
+
 ## Configuration — `cli_bridge_setting.json`
 
 **Path**: `.config/cli_bridge_setting.json` (copied to build output).
@@ -174,6 +186,7 @@ to `warnings=N warning_texts=…` for the warnings the preprocessor deleted.
   "timeout_seconds": 180,
   "max_command_queue_size": 100,
   "max_page_size_bytes": 4194304,
+  "warning_policy": "suppress",
   "allow_raw_execution": true,
   "api_key": "",
   "allow_unsigned_plugins": false,
@@ -191,15 +204,18 @@ to `warnings=N warning_texts=…` for the warnings the preprocessor deleted.
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
+| `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive; any other value falls back to `suppress` at load. A write touching an element with an older warning rolls back too, because there is no pre-transaction baseline. Restart required |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
 | `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |
 | `trusted_publishers` | `string[]?` | `[]` | Trusted cert subject CNs; empty = accept any valid signature |
 
 `CliBridgeConfigLoader.Config` uses double-check locking. The bridge loader
-checks the range of two keys only. A `max_page_size_bytes` or
-`max_request_body_size_bytes` of 0 or less falls back to its default and logs
-`config_value_invalid` with the key and the replaced value. Every other key is
+normalizes three keys. A `max_page_size_bytes` or
+`max_request_body_size_bytes` of 0 or less falls back to its default, and a
+`warning_policy` that is neither `suppress` nor `rollback` falls back to
+`suppress`; each logs `config_value_invalid` with the key and the replaced
+value. Every other key is
 deserialized into the class and kept as written. Invalid JSON or a wrong JSON
 type is the only load failure. A key that the file omits keeps the default in
 the table or in `CliBridgeConfig`.

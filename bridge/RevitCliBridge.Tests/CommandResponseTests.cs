@@ -404,5 +404,49 @@ namespace RevitCliBridge.Tests
             Assert.Equal(json, CommandResponse.WithResolvedFailures(json, new List<string>()));
             Assert.Equal("not json", CommandResponse.WithResolvedFailures("not json", new List<string> { "resolved" }));
         }
+
+        [Fact]
+        public void RolledBackByPolicy_ListsEachTextOnceAndCountsThem()
+        {
+            var resp = CommandResponse.RolledBackByPolicy("t", new List<string> { "Room Not Enclosed", "Overlapping", "Room Not Enclosed" });
+
+            Assert.Equal("error", resp.Status);
+            Assert.Equal("t", resp.TaskId);
+            Assert.Equal("Rolled back by warning_policy=rollback: 2 warning(s): Room Not Enclosed | Overlapping", resp.Message);
+            Assert.Null(resp.Data);
+            Assert.True(CommandResponse.IsError(resp.ToJson()));
+        }
+
+        [Fact]
+        public void ApplyWarningPolicy_TurnsASuccessIntoTheRollbackErrorAndKeepsTheTaskId()
+        {
+            var json = CommandResponse.Success("t-7", new { element_id = 123 }, "Created.").ToJson();
+
+            var rewritten = JObject.Parse(CommandResponse.ApplyWarningPolicy(json, new List<string> { "Room Not Enclosed" }));
+
+            Assert.Equal("error", (string?)rewritten["status"]);
+            Assert.Equal("t-7", (string?)rewritten["task_id"]);
+            Assert.Equal("Rolled back by warning_policy=rollback: 1 warning(s): Room Not Enclosed", (string?)rewritten["message"]);
+            Assert.Null(rewritten["data"]);
+            Assert.Null(rewritten["resolved_failures"]);
+        }
+
+        [Fact]
+        public void ApplyWarningPolicy_LeavesAnErrorResponseUnchanged()
+        {
+            var json = CommandResponse.Error("t", "Transaction rolled back.").ToJson();
+
+            Assert.Equal(json, CommandResponse.ApplyWarningPolicy(json, new List<string> { "Room Not Enclosed" }));
+        }
+
+        [Fact]
+        public void ApplyWarningPolicy_WithNothingToRollBack_ReturnsTheInputUnchanged()
+        {
+            var json = CommandResponse.Success("t", null, "ok").ToJson();
+
+            Assert.Equal(json, CommandResponse.ApplyWarningPolicy(json, null));
+            Assert.Equal(json, CommandResponse.ApplyWarningPolicy(json, new List<string>()));
+            Assert.Equal("not json", CommandResponse.ApplyWarningPolicy("not json", new List<string> { "Room Not Enclosed" }));
+        }
     }
 }

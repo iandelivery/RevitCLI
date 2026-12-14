@@ -70,6 +70,83 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Constructor_WarningPolicy_DefaultsToSuppress()
+        {
+            Assert.Equal("suppress", new CliBridgeConfig().WarningPolicy);
+            Assert.False(new CliBridgeConfig().RollbackOnFailures);
+
+            var round = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>("{\"warning_policy\": \"rollback\"}");
+            Assert.NotNull(round);
+            Assert.Equal("rollback", round!.WarningPolicy);
+            Assert.True(round.RollbackOnFailures);
+        }
+
+        [Theory]
+        [InlineData("rollback")]
+        [InlineData("Rollback")]
+        [InlineData("ROLLBACK")]
+        public void ValidateWarningPolicy_KeepsRollbackInAnyCase(string policy)
+        {
+            var config = new CliBridgeConfig { WarningPolicy = policy };
+
+            CliBridgeConfigLoader.ValidateWarningPolicy(config);
+
+            Assert.Equal(policy, config.WarningPolicy);
+            Assert.True(config.RollbackOnFailures);
+        }
+
+        [Theory]
+        [InlineData("strict")]
+        [InlineData(" roll back ")]
+        [InlineData("")]
+        [InlineData(null)]
+        public void ValidateWarningPolicy_UnknownValue_FallsBackToSuppress(string? policy)
+        {
+            var config = new CliBridgeConfig { WarningPolicy = policy! };
+
+            CliBridgeConfigLoader.ValidateWarningPolicy(config);
+
+            Assert.Equal("suppress", config.WarningPolicy);
+            Assert.False(config.RollbackOnFailures);
+        }
+
+        [Fact]
+        public void ValidateWarningPolicy_KeepsSuppress()
+        {
+            var config = new CliBridgeConfig { WarningPolicy = "Suppress" };
+
+            CliBridgeConfigLoader.ValidateWarningPolicy(config);
+
+            Assert.Equal("Suppress", config.WarningPolicy);
+            Assert.False(config.RollbackOnFailures);
+        }
+
+        [Fact]
+        public void WarningPolicy_AbsentOrNullInJson_StaysSuppress()
+        {
+            var absent = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>("{\"port\": 5000}");
+            var nullKey = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>("{\"warning_policy\": null}");
+            Assert.NotNull(absent);
+            Assert.NotNull(nullKey);
+
+            CliBridgeConfigLoader.ValidateWarningPolicy(nullKey!);
+
+            Assert.Equal("suppress", absent!.WarningPolicy);
+            Assert.Equal("suppress", nullKey!.WarningPolicy);
+        }
+
+        [Fact]
+        public void WarningPolicy_RoundTripsUnderItsJsonKeyWithoutTheDerivedFlag()
+        {
+            var json = Newtonsoft.Json.JsonConvert.SerializeObject(
+                new CliBridgeConfig { WarningPolicy = "rollback" });
+
+            Assert.Contains("\"warning_policy\":\"rollback\"", json);
+            Assert.DoesNotContain("RollbackOnFailures", json);
+            Assert.DoesNotContain("rollback_on_failures", json);
+        }
+
+        [Fact]
         public void Constructor_MaxRequestBodySizeBytes_DefaultsToTenMiB()
         {
             Assert.Equal(10L * 1024 * 1024, new CliBridgeConfig().MaxRequestBodySizeBytes);
@@ -165,7 +242,8 @@ namespace RevitCliBridge.Tests
                 ApiKey = "key-1",
                 AllowUnsignedPlugins = true,
                 TrustedPublishers = new[] { "CN=MyCorp" },
-                SchemaVersion = "1"
+                SchemaVersion = "1",
+                WarningPolicy = "rollback"
             };
             Assert.False(c.Enabled);
             Assert.Equal(5041, c.Port);
@@ -178,6 +256,7 @@ namespace RevitCliBridge.Tests
             Assert.True(c.AllowUnsignedPlugins);
             Assert.Equal(new[] { "CN=MyCorp" }, c.TrustedPublishers);
             Assert.Equal("1", c.SchemaVersion);
+            Assert.Equal("rollback", c.WarningPolicy);
         }
     }
 }
