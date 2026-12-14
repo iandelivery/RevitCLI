@@ -78,7 +78,9 @@ when its response has `status: "error"`. That is the rule that marks a task
 ```
 
 Both paths answer the same payload. `request_id` is the `X-Request-Id` the
-execute request carried. A missing task answers 404.
+execute request carried. A missing task answers 404. A running task also
+carries `progress` (0 to 100) and, while the handler reports one,
+`progress_message`. `started_at` appears once the command is running.
 
 `?wait=N`, an integer from 0 to 60, holds the request open on the HTTP thread
 until the task's next outcome or N seconds, whichever comes first. The wait
@@ -158,20 +160,6 @@ The field is present only when at least one error was resolved, so every
 other success keeps its shape. The bridge log carries the same texts on the
 `command_executed` line as `resolved_errors=N resolved_error_texts=…`, next
 to `warnings=N warning_texts=…` for the warnings the preprocessor deleted.
-
-## Task Status Response
-
-```json
-{
-  "task_id": "abc-123",
-  "command": "create_walls",
-  "status": "running",
-  "progress": 50,
-  "progress_message": "Creating wall 50/100...",
-  "started_at": "2024-01-15T14:30:45.1230000+08:00",
-  "completed_at": null
-}
-```
 
 ## Configuration — `cli_bridge_setting.json`
 
