@@ -23,7 +23,7 @@ Instance registry files are stored under `%AppData%\revit-cli\instances\`, one J
 | `llms [--save <path>]` | Show Revit API reference (llms.txt), optionally save to file |
 | `status` | Show bridge server status |
 | `health` | Health check |
-| `task [-ti <id>]` | Query task status (list all if no ID) |
+| `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome |
 | `commands [--refresh]` | List all commands (with local cache) |
 | `schema <name>` | Show command parameter details |
 | `raw -j <json>` | Send raw JSON command |
@@ -84,7 +84,7 @@ All command executions use Server-Sent Events for live progress updates:
 - `event: completed` — final result
 - `event: failed` — error result
 
-Falls back to HTTP polling (`GET /api/task/{id}`, exposed as `revit-cli.exe task -ti <id>`) if SSE is unavailable.
+Falls back to HTTP polling (`GET /api/task/{id}`, exposed as `revit-cli.exe task -ti <id> --wait <seconds>`) if SSE is unavailable. `--wait` holds the request on the HTTP thread until the task's next outcome or the wait ends, so one call replaces a poll loop.
 
 ## Argument Shortcuts
 

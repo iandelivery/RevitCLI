@@ -5,10 +5,14 @@ package builtin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 
 	"revit-cli/internal/abstractions"
 	"revit-cli/internal/client/auth"
@@ -127,44 +131,97 @@ func (h HealthHandler) Handle(ctx context.Context, args []string, send abstracti
 }
 
 // TaskHandler queries task status. With a task ID, fetches a single task;
-// without one, lists recent tasks. Mirrors C# RevitCliClient.BuiltIn.TaskHandler.
+// with --request-id, the task that carries that request ID; with neither,
+// lists recent tasks. --wait <seconds> holds a single-task request open
+// until the task's next outcome or the wait ends. Mirrors C#
+// RevitCliClient.BuiltIn.TaskHandler.
 type TaskHandler struct {
 	BaseURL string
 	Client  *http.Client
 }
 
+const taskWaitMaxSeconds = 60
+
 func (h TaskHandler) Metadata() abstractions.CommandMetadata {
 	return abstractions.CommandMetadata{
 		Name:        "task",
 		Description: "Query task status",
-		Usage:       "task [-ti <id>] [--json]",
+		Usage:       "task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json]",
 		Category:    abstractions.CategorySystem,
 		Examples: []string{
 			"revit-cli.exe task",
 			"revit-cli.exe task -ti abc123",
+			"revit-cli.exe task -ti abc123 --wait 30",
+			"revit-cli.exe task --request-id req-7",
 			"revit-cli.exe task -ti abc123 --json",
 		},
 	}
 }
 
 func (h TaskHandler) Handle(ctx context.Context, args []string, send abstractions.SendCommandFunc) int {
-	taskID, ok := abstractions.FindArg(args, "--task-id", "-ti")
-	if ok && taskID != "" {
-		out, code, err := httpGet(h.Client, h.BaseURL, "/api/task/"+taskID)
-		if err != nil {
-			printErr(fmt.Sprintf("Cannot fetch task %s: %v", taskID, err))
-			return 1
-		}
-		fmt.Println(out)
-		return code
-	}
-	out, code, err := httpGet(h.Client, h.BaseURL, "/api/task")
+	path, err := taskPath(args)
 	if err != nil {
-		printErr(fmt.Sprintf("Cannot list tasks: %v", err))
+		printErr("Error: " + err.Error())
+		return 1
+	}
+	out, code, err := httpGet(h.Client, h.BaseURL, path)
+	if err != nil {
+		printErr(fmt.Sprintf("Cannot fetch %s: %v", path, err))
 		return 1
 	}
 	fmt.Println(out)
+	printTaskHint(os.Stderr, out)
 	return code
+}
+
+func taskPath(args []string) (string, error) {
+	path := "/api/task"
+	taskID, hasTask := abstractions.FindArg(args, "--task-id", "-ti")
+	requestID, hasRequest := abstractions.FindArg(args, "--request-id")
+	switch {
+	case hasTask && taskID != "":
+		path = "/api/task/" + url.PathEscape(taskID)
+	case hasRequest && requestID != "":
+		path = "/api/task?request_id=" + url.QueryEscape(requestID)
+	}
+
+	wait, hasWait := abstractions.FindArg(args, "--wait")
+	if !hasWait || wait == "" {
+		return path, nil
+	}
+	if path == "/api/task" {
+		return "", errors.New("--wait needs -ti <id> or --request-id <id>")
+	}
+	seconds, err := strconv.Atoi(wait)
+	if err != nil || seconds < 0 || seconds > taskWaitMaxSeconds {
+		return "", fmt.Errorf("--wait must be an integer from 0 to %d, got %q", taskWaitMaxSeconds, wait)
+	}
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	return path + sep + "wait=" + strconv.Itoa(seconds), nil
+}
+
+func printTaskHint(w io.Writer, body string) {
+	var task map[string]interface{}
+	if err := json.Unmarshal([]byte(body), &task); err != nil {
+		return
+	}
+	abstractions.PageNotice(w, task["result"])
+	status, _ := task["status"].(string)
+	late, _ := task["late_outcome"].(map[string]interface{})
+	lateStatus, _ := late["status"].(string)
+	switch {
+	case lateStatus == "skipped":
+		fmt.Fprintln(w, "Never started. The request can be sent again.")
+	case lateStatus == "completed" || lateStatus == "failed":
+		fmt.Fprintln(w, "Revit finished after the timeout. The response is in late_outcome.result.")
+	case status == "timeout":
+		fmt.Fprintln(w, "No outcome yet. Do not resend until the model is read back. Run again with --wait 30.")
+	case task["still_waiting"] == true:
+		fmt.Fprintf(w, "Still %s. Run again with --wait 30.\n", status)
+	}
 }
 
 // RawHandler sends a raw JSON command payload to the bridge.
