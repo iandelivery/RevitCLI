@@ -57,6 +57,7 @@ Edit `.config\cli_bridge_setting.json`:
   "timeout_seconds": 180,
   "max_command_queue_size": 100,
   "max_page_size_bytes": 4194304,
+  "warning_policy": "suppress",
   "allow_raw_execution": true,
   "api_key": null
 }
@@ -71,8 +72,15 @@ Edit `.config\cli_bridge_setting.json`:
 | `timeout_seconds` | `180` | Command execution timeout |
 | `max_command_queue_size` | `100` | Maximum pending commands |
 | `max_page_size_bytes` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
+| `warning_policy` | `"suppress"` | What a committing transaction does with the warnings and errors Revit posts. `suppress` deletes every warning, resolves every error and commits. `rollback` rolls the transaction back and the command answers exit 4 with `Rolled back by warning_policy=rollback: N warning(s): <texts>`. Any other value falls back to `suppress` with a `config_value_invalid` log line. Restart required |
 | `allow_raw_execution` | `true` | Allow `execute_raw` command (C# code execution) |
 | `api_key` | `null` | Bearer token for `/api/*` endpoints. Auto-generated on first startup or by `configure setup`. The bridge replaces a `null` or empty value with a generated key at load, so an empty value never disables auth. |
+
+Under `warning_policy: "rollback"` a write that touches an element carrying a
+warning from earlier work rolls back too: Revit posts that old warning again
+when the element regenerates, and the bridge keeps no baseline of the
+warnings that existed before the transaction. `--dry-run` rolls back as
+before and is not affected.
 
 ### Authentication
 

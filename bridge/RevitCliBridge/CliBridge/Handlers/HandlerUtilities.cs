@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,9 +24,7 @@ namespace RevitCliBridge.Handlers
 
         public static void ConfigureFailureHandling(this Transaction t)
         {
-            var options = t.GetFailureHandlingOptions();
-            options.SetFailuresPreprocessor(new CliFailurePreprocessor());
-            t.SetFailureHandlingOptions(options);
+            ApplyFailureHandling(t, new CliFailurePreprocessor());
         }
 
         /// <summary>
@@ -35,8 +34,22 @@ namespace RevitCliBridge.Handlers
         /// </summary>
         public static void ConfigureFailureHandling(this Transaction t, List<string> resolvedErrors)
         {
+            ApplyFailureHandling(t, new CliFailurePreprocessor(resolvedErrors));
+        }
+
+        /// <summary>
+        /// Installs <paramref name="preprocessor"/> on <paramref name="t"/>.
+        /// Under warning_policy=rollback the options also clear the failures
+        /// after the rollback: Revit 2019 otherwise shows the pending
+        /// warnings in a modal dialog that blocks Commit until someone
+        /// dismisses it (probed on a disposable instance, 2026-12-14).
+        /// </summary>
+        private static void ApplyFailureHandling(Transaction t, CliFailurePreprocessor preprocessor)
+        {
             var options = t.GetFailureHandlingOptions();
-            options.SetFailuresPreprocessor(new CliFailurePreprocessor(resolvedErrors));
+            options.SetFailuresPreprocessor(preprocessor);
+            if (CliBridgeConfigLoader.Config.RollbackOnFailures)
+                options.SetClearAfterRollback(true);
             t.SetFailureHandlingOptions(options);
         }
 

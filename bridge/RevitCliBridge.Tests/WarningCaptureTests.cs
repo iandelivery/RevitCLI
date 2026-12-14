@@ -62,12 +62,28 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void AddRollbackFailure_KeepsItsOwnListAndFlattensLineBreaks()
+        {
+            var scope = WarningCapture.Open();
+
+            WarningCapture.Add("w");
+            WarningCapture.AddResolvedError("e");
+            WarningCapture.AddRollbackFailure("r1\r\ncontinued");
+            WarningCapture.AddRollbackFailure("r2");
+
+            Assert.Equal(new[] { "w" }, scope.Warnings);
+            Assert.Equal(new[] { "e" }, scope.ResolvedErrors);
+            Assert.Equal(new[] { "r1  continued", "r2" }, scope.RollbackFailures);
+        }
+
+        [Fact]
         public void Add_WithoutAnOpenScope_IsDropped()
         {
             WarningCapture.Restore(null);
 
             WarningCapture.Add("w");
             WarningCapture.AddResolvedError("e");
+            WarningCapture.AddRollbackFailure("r");
 
             Assert.Null(WarningCapture.Current);
         }

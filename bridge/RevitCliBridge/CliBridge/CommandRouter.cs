@@ -202,6 +202,7 @@ namespace RevitCliBridge
             }
 
             sw.Stop();
+            resultJson = CommandResponse.ApplyWarningPolicy(resultJson, capture.RollbackFailures);
             var success = !CommandResponse.IsError(resultJson);
             MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
             CliLogger.Info("command_executed",
@@ -212,7 +213,9 @@ namespace RevitCliBridge
                 ("warnings", capture.Warnings.Count),
                 ("warning_texts", string.Join(" | ", capture.Warnings.Distinct())),
                 ("resolved_errors", capture.ResolvedErrors.Count),
-                ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())));
+                ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())),
+                ("rollback_failures", capture.RollbackFailures.Count),
+                ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
             return CommandResponse.WithResolvedFailures(resultJson, capture.ResolvedErrors);
         }
 

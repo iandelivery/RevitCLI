@@ -146,6 +146,20 @@ logs both as `warnings=N warning_texts=…` and
 reports its resolved errors the same way a `DryRunTransaction` handler does,
 and the `data` shape stays stable.
 
+Under `warning_policy=rollback` (`CliBridgeConfig.RollbackOnFailures`) the
+preprocessor takes the other path: it records every failure of every severity
+in `WarningCapture.RollbackFailures` and returns `ProceedWithRollBack`
+without deleting or resolving anything, so `Commit()` returns with the
+transaction rolled back. `HandlerUtilities.ApplyFailureHandling` sets
+`SetClearAfterRollback(true)` under that policy, because Revit 2019 otherwise
+shows the pending warnings in a modal dialog that blocks `Commit()`.
+`CommandRouter` runs `CommandResponse.ApplyWarningPolicy` on the handler's
+result: a success becomes the error `Rolled back by warning_policy=rollback:
+N warning(s): <texts>` (the client exits 4), an error the handler built stays
+as it is, and the `command_executed` line gains
+`rollback_failures=N rollback_texts=…`. A dry run never reaches the
+preprocessor, so it rolls back as before.
+
 ## DryRunTransaction — Auto-Rollback
 
 **File**: `CliBridge/Handlers/DryRunTransaction.cs`
