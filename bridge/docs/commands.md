@@ -77,7 +77,15 @@ rows, and the counts describe the whole sheet. `out_of_bounds_count`,
 `check_sheet_bounds` selects, and `viewport_count`, `overlap_count`, and
 `has_overlaps` cover every viewport that `check_viewport_overlaps`
 compares. The counts stay the same on every page. The rows of
-`check_viewport_overlaps` are ordered by the ids of the two viewports.
+`check_viewport_overlaps` are ordered by the ids of the two viewports. A page
+that holds part of the rows says so in the message: "Page shows 2 of 5
+viewports."
+
+`select_elements` answers `data.mode`. With `element_ids` it is `"set"`, next
+to `selected_count` and `element_ids`, and the response has no paging keys.
+Without `element_ids` it is `"get"` on the read path, which duplicates
+`get_selected_elements` and is deprecated. The schema Description of the
+command and of `element_ids` names the replacement.
 
 ## Command Versioning
 

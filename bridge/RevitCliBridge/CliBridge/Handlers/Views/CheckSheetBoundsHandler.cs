@@ -26,7 +26,7 @@ namespace RevitCliBridge.Handlers.Views
             };
 
         public override string CommandName => "check_sheet_bounds";
-        public override string Description => "Reports whether each viewport on a sheet sits inside the drawable area of the title block";
+        public override string Description => "Reports whether each viewport on a sheet sits inside the drawable area of the title block. out_of_bounds_count, unmeasured_label_count and all_in_bounds cover every selected viewport and stay the same on every page; total_count is the full row count";
         public override string Category => "Query";
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
 
@@ -96,11 +96,15 @@ namespace RevitCliBridge.Handlers.Views
                 allRows.Count, outOfBoundsCount, unmeasuredLabelCount).AllInBounds!;
         }
 
-        protected override string SuccessMessage(Dictionary<string, object> result, int count) =>
-            SheetBoundsCalculator.Verdict(
-                (int)result["total_count"],
+        protected override string SuccessMessage(Dictionary<string, object> result, int count)
+        {
+            var total = (int)result["total_count"];
+            var verdict = SheetBoundsCalculator.Verdict(
+                total,
                 (int)result["out_of_bounds_count"],
                 (int)result["unmeasured_label_count"]).Message;
+            return PagedResultBuilder.WithPageNote(verdict, count, total, "viewports");
+        }
 
         private static Dictionary<string, object?> Measure(
             Document doc, SheetRect region, Viewport viewport, bool includeLabel)

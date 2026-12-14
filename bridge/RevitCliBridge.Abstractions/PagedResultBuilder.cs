@@ -153,6 +153,15 @@ namespace RevitCliBridge.Abstractions
             return true;
         }
 
+        /// <summary>
+        /// Appends the sentence that tells a caller reading one page how much
+        /// of the list the page holds, such as "Page shows 2 of 5 viewports."
+        /// Returns <paramref name="message"/> unchanged when the page holds
+        /// every row.
+        /// </summary>
+        public static string WithPageNote(string message, int count, int totalCount, string noun) =>
+            count >= totalCount ? message : $"{message} Page shows {count} of {totalCount} {noun}.";
+
         private static string DescribeBytes(long bytes) =>
             bytes >= 1024 * 1024
                 ? (bytes / (1024m * 1024m)).ToString("0.##", CultureInfo.InvariantCulture) + " MiB"
