@@ -344,5 +344,65 @@ namespace RevitCliBridge.Tests
         {
             Assert.False(CommandResponse.IsError(json));
         }
+
+        [Fact]
+        public void WithResolvedFailures_AddsTheFieldAndTheSuffixToASuccess()
+        {
+            var json = CommandResponse.Success("t", new { count = 2 }, "Created.").ToJson();
+
+            var marked = JObject.Parse(CommandResponse.WithResolvedFailures(json, new List<string> { "Overlapping", "Short" }));
+
+            Assert.Equal("success", (string?)marked["status"]);
+            Assert.Equal("Created. Revit auto-resolved 2 error(s), see resolved_failures.", (string?)marked["message"]);
+            Assert.True(JToken.DeepEquals(new JArray("Overlapping", "Short"), marked["resolved_failures"]));
+            Assert.Equal(2, (int)marked["data"]!["count"]!);
+        }
+
+        [Fact]
+        public void WithResolvedFailures_MatchesSuccessWithResolvedFailures()
+        {
+            var failures = new List<string> { "Overlapping" };
+
+            var rewritten = JObject.Parse(CommandResponse.WithResolvedFailures(
+                CommandResponse.Success("t", new { n = 1 }, "Done.").ToJson(), failures));
+            var built = JObject.Parse(CommandResponse.SuccessWithResolvedFailures("t", new { n = 1 }, "Done.", failures).ToJson());
+
+            Assert.True(JToken.DeepEquals(built, rewritten));
+        }
+
+        [Fact]
+        public void WithResolvedFailures_OnASuccessWithoutAMessage_UsesTheSuffixAlone()
+        {
+            var marked = JObject.Parse(CommandResponse.WithResolvedFailures(
+                "{\"task_id\":\"t\",\"status\":\"success\"}", new List<string> { "Overlapping" }));
+
+            Assert.Equal("Revit auto-resolved 1 error(s), see resolved_failures.", (string?)marked["message"]);
+        }
+
+        [Fact]
+        public void WithResolvedFailures_LeavesAResponseThatNamesItsFailuresUnchanged()
+        {
+            var json = CommandResponse.SuccessWithResolvedFailures("t", null, "Done.", new List<string> { "first" }).ToJson();
+
+            Assert.Equal(json, CommandResponse.WithResolvedFailures(json, new List<string> { "second" }));
+        }
+
+        [Fact]
+        public void WithResolvedFailures_LeavesAnErrorResponseUnchanged()
+        {
+            var json = CommandResponse.Error("t", "boom").ToJson();
+
+            Assert.Equal(json, CommandResponse.WithResolvedFailures(json, new List<string> { "resolved" }));
+        }
+
+        [Fact]
+        public void WithResolvedFailures_WithNothingToAdd_ReturnsTheInputUnchanged()
+        {
+            var json = CommandResponse.Success("t", null, "ok").ToJson();
+
+            Assert.Equal(json, CommandResponse.WithResolvedFailures(json, null));
+            Assert.Equal(json, CommandResponse.WithResolvedFailures(json, new List<string>()));
+            Assert.Equal("not json", CommandResponse.WithResolvedFailures("not json", new List<string> { "resolved" }));
+        }
     }
 }
