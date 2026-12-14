@@ -436,8 +436,8 @@ func registerBuiltinCmds(root *cobra.Command) {
 	))
 
 	root.AddCommand(newBuiltinCmd(
-		"task [-ti <id>] [--json]", "Query task status",
-		[]string{"revit-cli task", "revit-cli task -ti abc123", "revit-cli task -ti abc123 --json"},
+		"task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json]", "Query task status",
+		[]string{"revit-cli task", "revit-cli task -ti abc123 --wait 30", "revit-cli task --request-id req-7", "revit-cli task -ti abc123 --json"},
 		true,
 		func(baseURL string, httpClient *http.Client) abstractions.CliCommand {
 			return builtin.TaskHandler{BaseURL: baseURL, Client: httpClient}
