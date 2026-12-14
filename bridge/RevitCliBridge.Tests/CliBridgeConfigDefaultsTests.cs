@@ -54,6 +54,16 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Constructor_RequireExpectedDocument_DefaultsToFalse()
+        {
+            Assert.False(new CliBridgeConfig().RequireExpectedDocument);
+
+            var round = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>("{\"require_expected_document\": true}");
+            Assert.NotNull(round);
+            Assert.True(round!.RequireExpectedDocument);
+        }
+
+        [Fact]
         public void Constructor_AutoPort_DefaultsToTrue()
         {
             Assert.True(new CliBridgeConfig().AutoPort);

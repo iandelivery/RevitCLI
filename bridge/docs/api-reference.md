@@ -80,7 +80,7 @@ indicates each handler's version.
 | `async` | `bool` | No | `false` | Return `task_id` immediately |
 | `dry_run` | `bool` | No | `false` | Compile or validate without committing. A top-level key only: a `dry_run` key inside `parameters` answers 400 with "dry_run is a top-level request key. Move it out of parameters." |
 | `units` | `object` or `"project"` | No | canonical | Per-kind unit map or `"project"`; see the units contract |
-| `expected_document` | `string` | No | — | Title or path the request expects to act on; a mismatch refuses the command before it runs |
+| `expected_document` | `string` | No | — | Title or path the request expects to act on; a mismatch refuses the command before it runs. With `require_expected_document` on, every write must carry it |
 
 The table above is the complete legal key list. Any other top-level key
 fails the request with 400 and names the key, so a misspelling such as
@@ -148,6 +148,7 @@ The unredacted text is kept in the bridge log under `command_failed`.
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
 | `timeout_seconds` | `int` | `180` | Command timeout in seconds |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
+| `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true` |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
 | `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |

@@ -7,7 +7,7 @@ using System.IO;
 
 namespace RevitCliBridge.Handlers.Documents
 {
-    public class DocOpenHandler : BridgeCommandBase
+    public class DocOpenHandler : BridgeCommandBase, IDocumentEstablishingCommand
     {
         public override string CommandName => "doc_open";
         public override string Description => "Opens a Revit document (.rvt, .rte, .rfa)";

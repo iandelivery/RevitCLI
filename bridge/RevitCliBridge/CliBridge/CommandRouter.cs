@@ -153,6 +153,18 @@ namespace RevitCliBridge
                     active?.Title, active?.PathName).ToJson();
             }
 
+            if (CliBridgeConfigLoader.Config.RequireExpectedDocument
+                && string.IsNullOrEmpty(queuedCommand.ExpectedDocument)
+                && handler is not IReadOnlyCommand
+                && handler is not IDocumentEstablishingCommand)
+            {
+                CliLogger.Warn("document_unconfirmed",
+                    ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command));
+                return CommandResponse.Error(queuedCommand.TaskId,
+                    $"Command '{queuedCommand.Command}' modifies the document but the request named no expected_document. " +
+                    "Pass --expect-document <title or path> from document_info, or set require_expected_document to false.").ToJson();
+            }
+
             queuedCommand.ProgressReporter =
                 (percent, message) => TaskRegistry.SetProgress(queuedCommand.TaskId, percent, message);
 

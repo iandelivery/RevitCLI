@@ -12,6 +12,7 @@ Plugin SDK for [RevitCliBridge](https://github.com/iandelivery/RevitCLI) — imp
 | `CommandParamSchema` | Parameter metadata (type, required, default, enum values, deprecation, sensitive, unit kind) published via the schema endpoint. |
 | `CommandDef` / `CommandSchema` | Models of the `GET /api/commands` schema response. |
 | `IViewPolicyCommand` | Optional capability: declares the `ViewPolicy` a command's view parameter is gated by. The bridge publishes it as `eligible_view_types` in the schema. |
+| `IDocumentEstablishingCommand` | Optional capability: declares that a command establishes which document is active, such as opening one. While `require_expected_document` is on, commands carrying neither it nor `IReadOnlyCommand` must name the active document in `expected_document`. |
 | `ViewPolicy` / `ViewEligibility` | Revit-free view guard. `ViewEligibility.Evaluate(policy, ViewFacts)` is the check; `EligibleViewTypes` derives the schema list from it. |
 | `ParamAttribute` + `ParameterBinder` | Typed binding from the raw parameters dictionary to a POCO (`Bind<T>`); throws `MissingParameterException` / `ParameterTypeException`. |
 | `PagedResult<T>` + `PagedResultBuilder` | Paging helper (`limit`/`offset` parsing and range checks, `total_count`, `has_more`). |
