@@ -313,5 +313,36 @@ namespace RevitCliBridge.Tests
         {
             Assert.Equal("not json", CommandResponse.MarkDryRun("not json"));
         }
+
+        [Fact]
+        public void IsError_IsTrueForEveryErrorFactory()
+        {
+            var rejection = new ViewRejectionInfo(ViewRejectionKind.Product, ViewRejection.Template,
+                ViewPolicy.AnyPrintableView, new[] { "FloorPlan" });
+
+            Assert.True(CommandResponse.IsError(CommandResponse.Error("t", "boom").ToJson()));
+            Assert.True(CommandResponse.IsError(CommandResponse.ViewRejected("t", "refused", rejection).ToJson()));
+            Assert.True(CommandResponse.IsError(CommandResponse.DocumentMismatched("t", "A.rvt", "B", null).ToJson()));
+        }
+
+        [Fact]
+        public void IsError_IsFalseForSuccessWhateverDataHolds()
+        {
+            var json = CommandResponse.Success("t", new { status = "error", message = "boom" }).ToJson();
+
+            Assert.False(CommandResponse.IsError(json));
+            Assert.False(CommandResponse.IsError(CommandResponse.Success("t", null, "ok").ToJson()));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("not json")]
+        [InlineData("[{\"status\":\"error\"}]")]
+        [InlineData("42")]
+        public void IsError_IsFalseForTextThatIsNotAJsonObject(string? json)
+        {
+            Assert.False(CommandResponse.IsError(json));
+        }
     }
 }

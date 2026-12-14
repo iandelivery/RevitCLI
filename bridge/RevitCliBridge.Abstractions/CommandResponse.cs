@@ -112,6 +112,24 @@ namespace RevitCliBridge.Abstractions
             };
 
         /// <summary>
+        /// Reports whether serialized response text is an error: its top-level
+        /// <c>status</c> is <c>error</c>. Text that is null or not a JSON
+        /// object is not an error, so a handler's plain-text result counts as
+        /// a success. The task registry and the metrics use this one rule.
+        /// </summary>
+        public static bool IsError(string? json)
+        {
+            try
+            {
+                return json is not null && JObject.Parse(json)?["status"]?.ToString() == "error";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Marks a successful response as the result of a dry run by
         /// setting <c>data.dry_run</c> to true. A response without
         /// <c>data</c> gains <c>data</c> with that one key. An error

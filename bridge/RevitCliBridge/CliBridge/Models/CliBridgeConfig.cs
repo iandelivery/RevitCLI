@@ -12,6 +12,16 @@ namespace RevitCliBridge.Models
     public class CliBridgeConfig
     {
         /// <summary>
+        /// Default of <see cref="MaxRequestBodySizeBytes"/>: 10 MiB.
+        /// </summary>
+        public const long DefaultMaxRequestBodySizeBytes = 10L * 1024 * 1024;
+
+        /// <summary>
+        /// Default of <see cref="MaxPageSizeBytes"/>: 4 MiB.
+        /// </summary>
+        public const long DefaultMaxPageSizeBytes = 4L * 1024 * 1024;
+
+        /// <summary>
         /// Schema version for future config format migrations.
         /// Current version: 1.
         /// </summary>
@@ -82,20 +92,22 @@ namespace RevitCliBridge.Models
         /// <summary>
         /// Maximum size, in bytes, of an incoming HTTP request body.
         /// Requests larger than this are rejected with HTTP 413.
-        /// Default: 10 MiB.
+        /// Default: 10 MiB. The loader replaces a value of 0 or less with
+        /// the default.
         /// </summary>
         [JsonProperty("max_request_body_size_bytes")]
-        public long MaxRequestBodySizeBytes { get; set; } = 10L * 1024 * 1024;
+        public long MaxRequestBodySizeBytes { get; set; }
 
         /// <summary>
         /// Maximum weight, in bytes, of the serialized rows in one page of a
         /// paged command. Rows are dropped from the end of the page while the
         /// page is heavier, and the response sets has_more. The first row of a
         /// page always stays.
-        /// Default: 4 MiB.
+        /// Default: 4 MiB. The loader replaces a value of 0 or less with
+        /// the default.
         /// </summary>
         [JsonProperty("max_page_size_bytes")]
-        public long MaxPageSizeBytes { get; set; } = 4L * 1024 * 1024;
+        public long MaxPageSizeBytes { get; set; }
 
         /// <summary>
         /// API key for authenticating CLI requests. When non-empty, all
@@ -139,7 +151,8 @@ namespace RevitCliBridge.Models
             TaskRetentionSeconds = 900;
             AllowRawExecution = true;
             AutoPort = true;
-            MaxRequestBodySizeBytes = 10L * 1024 * 1024;
+            MaxRequestBodySizeBytes = DefaultMaxRequestBodySizeBytes;
+            MaxPageSizeBytes = DefaultMaxPageSizeBytes;
         }
     }
 
@@ -173,9 +186,38 @@ namespace RevitCliBridge.Models
 
                     var loadedConfig = JsonConvert.DeserializeObject<CliBridgeConfig>(File.ReadAllText(configPath));
                     _config = loadedConfig ?? new CliBridgeConfig();
+                    ValidateSizeLimits(_config);
                     EnsureApiKey(_config, configPath);
                     return _config;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Replaces a non-positive <see cref="CliBridgeConfig.MaxPageSizeBytes"/>
+        /// or <see cref="CliBridgeConfig.MaxRequestBodySizeBytes"/> with its
+        /// default and logs a warning that names the key and the replaced
+        /// value. A page budget that is not positive keeps one row per page,
+        /// and a request budget that is not positive answers 413 to every body.
+        /// </summary>
+        public static void ValidateSizeLimits(CliBridgeConfig config)
+        {
+            if (config.MaxPageSizeBytes <= 0)
+            {
+                CliLogger.Warn("config_value_invalid",
+                    ("key", "max_page_size_bytes"),
+                    ("value", config.MaxPageSizeBytes),
+                    ("fallback", CliBridgeConfig.DefaultMaxPageSizeBytes));
+                config.MaxPageSizeBytes = CliBridgeConfig.DefaultMaxPageSizeBytes;
+            }
+
+            if (config.MaxRequestBodySizeBytes <= 0)
+            {
+                CliLogger.Warn("config_value_invalid",
+                    ("key", "max_request_body_size_bytes"),
+                    ("value", config.MaxRequestBodySizeBytes),
+                    ("fallback", CliBridgeConfig.DefaultMaxRequestBodySizeBytes));
+                config.MaxRequestBodySizeBytes = CliBridgeConfig.DefaultMaxRequestBodySizeBytes;
             }
         }
 
