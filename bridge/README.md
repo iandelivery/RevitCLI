@@ -139,8 +139,8 @@ The CLI client uses these registry files to discover and connect to specific ins
 | Method | Path | Function |
 |--------|------|----------|
 | POST | `/api/execute` | Execute a command (sync, async, or SSE mode) |
-| GET | `/api/task` | List all tasks (latest 50) |
-| GET | `/api/task/{task_id}` | Query task status & result |
+| GET | `/api/task` | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
+| GET | `/api/task/{task_id}` | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
 | GET | `/api/status` | Server status |
 | GET | `/api/health` | Health check |
 | GET | `/api/identity` | Instance identity (version, PID, port) |

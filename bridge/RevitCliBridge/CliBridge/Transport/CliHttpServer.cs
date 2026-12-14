@@ -4,6 +4,7 @@ using Autodesk.Revit.DB;
 using RevitCliBridge.Abstractions;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -28,6 +29,11 @@ namespace RevitCliBridge.Transport
         private SseExecuteHandler? _sseHandler;
 
         private static readonly SemaphoreSlim _concurrencyLimiter = new SemaphoreSlim(10, 10);
+
+        /// <summary>
+        /// Upper bound of <c>?wait=N</c> on the task status endpoints, in seconds.
+        /// </summary>
+        private const int MaxTaskWaitSeconds = 60;
 
         private int _revitVersion;
         private int _processId;
@@ -189,12 +195,16 @@ namespace RevitCliBridge.Transport
                 }
                 else if (path == "/api/task" && request.HttpMethod == "GET")
                 {
-                    await HandleTaskListRequestAsync(response);
+                    var requestIdFilter = request.QueryString["request_id"];
+                    if (string.IsNullOrEmpty(requestIdFilter))
+                        await HandleTaskListRequestAsync(response);
+                    else
+                        await HandleTaskByRequestIdAsync(requestIdFilter, request, response);
                 }
                 else if (path.StartsWith("/api/task/") && request.HttpMethod == "GET")
                 {
                     var taskId = path.Substring("/api/task/".Length);
-                    await HandleCliTaskStatusRequestAsync(taskId, response);
+                    await HandleCliTaskStatusRequestAsync(taskId, request, response);
                 }
                 else if (path == "/api/status" && request.HttpMethod == "GET")
                 {
@@ -393,7 +403,7 @@ namespace RevitCliBridge.Transport
             }
         }
 
-        private async Task HandleCliTaskStatusRequestAsync(string taskId, HttpListenerResponse response)
+        private async Task HandleCliTaskStatusRequestAsync(string taskId, HttpListenerRequest request, HttpListenerResponse response)
         {
             var task = TaskRegistry.GetTask(taskId);
             if (task == null)
@@ -402,13 +412,76 @@ namespace RevitCliBridge.Transport
                 await HttpIo.WriteJsonResponseAsync(response, new
                 {
                     error = $"Task '{taskId}' not found.",
-                    hint = $"Finished tasks are kept for {CliBridgeConfigLoader.Config.TaskRetentionSeconds} seconds; " +
-                           $"failed and timed-out tasks for {TaskRegistry.FailedTaskRetentionSeconds} seconds."
+                    hint = TaskRetentionHint()
                 });
                 return;
             }
 
-            await HttpIo.WriteJsonResponseAsync(response, BuildTaskStatusPayload(task));
+            await WriteTaskStatusAsync(task, request, response);
+        }
+
+        private async Task HandleTaskByRequestIdAsync(string requestId, HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var task = TaskRegistry.FindByRequestId(requestId);
+            if (task == null)
+            {
+                response.StatusCode = 404;
+                await HttpIo.WriteJsonResponseAsync(response, new
+                {
+                    error = $"No task holds request_id '{requestId}'.",
+                    hint = TaskRetentionHint()
+                });
+                return;
+            }
+
+            await WriteTaskStatusAsync(task, request, response);
+        }
+
+        private static string TaskRetentionHint() =>
+            $"Finished tasks are kept for {CliBridgeConfigLoader.Config.TaskRetentionSeconds} seconds; " +
+            $"failed and timed-out tasks for {TaskRegistry.FailedTaskRetentionSeconds} seconds.";
+
+        /// <summary>
+        /// Writes a task's status payload. With <c>?wait=N</c>, an integer from
+        /// 0 to <see cref="MaxTaskWaitSeconds"/>, the HTTP thread waits up to N
+        /// seconds for the task's next outcome and then reads the task again.
+        /// The wait observes the completion sources the Revit thread signals,
+        /// so it holds no Revit object. The payload gains <c>waited_seconds</c>
+        /// and, when the outcome is still open after the wait,
+        /// <c>still_waiting: true</c>.
+        /// </summary>
+        private static async Task WriteTaskStatusAsync(TaskInfo task, HttpListenerRequest request, HttpListenerResponse response)
+        {
+            string? rawWait = request.QueryString["wait"];
+            if (rawWait is null)
+            {
+                await HttpIo.WriteJsonResponseAsync(response, BuildTaskStatusPayload(task));
+                return;
+            }
+
+            if (!int.TryParse(rawWait, out int waitSeconds))
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new
+                {
+                    error = $"Invalid request: wait must be an integer from 0 to {MaxTaskWaitSeconds}."
+                });
+                return;
+            }
+
+            waitSeconds = Math.Max(0, Math.Min(MaxTaskWaitSeconds, waitSeconds));
+            var sw = Stopwatch.StartNew();
+            var signal = TaskStateMachine.OutcomeSignal(task);
+            if (waitSeconds > 0 && signal is not null)
+            {
+                await Task.WhenAny(signal, Task.Delay(TimeSpan.FromSeconds(waitSeconds)));
+            }
+
+            var payload = BuildTaskStatusPayload(task);
+            payload["waited_seconds"] = Math.Round(sw.Elapsed.TotalSeconds, 1);
+            if (TaskStateMachine.OutcomeSignal(task) is not null)
+                payload["still_waiting"] = true;
+            await HttpIo.WriteJsonResponseAsync(response, payload);
         }
 
         /// <summary>

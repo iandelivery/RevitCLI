@@ -383,6 +383,83 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void OutcomeSignal_PendingOrRunningTask_IsTheCompletionSource()
+        {
+            var pending = NewTask();
+            var running = NewTask("task-2");
+            TaskStateMachine.SetRunning(running);
+
+            Assert.Same(pending.Tcs.Task, TaskStateMachine.OutcomeSignal(pending));
+            Assert.Same(running.Tcs.Task, TaskStateMachine.OutcomeSignal(running));
+        }
+
+        [Fact]
+        public void OutcomeSignal_TimedOutTaskWithoutLateOutcome_IsTheLateOutcomeSignal()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{}");
+
+            Assert.Same(task.LateOutcomeTcs.Task, TaskStateMachine.OutcomeSignal(task));
+        }
+
+        [Fact]
+        public void OutcomeSignal_TimedOutTaskWithLateOutcome_IsNull()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{}");
+
+            TaskStateMachine.SetSkipped(task);
+
+            Assert.Null(TaskStateMachine.OutcomeSignal(task));
+        }
+
+        [Fact]
+        public void OutcomeSignal_CompletedOrFailedTask_IsNull()
+        {
+            var completed = NewTask();
+            TaskStateMachine.SetCompleted(completed, "{}");
+            var failed = NewTask("task-2");
+            TaskStateMachine.SetFailed(failed, "{}");
+
+            Assert.Null(TaskStateMachine.OutcomeSignal(completed));
+            Assert.Null(TaskStateMachine.OutcomeSignal(failed));
+        }
+
+        [Fact]
+        public void SetSkipped_AfterSetTimeout_CompletesTheLateOutcomeSignal()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{}");
+            Assert.False(task.LateOutcomeTcs.Task.IsCompleted);
+
+            TaskStateMachine.SetSkipped(task);
+
+            Assert.True(task.LateOutcomeTcs.Task.IsCompleted);
+        }
+
+        [Fact]
+        public void SetCompleted_AfterSetTimeout_CompletesTheLateOutcomeSignal()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{}");
+
+            TaskStateMachine.SetCompleted(task, "{}");
+
+            Assert.True(task.LateOutcomeTcs.Task.IsCompleted);
+        }
+
+        [Fact]
+        public void SetCompleted_AfterSetFailed_LeavesTheLateOutcomeSignalOpen()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetFailed(task, "{}");
+
+            TaskStateMachine.SetCompleted(task, "{}");
+
+            Assert.False(task.LateOutcomeTcs.Task.IsCompleted);
+        }
+
+        [Fact]
         public void Lifecycle_TimestampOrdering_StartedBeforeCompleted()
         {
             var task = NewTask();

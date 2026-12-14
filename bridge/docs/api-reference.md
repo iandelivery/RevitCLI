@@ -9,8 +9,8 @@
 | Method | Path | Auth | Function |
 |------|------|:----:|------|
 | POST | `/api/execute` | ✓ | Execute a command (sync, async, or SSE) |
-| GET  | `/api/task/{task_id}` | ✓ | Query task status & result |
-| GET  | `/api/task` | ✓ | List all tasks (latest 50) |
+| GET  | `/api/task/{task_id}` | ✓ | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
+| GET  | `/api/task` | ✓ | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
 | GET  | `/api/health` | — | Health check (public) |
@@ -59,6 +59,42 @@ indicates each handler's version.
 A command counts under `total_errors` and `by_command.<name>.errors`
 when its response has `status: "error"`. That is the rule that marks a task
 `failed`, so an envelope error such as `limit=999999` is an error in both.
+
+## Task Status — `GET /api/task/{task_id}` and `GET /api/task?request_id=<id>`
+
+```json
+{
+  "task_id": "abc-123",
+  "request_id": "req-7",
+  "command": "create_walls",
+  "status": "timeout",
+  "progress": 100,
+  "started_at": "2026-12-14T10:00:00.0000000+08:00",
+  "completed_at": "2026-12-14T10:03:00.0000000+08:00",
+  "result": { "task_id": "abc-123", "status": "error", "message": "Revit API execution timed out." },
+  "late_outcome": { "status": "completed", "result": { "task_id": "abc-123", "status": "success", "message": "Success" } },
+  "waited_seconds": 12.4
+}
+```
+
+Both paths answer the same payload. `request_id` is the `X-Request-Id` the
+execute request carried. A missing task answers 404.
+
+`?wait=N`, an integer from 0 to 60, holds the request open on the HTTP thread
+until the task's next outcome or N seconds, whichever comes first. The wait
+reads the signal the Revit thread sets and holds no Revit object. With `wait`
+the payload gains `waited_seconds`, and `still_waiting: true` when the wait
+ended first.
+
+`status` is `pending`, `running`, `completed`, `failed` or `timeout`. A timed-out
+task keeps `status: "timeout"` and reports what Revit did afterwards in
+`late_outcome`:
+
+| `late_outcome.status` | Meaning | Next step |
+|---|---|---|
+| `skipped` | Revit never started the command | Send the request again |
+| `completed` or `failed` | Revit finished after the timeout | Read `late_outcome.result` |
+| absent | Still running, or unknown | Read the model back before you resend |
 
 ## Request Model — `RevitCommandInput`
 

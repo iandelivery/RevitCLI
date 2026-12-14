@@ -84,9 +84,21 @@ namespace RevitCliBridge.Tasks
         {
             lock (_lock)
             {
-                if (_status == CliTaskStatus.Timeout) _lateOutcomeJson = json;
+                if (_status != CliTaskStatus.Timeout) return;
+                _lateOutcomeJson = json;
             }
+            LateOutcomeTcs.TrySetResult(true);
         }
+
+        /// <summary>
+        /// Completes once a timed-out task records its late outcome. A caller
+        /// that waits on it holds no Revit object, so an HTTP thread may wait.
+        /// Continuations run asynchronously, so no waiter runs on the Revit
+        /// thread that records the outcome.
+        /// </summary>
+        [JsonIgnore]
+        public TaskCompletionSource<bool> LateOutcomeTcs { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         [JsonProperty("created_at")]
         public DateTime CreatedAt { get; set; }
