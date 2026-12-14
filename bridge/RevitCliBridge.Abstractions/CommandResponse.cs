@@ -81,8 +81,18 @@ namespace RevitCliBridge.Abstractions
                 ErrorDetails = errorDetails is null ? null : ErrorSanitizer.Sanitize(errorDetails)
             };
 
+        /// <summary>
+        /// Refusal for a command whose view the policy rejected. The message
+        /// passes through <see cref="ErrorSanitizer"/> like <see cref="Error"/>;
+        /// the <c>rejection</c> object carries no free text.
+        /// </summary>
         public static CommandResponse ViewRejected(string taskId, string message, ViewRejectionInfo rejection) =>
-            new CommandResponse { TaskId = taskId, Status = "error", Message = message, Rejection = rejection };
+            new CommandResponse
+            {
+                TaskId = taskId, Status = "error",
+                Message = ErrorSanitizer.Sanitize(message),
+                Rejection = rejection
+            };
 
         /// <summary>
         /// Refusal for a request whose expected_document matches neither the

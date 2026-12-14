@@ -268,7 +268,7 @@ namespace RevitCliBridge.Transport
                     try
                     {
                         context.Response.StatusCode = 500;
-                        await HttpIo.WriteJsonResponseAsync(context.Response, new { error = ex.Message });
+                        await HttpIo.WriteJsonResponseAsync(context.Response, new { error = ErrorSanitizer.Sanitize(ex.Message) });
                     }
                     catch { }
                 }
@@ -590,7 +590,7 @@ namespace RevitCliBridge.Transport
             catch (Exception ex)
             {
                 response.StatusCode = 400;
-                await HttpIo.WriteJsonResponseAsync(response, new { error = $"Invalid request: {ex.Message}" });
+                await HttpIo.WriteJsonResponseAsync(response, new { error = ErrorSanitizer.Sanitize($"Invalid request: {ex.Message}") });
             }
         }
 
@@ -651,7 +651,7 @@ namespace RevitCliBridge.Transport
             catch (Exception ex)
             {
                 response.StatusCode = 400;
-                await HttpIo.WriteJsonResponseAsync(response, new { error = $"Invalid request: {ex.Message}" });
+                await HttpIo.WriteJsonResponseAsync(response, new { error = ErrorSanitizer.Sanitize($"Invalid request: {ex.Message}") });
             }
         }
 
@@ -714,7 +714,7 @@ namespace RevitCliBridge.Transport
             {
                 CliLogger.Error($"Error generating llms.txt: {ex.Message}");
                 response.StatusCode = 500;
-                await HttpIo.WriteJsonResponseAsync(response, new { error = $"Failed to generate llms.txt: {ex.Message}" });
+                await HttpIo.WriteJsonResponseAsync(response, new { error = ErrorSanitizer.Sanitize($"Failed to generate llms.txt: {ex.Message}") });
             }
         }
 
@@ -773,7 +773,7 @@ namespace RevitCliBridge.Transport
             {
                 CliLogger.Error($"Error listing documents: {ex.Message}");
                 response.StatusCode = 500;
-                await HttpIo.WriteJsonResponseAsync(response, new { error = $"Failed to list documents: {ex.Message}" });
+                await HttpIo.WriteJsonResponseAsync(response, new { error = ErrorSanitizer.Sanitize($"Failed to list documents: {ex.Message}") });
             }
         }
 
