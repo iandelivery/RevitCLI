@@ -92,8 +92,11 @@ namespace RevitCliBridge.Models
         /// while it commits. <c>suppress</c> (default) deletes every warning,
         /// resolves every error and commits. <c>rollback</c> rolls the
         /// transaction back instead and the command answers an error that
-        /// names the texts. The value ignores case; any other value falls
-        /// back to <c>suppress</c> when the config loads.
+        /// names the texts, unless the warning was already in the document
+        /// before the transaction. The value ignores case. A null or empty
+        /// value is the default; any other value falls back to
+        /// <c>rollback</c> when the config loads, because nobody writes the
+        /// key to get the default.
         /// </summary>
         [JsonProperty("warning_policy")]
         public string WarningPolicy { get; set; } = DefaultWarningPolicy;
@@ -246,23 +249,30 @@ namespace RevitCliBridge.Models
         }
 
         /// <summary>
-        /// Replaces a <see cref="CliBridgeConfig.WarningPolicy"/> that is
-        /// neither <c>suppress</c> nor <c>rollback</c> (case-insensitive)
-        /// with <c>suppress</c> and logs a warning that names the key and the
-        /// replaced value. A misspelled policy would otherwise read as the
-        /// default without a trace.
+        /// Normalizes <see cref="CliBridgeConfig.WarningPolicy"/>. A null,
+        /// empty or whitespace value is the default, <c>suppress</c>, set
+        /// silently. A value that is neither <c>suppress</c> nor
+        /// <c>rollback</c> (case-insensitive) is a misspelling of the only
+        /// non-default choice, so it resolves to <c>rollback</c> and logs
+        /// a warning that names the key and the replaced value.
         /// </summary>
         public static void ValidateWarningPolicy(CliBridgeConfig config)
         {
-            if (string.Equals(config.WarningPolicy, CliBridgeConfig.DefaultWarningPolicy, StringComparison.OrdinalIgnoreCase)
+            var policy = config.WarningPolicy;
+            if (string.IsNullOrWhiteSpace(policy))
+            {
+                config.WarningPolicy = CliBridgeConfig.DefaultWarningPolicy;
+                return;
+            }
+            if (string.Equals(policy, CliBridgeConfig.DefaultWarningPolicy, StringComparison.OrdinalIgnoreCase)
                 || config.RollbackOnFailures)
                 return;
 
             CliLogger.Warn("config_value_invalid",
                 ("key", "warning_policy"),
-                ("value", config.WarningPolicy),
-                ("fallback", CliBridgeConfig.DefaultWarningPolicy));
-            config.WarningPolicy = CliBridgeConfig.DefaultWarningPolicy;
+                ("value", policy),
+                ("fallback", "rollback"));
+            config.WarningPolicy = "rollback";
         }
 
         /// <summary>

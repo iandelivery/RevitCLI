@@ -169,7 +169,10 @@ response becomes an error, so the client exits 4:
   "message": "Rolled back by warning_policy=rollback: 1 warning(s): Room is not in a properly enclosed region" }
 ```
 A repeated text is listed once and counted once. The `command_executed` line
-carries the texts as `rollback_failures=N rollback_texts=…`. A handler that
+carries the texts as `rollback_failures=N rollback_texts=…`. A warning the
+document already carried is not posted again when the command touches its
+element (measured on Revit 2019), so only failures the command raises roll
+it back. A handler that
 noticed the rollback itself and answered an error keeps its own response.
 `--dry-run` rolls back as before and never reaches the policy.
 
@@ -204,7 +207,7 @@ noticed the rollback itself and answered an error keeps its own response.
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
-| `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive; any other value falls back to `suppress` at load. A write touching an element with an older warning rolls back too, because there is no pre-transaction baseline. Restart required |
+| `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` at load. Restart required |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
 | `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |
@@ -214,7 +217,8 @@ noticed the rollback itself and answered an error keeps its own response.
 normalizes three keys. A `max_page_size_bytes` or
 `max_request_body_size_bytes` of 0 or less falls back to its default, and a
 `warning_policy` that is neither `suppress` nor `rollback` falls back to
-`suppress`; each logs `config_value_invalid` with the key and the replaced
+`rollback` (a null or empty value is the default, `suppress`); each logs
+`config_value_invalid` with the key and the replaced
 value. Every other key is
 deserialized into the class and kept as written. Invalid JSON or a wrong JSON
 type is the only load failure. A key that the file omits keeps the default in

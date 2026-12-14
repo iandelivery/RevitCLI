@@ -98,9 +98,22 @@ namespace RevitCliBridge.Tests
         [Theory]
         [InlineData("strict")]
         [InlineData(" roll back ")]
+        [InlineData("rollbak")]
+        public void ValidateWarningPolicy_MisspelledValue_ResolvesToRollback(string policy)
+        {
+            var config = new CliBridgeConfig { WarningPolicy = policy };
+
+            CliBridgeConfigLoader.ValidateWarningPolicy(config);
+
+            Assert.Equal("rollback", config.WarningPolicy);
+            Assert.True(config.RollbackOnFailures);
+        }
+
+        [Theory]
         [InlineData("")]
+        [InlineData("   ")]
         [InlineData(null)]
-        public void ValidateWarningPolicy_UnknownValue_FallsBackToSuppress(string? policy)
+        public void ValidateWarningPolicy_BlankValue_IsTheDefault(string? policy)
         {
             var config = new CliBridgeConfig { WarningPolicy = policy! };
 
