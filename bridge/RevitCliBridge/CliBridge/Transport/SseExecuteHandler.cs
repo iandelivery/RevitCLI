@@ -88,6 +88,18 @@ namespace RevitCliBridge.Transport
             response.Headers.Add("X-Accel-Buffering", "no");
             response.StatusCode = 200;
 
+            try
+            {
+                await HttpIo.WriteSseEventAsync(response.OutputStream, "accepted",
+                    JsonConvert.SerializeObject(new { task_id = input.TaskId, status = "pending", command = input.Command }));
+            }
+            catch (Exception)
+            {
+                CliLogger.Warn("sse_client_gone_before_enqueue",
+                    ("request_id", requestId), ("task_id", input.TaskId));
+                return;
+            }
+
             var taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command);
             taskInfo.RequestId = requestId;
 
@@ -107,18 +119,6 @@ namespace RevitCliBridge.Transport
                     sseCts.Cancel();
                 }
             };
-
-            try
-            {
-                await HttpIo.WriteSseEventAsync(response.OutputStream, "accepted",
-                    JsonConvert.SerializeObject(new { task_id = input.TaskId, status = "pending", command = input.Command }));
-            }
-            catch (Exception)
-            {
-                clientDisconnected = true;
-                taskInfo.ClearSseSubscribers();
-                return;
-            }
 
             var queuedCommand = new QueuedCommand
             {

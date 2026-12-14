@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 
 namespace RevitCliBridge.Tasks
 {
@@ -123,6 +124,22 @@ namespace RevitCliBridge.Tasks
         {
             if (task is null) return;
             task.SetLateOutcome("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}");
+        }
+
+        /// <summary>
+        /// The task that completes when <paramref name="task"/> next records an
+        /// outcome, or null when nothing is left to wait for. A pending or
+        /// running task completes at its terminal transition. A timed-out task
+        /// completes when a late outcome is recorded. A completed task, a
+        /// failed task, and a timed-out task that already holds a late outcome
+        /// return null.
+        /// </summary>
+        public static Task? OutcomeSignal(TaskInfo task)
+        {
+            if (task.Status is CliTaskStatus.Completed or CliTaskStatus.Failed) return null;
+            if (task.Status == CliTaskStatus.Timeout)
+                return task.LateOutcomeJson is null ? task.LateOutcomeTcs.Task : null;
+            return task.Tcs.Task;
         }
 
         private static string LateJson(string status, string json)
