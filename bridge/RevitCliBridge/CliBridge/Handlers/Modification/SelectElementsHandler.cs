@@ -8,23 +8,30 @@ using RevitCliBridge.Abstractions;
 namespace RevitCliBridge.Handlers.Modification
 {
     /// <summary>
-    /// Gets or sets the selected elements in Revit.
-    /// Supports retrieving current selection or setting selection by element ID list.
+    /// Sets the selected elements in Revit by element ID list, or reads the
+    /// current selection when no ID is given. The read path duplicates
+    /// get_selected_elements and is deprecated; data.mode tells the two apart.
     /// </summary>
     public class SelectElementsHandler : PaginatedQueryHandler<object>
     {
         public override string CommandName => "select_elements";
-        public override string Description => "Gets or sets the selected elements in Revit";
+        public override string Description => "Selects elements by ID. Without element_ids, returns the current selection (deprecated read path: use get_selected_elements)";
         public override string Category => "UI";
 
         protected override string ItemsProperty => "elements";
 
         protected override string SuccessMessage(Dictionary<string, object> result, int count) =>
-            (int)result["total_count"] == 0 ? "No elements selected." : $"Retrieved {count} selected elements.";
+            (int)result["total_count"] == 0
+                ? "No elements selected."
+                : PagedResultBuilder.WithPageNote($"Retrieved {count} selected elements.", count, (int)result["total_count"], "elements");
+
+        protected override void MergeExtraFields(Dictionary<string, object> result,
+            IReadOnlyList<object> allRows, Dictionary<string, object> parameters) =>
+            result["mode"] = "get";
 
         protected override CommandParamSchema[] BaseParameters => new[]
         {
-            new CommandParamSchema { Name = "element_ids", Type = "int[]", Required = false, Description = "Element IDs to select (omit to get current selection)" }
+            new CommandParamSchema { Name = "element_ids", Type = "int[]", Required = false, Description = "Element IDs to select (omit to read the current selection; that read path is deprecated, use get_selected_elements)" }
         };
 
         public override string[] Examples => new[]
@@ -80,6 +87,7 @@ namespace RevitCliBridge.Handlers.Modification
 
             var result = new
             {
+                mode = "set",
                 selected_count = idsToSelect.Count,
                 element_ids = idsToSelect.Select(id => ElementIdCompat.ValueOf(id)).ToArray()
             };

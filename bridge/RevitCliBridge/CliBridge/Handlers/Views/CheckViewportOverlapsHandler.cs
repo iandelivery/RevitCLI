@@ -21,7 +21,7 @@ namespace RevitCliBridge.Handlers.Views
             };
 
         public override string CommandName => "check_viewport_overlaps";
-        public override string Description => "Reports which viewports on a sheet overlap each other, with the overlap rectangle and area in the request units; box overlap does not prove the drawn contents overlap";
+        public override string Description => "Reports which viewports on a sheet overlap each other, with the overlap rectangle and area in the request units; box overlap does not prove the drawn contents overlap. viewport_count, overlap_count and has_overlaps cover every compared viewport and stay the same on every page; total_count is the full row count";
         public override string Category => "Query";
         public override IReadOnlyDictionary<string, string> ResponseFieldKinds => FieldKinds;
 
@@ -88,9 +88,10 @@ namespace RevitCliBridge.Handlers.Views
         {
             var overlaps = (int)result["overlap_count"];
             var pairs = overlaps == 1 ? "viewport pair overlaps" : "viewport pairs overlap";
-            return overlaps == 0
+            var message = overlaps == 0
                 ? $"No viewport boxes overlap on sheet {result["sheet_number"]}."
                 : $"{overlaps} {pairs} on sheet {result["sheet_number"]}.";
+            return PagedResultBuilder.WithPageNote(message, count, overlaps, "pairs");
         }
 
         private static ((int SheetId, ViewSheet Sheet, List<(Viewport Viewport, SheetRect Box)> Boxes)? Check, string? Error)

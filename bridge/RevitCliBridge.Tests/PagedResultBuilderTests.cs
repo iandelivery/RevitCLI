@@ -407,6 +407,20 @@ namespace RevitCliBridge.Tests
             Assert.True(result.HasMore);
         }
 
+        [Fact]
+        public void WithPageNote_OnAPartialPage_AppendsThePageSentence()
+        {
+            Assert.Equal("All 5 viewports sit inside. Page shows 2 of 5 viewports.",
+                PagedResultBuilder.WithPageNote("All 5 viewports sit inside.", 2, 5, "viewports"));
+        }
+
+        [Fact]
+        public void WithPageNote_WhenThePageHoldsEveryRow_ReturnsTheMessageUnchanged()
+        {
+            Assert.Equal("Done.", PagedResultBuilder.WithPageNote("Done.", 5, 5, "viewports"));
+            Assert.Equal("Nothing.", PagedResultBuilder.WithPageNote("Nothing.", 0, 0, "pairs"));
+        }
+
         private sealed class CountOnceEnumerable : IEnumerable<int>
         {
             private readonly IEnumerable<int> _inner;
