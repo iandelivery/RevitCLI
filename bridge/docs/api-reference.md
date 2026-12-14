@@ -56,6 +56,10 @@ indicates each handler's version.
 }
 ```
 
+A command counts under `total_errors` and `by_command.<name>.errors`
+when its response has `status: "error"`. That is the rule that marks a task
+`failed`, so an envelope error such as `limit=999999` is an error in both.
+
 ## Request Model — `RevitCommandInput`
 
 ```json
@@ -149,16 +153,19 @@ The unredacted text is kept in the bridge log under `command_failed`.
 | `timeout_seconds` | `int` | `180` | Command timeout in seconds |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
-| `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true` |
+| `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
 | `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |
 | `trusted_publishers` | `string[]?` | `[]` | Trusted cert subject CNs; empty = accept any valid signature |
 
 `CliBridgeConfigLoader.Config` uses double-check locking. The bridge loader
-checks no range. It deserializes the file into the class and keeps each value as
-written. Invalid JSON or a wrong JSON type is the only load failure. A key that
-the file omits keeps the default in the table or in `CliBridgeConfig`.
+checks the range of two keys only. A `max_page_size_bytes` or
+`max_request_body_size_bytes` of 0 or less falls back to its default and logs
+`config_value_invalid` with the key and the replaced value. Every other key is
+deserialized into the class and kept as written. Invalid JSON or a wrong JSON
+type is the only load failure. A key that the file omits keeps the default in
+the table or in `CliBridgeConfig`.
 
 The Go client keeps its own copy of this config for `configure`. That copy runs
 `Validate` on load and only logs a warning (`client/internal/config/config.go`).
@@ -168,8 +175,6 @@ start Revit (source-read):
 
 - `max_command_queue_size` of 0 or less answers 429 to every command, because
   the queue count is always at least 0.
-- `max_request_body_size_bytes` of 0 or less answers 413 to every request body
-  that declares a length above 0.
 - `timeout_seconds` of 0 on a request times the command out at once. The sync
   path answers HTTP 200 with `status: "error"`, the SSE path sends a `failed`
   event with `status: "timeout"`, and the client exits 3. The config value

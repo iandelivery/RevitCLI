@@ -1,6 +1,5 @@
 using Autodesk.Revit.UI;
 using System;
-using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 using RevitCliBridge.Hosting;
 
@@ -39,7 +38,7 @@ namespace RevitCliBridge.Tasks
                 try
                 {
                     resultJson = CommandRouter.Execute(app, queuedCommand);
-                    if (IsErrorResult(resultJson))
+                    if (CommandResponse.IsError(resultJson))
                         TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson);
                     else
                         TaskRegistry.SetCompleted(queuedCommand.TaskId, resultJson);
@@ -59,23 +58,6 @@ namespace RevitCliBridge.Tasks
             }
 
             TaskRegistry.CleanupOldTasks();
-        }
-
-        /// <summary>
-        /// Reports whether a handler result is a CommandResponse error
-        /// (top-level "status": "error"). Non-JSON results are treated as
-        /// successful — the shape is controlled by CommandResponse.ToJson.
-        /// </summary>
-        private static bool IsErrorResult(string resultJson)
-        {
-            try
-            {
-                return JObject.Parse(resultJson)?["status"]?.ToString() == "error";
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         public string GetName() => "AI_CLI_Command_Handler";

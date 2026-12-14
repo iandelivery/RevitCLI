@@ -85,6 +85,47 @@ namespace RevitCliBridge.Tests
             Assert.Equal(2048, round!.MaxPageSizeBytes);
         }
 
+        [Theory]
+        [InlineData("{\"max_page_size_bytes\": 0}")]
+        [InlineData("{\"max_page_size_bytes\": -1}")]
+        public void ValidateSizeLimits_NonPositiveMaxPageSizeBytes_FallsBackToFourMiB(string json)
+        {
+            var config = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>(json);
+            Assert.NotNull(config);
+            Assert.True(config!.MaxPageSizeBytes <= 0);
+
+            CliBridgeConfigLoader.ValidateSizeLimits(config);
+
+            Assert.Equal(4L * 1024 * 1024, config.MaxPageSizeBytes);
+            Assert.Equal(10L * 1024 * 1024, config.MaxRequestBodySizeBytes);
+        }
+
+        [Theory]
+        [InlineData("{\"max_request_body_size_bytes\": 0}")]
+        [InlineData("{\"max_request_body_size_bytes\": -1}")]
+        public void ValidateSizeLimits_NonPositiveMaxRequestBodySizeBytes_FallsBackToTenMiB(string json)
+        {
+            var config = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>(json);
+            Assert.NotNull(config);
+            Assert.True(config!.MaxRequestBodySizeBytes <= 0);
+
+            CliBridgeConfigLoader.ValidateSizeLimits(config);
+
+            Assert.Equal(10L * 1024 * 1024, config.MaxRequestBodySizeBytes);
+            Assert.Equal(4L * 1024 * 1024, config.MaxPageSizeBytes);
+        }
+
+        [Fact]
+        public void ValidateSizeLimits_KeepsAPositiveValueOfOne()
+        {
+            var config = new CliBridgeConfig { MaxPageSizeBytes = 1, MaxRequestBodySizeBytes = 1 };
+
+            CliBridgeConfigLoader.ValidateSizeLimits(config);
+
+            Assert.Equal(1, config.MaxPageSizeBytes);
+            Assert.Equal(1, config.MaxRequestBodySizeBytes);
+        }
+
         [Fact]
         public void Constructor_ApiKey_DefaultsToNull()
         {

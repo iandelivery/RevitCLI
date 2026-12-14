@@ -171,44 +171,47 @@ namespace RevitCliBridge
             var previousWarnings = WarningCapture.Current;
             var warnings = WarningCapture.Open();
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            bool success = true;
+            string resultJson;
             try
             {
                 if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
                 {
-                    success = false;
-                    return CommandResponse.Error(queuedCommand.TaskId,
+                    resultJson = CommandResponse.Error(queuedCommand.TaskId,
                         $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.").ToJson();
                 }
-
-                return handler.Handle(app, queuedCommand);
+                else
+                {
+                    resultJson = handler.Handle(app, queuedCommand);
+                }
             }
             catch (Exception ex)
             {
-                success = false;
                 var errorDetails = ex.ToString();
                 CliLogger.Error("command_failed",
                     ("command", queuedCommand.Command),
                     ("task_id", queuedCommand.TaskId),
                     ("error_details", errorDetails));
-                return CommandResponse.Error(
+                resultJson = CommandResponse.Error(
                     queuedCommand.TaskId,
                     $"Command '{queuedCommand.Command}' failed: {ex.Message}",
                     errorDetails).ToJson();
             }
             finally
             {
-                sw.Stop();
                 WarningCapture.Restore(previousWarnings);
-                MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
-                CliLogger.Info("command_executed",
-                    ("command", queuedCommand.Command),
-                    ("duration_ms", sw.ElapsedMilliseconds),
-                    ("status", success ? "success" : "error"),
-                    ("task_id", queuedCommand.TaskId),
-                    ("warnings", warnings.Count),
-                    ("warning_texts", string.Join(" | ", warnings.Distinct())));
             }
+
+            sw.Stop();
+            var success = !CommandResponse.IsError(resultJson);
+            MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
+            CliLogger.Info("command_executed",
+                ("command", queuedCommand.Command),
+                ("duration_ms", sw.ElapsedMilliseconds),
+                ("status", success ? "success" : "error"),
+                ("task_id", queuedCommand.TaskId),
+                ("warnings", warnings.Count),
+                ("warning_texts", string.Join(" | ", warnings.Distinct())));
+            return resultJson;
         }
 
         /// <summary>
