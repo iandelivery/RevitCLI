@@ -64,6 +64,15 @@ namespace RevitCliBridge.Models
         public bool ReadOnly { get; set; }
 
         /// <summary>
+        /// When true, the router refuses every command that does not carry
+        /// <c>IReadOnlyCommand</c> unless the request names the active
+        /// document in <c>expected_document</c>. Only <c>doc_open</c> is exempt,
+        /// because its target document is not open yet. Default: false.
+        /// </summary>
+        [JsonProperty("require_expected_document")]
+        public bool RequireExpectedDocument { get; set; }
+
+        /// <summary>
         /// Whether to auto-detect an available port based on the Revit version.
         /// When true, the bridge ignores the hardcoded Port value and uses PortAllocator instead.
         /// </summary>
