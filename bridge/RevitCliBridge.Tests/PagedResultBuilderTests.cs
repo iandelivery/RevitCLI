@@ -3,6 +3,7 @@ using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using Xunit;
 
 namespace RevitCliBridge.Tests
@@ -96,6 +97,33 @@ namespace RevitCliBridge.Tests
             Assert.True(PagedResultBuilder.TrimToByteBudget(page, 250));
 
             Assert.Single(page.Items);
+        }
+
+        [Theory]
+        [InlineData("plain ascii")]
+        [InlineData("汉字 mixed with ü and é")]
+        [InlineData("emoji 🚀 and a lone surrogate \uD800")]
+        public void TrimToByteBudget_WeighsExactlyTheSerializedRows_Utf8Bytes(string text)
+        {
+            object tiny = new { id = 1 };
+            object heavy = new
+            {
+                id = 2,
+                name = text,
+                point = new { x = 1.5, y = -2.25 },
+                tags = new[] { "a", text },
+                area = 12.3456789012345
+            };
+            var exact = Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(tiny))
+                + Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(heavy));
+
+            var whole = PagedResultBuilder.Build(new[] { tiny, heavy }, 2, 0);
+            Assert.False(PagedResultBuilder.TrimToByteBudget(whole, exact));
+            Assert.Equal(2, whole.Count);
+
+            var cut = PagedResultBuilder.Build(new[] { tiny, heavy }, 2, 0);
+            Assert.True(PagedResultBuilder.TrimToByteBudget(cut, exact - 1));
+            Assert.Single(cut.Items);
         }
 
         [Fact]
