@@ -59,7 +59,9 @@ accepted range, and the value received, and the client exits with code 4.
 A page is also cut when its rows weigh more than 4 MiB of JSON. A cut page
 answers `has_more: true`, and the next page starts at `offset + count`. The
 first row of a page always stays. The config key `max_page_size_bytes` sets
-the budget.
+the budget. The Go client prints one stderr line on a cut page, on the SSE
+path and on `task -ti <id>` alike: `has_more: true. Run again with --offset
+<offset+count> for the next page.`
 
 `get_elements`, `get_element_types`, `get_family_symbols`, `get_links`,
 `search_elements`, `get_ducts`, `get_duct_types`, `get_duct_system_types`,
