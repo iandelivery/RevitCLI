@@ -59,7 +59,7 @@ namespace RevitCliBridge.Handlers.Query
             return null;
         }
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             var collector = _viewId is not null
                 ? new FilteredElementCollector(doc, _viewId)
@@ -69,15 +69,14 @@ namespace RevitCliBridge.Handlers.Query
                 .OfClass(typeof(FamilyInstance))
                 .Cast<FamilyInstance>()
                 .Where(i => ElementIdCompat.ValueOf(i.Symbol.Id) == _symbolId)
-                .OrderBy(i => ElementIdCompat.ValueOf(i.Id))
-                .Select(i => (object)new
+                .Select(i => Row(ElementIdCompat.ValueOf(i.Id), new
                 {
                     element_id = ElementIdCompat.ValueOf(i.Id),
                     name = i.Name,
                     category = i.Category?.Name,
                     level_id = i.LevelId is { } levelId
                         ? ElementIdCompat.ValueOf(levelId) : -1
-                })
+                }))
                 .ToList();
         }
 

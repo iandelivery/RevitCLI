@@ -30,7 +30,7 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_family_symbols\", \"parameters\": { \"limit\": 100, \"offset\": 100 } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             string? familyName = HandlerUtilities.GetStringOrNull(parameters, "family_name");
             string? categoryStr = HandlerUtilities.GetStringOrNull(parameters, "category");
@@ -53,15 +53,13 @@ namespace RevitCliBridge.Handlers.Query
             }
 
             return symbols
-                .Select(s => new
+                .Select(s => Row(ElementIdCompat.ValueOf(s.Id), new
                 {
                     element_id = ElementIdCompat.ValueOf(s.Id),
                     family_name = s.Family.Name,
                     symbol_name = s.Name,
                     category = s.Category?.Name
-                })
-                .OrderBy(e => e.element_id)
-                .Select(e => (object)e);
+                }));
         }
     }
 }

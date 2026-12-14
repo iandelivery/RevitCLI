@@ -69,7 +69,7 @@ namespace RevitCliBridge.Handlers.Mechanical
             "{ \"command\": \"get_ducts\", \"parameters\": { \"shape\": \"round\", \"limit\": 100 } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
             int? systemTypeId = HandlerUtilities.GetIntOrNull(parameters, "system_type_id");
@@ -103,8 +103,7 @@ namespace RevitCliBridge.Handlers.Mechanical
             }
 
             return collector
-                .OrderBy(d => ElementIdCompat.ValueOf(d.Id))
-                .Select(d => DuctUtils.Default.Snapshot(d, doc))
+                .Select(d => Row(ElementIdCompat.ValueOf(d.Id), DuctUtils.Default.Snapshot(d, doc)))
                 .ToList();
         }
     }

@@ -56,7 +56,7 @@ namespace RevitCliBridge.Handlers.Query
             public double OriginX, OriginY, OriginZ;
         }
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             bool includeNested = HandlerUtilities.GetStringOrNull(parameters, "include_nested") is not null
                 && string.Equals(HandlerUtilities.GetStringOrNull(parameters, "include_nested"), "true", StringComparison.OrdinalIgnoreCase);
@@ -65,7 +65,6 @@ namespace RevitCliBridge.Handlers.Query
                 .OfClass(typeof(RevitLinkInstance))
                 .Cast<RevitLinkInstance>()
                 .Select(l => Describe(l))
-                .OrderBy(r => r.Id)
                 .ToList();
 
             if (includeNested)
@@ -84,10 +83,10 @@ namespace RevitCliBridge.Handlers.Query
                         .Select(child => Describe(child, parent.Name)));
                 }
 
-                rows.AddRange(nested.OrderBy(r => r.Id));
+                rows.AddRange(nested);
             }
 
-            return rows.Select(r => (object)new
+            return rows.Select(r => Row(SortKey(r), new
             {
                 id = r.Id,
                 name = r.Name,
@@ -97,8 +96,17 @@ namespace RevitCliBridge.Handlers.Query
                 is_nested = r.IsNested,
                 parent_link = r.ParentLink,
                 origin = new { x = r.OriginX, y = r.OriginY, z = r.OriginZ }
-            });
+            }));
         }
+
+        /// <summary>
+        /// Sort key of a link row: host links first, nested links second,
+        /// each group by element id. A nested link is numbered inside its
+        /// parent document, so its id can equal a host link id; the group
+        /// bit keeps the two apart. Link ids are positive.
+        /// </summary>
+        private static long SortKey(LinkRow row) =>
+            (row.IsNested ? 1L << 32 : 0) | (uint)row.Id;
 
         private static LinkRow Describe(RevitLinkInstance instance, string? parentName = null)
         {

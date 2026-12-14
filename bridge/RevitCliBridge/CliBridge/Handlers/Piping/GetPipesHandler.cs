@@ -68,7 +68,7 @@ namespace RevitCliBridge.Handlers.Piping
             "{ \"command\": \"get_pipes\", \"parameters\": { \"diameter\": 100, \"limit\": 100 } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
             int? systemTypeId = HandlerUtilities.GetIntOrNull(parameters, "system_type_id");
@@ -103,8 +103,7 @@ namespace RevitCliBridge.Handlers.Piping
             }
 
             return collector
-                .OrderBy(p => ElementIdCompat.ValueOf(p.Id))
-                .Select(p => PipeUtils.Default.Snapshot(p, doc))
+                .Select(p => Row(ElementIdCompat.ValueOf(p.Id), PipeUtils.Default.Snapshot(p, doc)))
                 .ToList();
         }
     }

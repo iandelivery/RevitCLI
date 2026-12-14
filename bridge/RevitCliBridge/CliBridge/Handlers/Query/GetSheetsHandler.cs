@@ -23,20 +23,19 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_sheets\", \"parameters\": {} }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             return new FilteredElementCollector(doc)
                 .OfClass(typeof(ViewSheet))
                 .Cast<ViewSheet>()
-                .OrderBy(s => ElementIdCompat.ValueOf(s.Id))
-                .Select(s => (object)new
+                .Select(s => Row(ElementIdCompat.ValueOf(s.Id), new
                 {
                     id = ElementIdCompat.ValueOf(s.Id),
                     name = s.Name,
                     sheet_number = s.SheetNumber,
                     is_placeholder = s.IsPlaceholder,
                     viewport_count = s.GetAllViewports().Count
-                })
+                }))
                 .ToList();
         }
     }

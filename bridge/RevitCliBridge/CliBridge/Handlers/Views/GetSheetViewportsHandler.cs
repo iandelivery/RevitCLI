@@ -54,16 +54,15 @@ namespace RevitCliBridge.Handlers.Views
             return null;
         }
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             return SheetViewportHelpers.GetViewports(doc, _sheet!)
-                .OrderBy(vp => ElementIdCompat.ValueOf(vp.Id))
                 .Select(vp =>
                 {
                     var view = (View?)doc.GetElement(vp.ViewId);
                     var center = vp.GetBoxCenter();
                     var label = SheetViewportHelpers.LabelRect(doc, vp, out _);
-                    return (object)new
+                    return Row(ElementIdCompat.ValueOf(vp.Id), new
                     {
                         viewport_id = ElementIdCompat.ValueOf(vp.Id),
                         view_id = ElementIdCompat.ValueOf(vp.ViewId),
@@ -73,7 +72,7 @@ namespace RevitCliBridge.Handlers.Views
                         center = new { x = center.X, y = center.Y },
                         box = SheetViewportHelpers.RectJsonToInternal(SheetViewportHelpers.BoxRect(vp)),
                         label = label.HasValue ? SheetViewportHelpers.RectJsonToInternal(label!.Value) : null
-                    };
+                    });
                 });
         }
 

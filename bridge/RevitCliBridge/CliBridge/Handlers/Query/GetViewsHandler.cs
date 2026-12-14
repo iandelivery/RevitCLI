@@ -30,7 +30,7 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_views\", \"parameters\": { \"is_template\": true } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             string? viewType = HandlerUtilities.GetStringOrNull(parameters, "type");
             string? templateName = HandlerUtilities.GetStringOrNull(parameters, "template");
@@ -45,8 +45,7 @@ namespace RevitCliBridge.Handlers.Query
                 .Where(v => MatchesViewType(v, viewType))
                 .Where(v => MatchesTemplate(v, doc, templateName))
                 .Where(v => isTemplate is null || v.IsTemplate == isTemplate.Value)
-                .OrderBy(v => ElementIdCompat.ValueOf(v.Id))
-                .Select(v => (object)new
+                .Select(v => Row(ElementIdCompat.ValueOf(v.Id), new
                 {
                     id = ElementIdCompat.ValueOf(v.Id),
                     name = v.Name,
@@ -55,7 +54,7 @@ namespace RevitCliBridge.Handlers.Query
                     template_id = ElementIdCompat.ValueOf(v.ViewTemplateId) == -1
                         ? (long?)null
                         : ElementIdCompat.ValueOf(v.ViewTemplateId)
-                })
+                }))
                 .ToList();
         }
 

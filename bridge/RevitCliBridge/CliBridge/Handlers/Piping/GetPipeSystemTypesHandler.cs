@@ -41,7 +41,7 @@ namespace RevitCliBridge.Handlers.Piping
             "{ \"command\": \"get_pipe_system_types\", \"parameters\": { \"system_class\": \"Sanitary\" } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             string? systemClass = HandlerUtilities.GetStringOrNull(parameters, "system_class");
 
@@ -56,13 +56,12 @@ namespace RevitCliBridge.Handlers.Piping
             }
 
             return result
-                .OrderBy(t => ElementIdCompat.ValueOf(t.Id))
-                .Select(t => (object)new
+                .Select(t => Row(ElementIdCompat.ValueOf(t.Id), new
                 {
                     system_type_id = ElementIdCompat.ValueOf(t.Id),
                     name = t.Name,
                     classification = t.SystemClassification.ToString()
-                });
+                }));
         }
     }
 }

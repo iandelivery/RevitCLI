@@ -69,7 +69,7 @@ namespace RevitCliBridge.Handlers.Query
             result["param_value"] = (object?)HandlerUtilities.GetStringOrNull(parameters, "param_value") ?? "";
         }
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             string? category = HandlerUtilities.GetStringOrNull(parameters, "category");
             string? paramName = HandlerUtilities.GetStringOrNull(parameters, "param_name");
@@ -92,7 +92,7 @@ namespace RevitCliBridge.Handlers.Query
 
             return collector
                 .Where(e => MatchesParameter(e, paramName!, paramValue, paramOperator))
-                .Select(e => new
+                .Select(e => Row(ElementIdCompat.ValueOf(e.Id), new
                 {
                     id = ElementIdCompat.ValueOf(e.Id),
                     name = e.Name,
@@ -100,9 +100,7 @@ namespace RevitCliBridge.Handlers.Query
                     class_type = e.GetType().Name,
                     link_id = ElementIdCompat.ValueOf(instance?.Id),
                     link_name = instance?.Name
-                })
-                .OrderBy(e => e.id)
-                .Select(e => (object)e);
+                }));
         }
 
         private bool MatchesParameter(Element element, string paramName, string? paramValue, string op)

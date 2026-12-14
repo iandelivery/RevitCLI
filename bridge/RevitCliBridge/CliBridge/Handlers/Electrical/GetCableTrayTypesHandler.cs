@@ -39,23 +39,22 @@ namespace RevitCliBridge.Handlers.Electrical
             "{ \"command\": \"get_cable_tray_types\", \"parameters\": { \"limit\": 50 } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             return new FilteredElementCollector(doc)
                 .OfClass(typeof(CableTrayType))
                 .Cast<CableTrayType>()
-                .OrderBy(t => ElementIdCompat.ValueOf(t.Id))
                 .Select(t =>
                 {
                     double widthFt = t.get_Parameter(BuiltInParameter.RBS_CABLETRAY_WIDTH_PARAM)?.AsDouble() ?? 0.0;
                     double heightFt = t.get_Parameter(BuiltInParameter.RBS_CABLETRAY_HEIGHT_PARAM)?.AsDouble() ?? 0.0;
-                    return (object)new
+                    return Row(ElementIdCompat.ValueOf(t.Id), new
                     {
                         type_id = ElementIdCompat.ValueOf(t.Id),
                         name = t.Name,
                         default_width = widthFt,
                         default_height = heightFt
-                    };
+                    });
                 });
         }
     }

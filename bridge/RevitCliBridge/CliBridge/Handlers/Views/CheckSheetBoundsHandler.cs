@@ -65,11 +65,11 @@ namespace RevitCliBridge.Handlers.Views
             return null;
         }
 
-        protected override IEnumerable<Dictionary<string, object?>> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, Dictionary<string, object?> Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             var check = _check!.Value;
             foreach (var viewport in check.Viewports)
-                yield return Measure(doc, check.Region, viewport, check.IncludeLabel);
+                yield return Row(ElementIdCompat.ValueOf(viewport.Id), Measure(doc, check.Region, viewport, check.IncludeLabel));
         }
 
         protected override void MergeExtraFields(Dictionary<string, object> result,
@@ -185,8 +185,7 @@ namespace RevitCliBridge.Handlers.Views
                 && !ParamConverter.TryConvertBool(rawLabel, out includeLabel))
                 return (null, "'include_label' must be a boolean.");
 
-            return ((sheetId.Value, sheet, titleBlock, region,
-                selected.OrderBy(vp => ElementIdCompat.ValueOf(vp.Id)).ToList(), includeLabel), null);
+            return ((sheetId.Value, sheet, titleBlock, region, selected, includeLabel), null);
         }
 
         private static FamilyInstance? ResolveTitleBlock(Document doc, ViewSheet sheet, int? titleblockId, out string? error)

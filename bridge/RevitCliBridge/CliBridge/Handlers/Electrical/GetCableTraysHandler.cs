@@ -60,7 +60,7 @@ namespace RevitCliBridge.Handlers.Electrical
             "{ \"command\": \"get_cable_trays\", \"parameters\": { \"type_id\": 12345, \"limit\": 100 } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
             int? typeId = HandlerUtilities.GetIntOrNull(parameters, "type_id");
@@ -77,8 +77,7 @@ namespace RevitCliBridge.Handlers.Electrical
                 collector = collector.Where(ct => ElementIdCompat.ValueOf(ct.GetTypeId()) == typeId.Value);
 
             return collector
-                .OrderBy(ct => ElementIdCompat.ValueOf(ct.Id))
-                .Select(ct => CableTrayUtils.Default.Snapshot(ct, doc))
+                .Select(ct => Row(ElementIdCompat.ValueOf(ct.Id), CableTrayUtils.Default.Snapshot(ct, doc)))
                 .ToList();
         }
     }
