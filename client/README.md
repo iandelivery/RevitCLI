@@ -142,7 +142,7 @@ If only one Revit instance is running, it is auto-selected. If multiple instance
 | `--pid <pid>` | — | Connect to a specific Revit instance by process ID |
 | `--revit <version>` | — | Connect to a specific Revit version (e.g. 2022) |
 | `--timeout <seconds>` | 120 | Per-command budget sent as `timeout_seconds` |
-| `--no-wait` | off | Submit, print `task_id`, exit 0; poll later with `task -ti <id>` |
+| `--no-wait` | off | Submit, print `task_id`, exit 0; poll later with `task -ti <id> --wait 30` |
 | `--request-id <id>` | random | Stable retry key; the bridge returns the existing task on a repeat |
 | `--units <kind=unit \| project>` | canonical | Request units for the invocation, repeatable (`--units length=ft`); see [Units](#units) |
 | `--expect-document <title or path>` | — | Refuse the command with exit 4 unless the active document's title or path matches (`document_info` reports both) |
@@ -161,7 +161,7 @@ Server-side config is read from `.config/cli_bridge_setting.json`. The client al
 | `llms [--save <path>]` | Show Revit API reference (llms.txt) |
 | `status` | Show bridge server status |
 | `health` | Health check |
-| `task [-ti <id>]` | Query task status (list all if no ID) |
+| `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome. After the body, one stderr line explains `late_outcome` or `still_waiting` |
 | `commands [--refresh]` | List all commands (with local cache) |
 | `schema <name>` | Show command parameter details |
 | `raw -j <json>` | Send raw JSON command |

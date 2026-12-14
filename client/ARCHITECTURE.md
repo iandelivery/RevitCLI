@@ -245,7 +245,7 @@ no instances         → error: start Revit and enable the bridge
 | `ping` | Bridge | SSE | Test connection via `execute ping` |
 | `status` | HTTP | GET `/api/status` | Server status |
 | `health` | HTTP | GET `/api/health` | Health check |
-| `task` | HTTP | GET `/api/task/{id}` | Task status query |
+| `task` | HTTP | GET `/api/task/{id}?wait=N` or `/api/task?request_id=<id>` | Task status query; `--wait` holds the request until the next outcome |
 | `raw` | Bridge | SSE | Send raw JSON command |
 | `execute_raw` | Bridge | SSE | Execute C# code |
 | `raw-mode` | HTTP | GET/POST `/api/raw-mode` | Query/toggle raw execution |
