@@ -23,13 +23,12 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_levels\", \"parameters\": {} }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             return new FilteredElementCollector(doc)
                 .OfClass(typeof(Level))
                 .Cast<Level>()
-                .OrderBy(l => ElementIdCompat.ValueOf(l.Id))
-                .Select(l => (object)new { id = ElementIdCompat.ValueOf(l.Id), name = l.Name, elevation = l.Elevation })
+                .Select(l => Row(ElementIdCompat.ValueOf(l.Id), new { id = ElementIdCompat.ValueOf(l.Id), name = l.Name, elevation = l.Elevation }))
                 .ToList();
         }
     }

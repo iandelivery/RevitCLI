@@ -24,21 +24,20 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_selected_elements\", \"parameters\": {} }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             var selectedIds = app.ActiveUIDocument?.Selection.GetElementIds() ?? new HashSet<ElementId>();
 
             return selectedIds
-                .OrderBy(id => ElementIdCompat.ValueOf(id))
                 .Select(id => doc.GetElement(id))
                 .Where(e => e is not null)
-                .Select(e => (object)new
+                .Select(e => Row(ElementIdCompat.ValueOf(e!.Id), new
                 {
-                    id = ElementIdCompat.ValueOf(e!.Id),
+                    id = ElementIdCompat.ValueOf(e.Id),
                     name = e.Name ?? string.Empty,
                     category = e.Category?.Name,
                     class_type = e.GetType().Name
-                })
+                }))
                 .ToList();
         }
     }

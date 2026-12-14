@@ -49,7 +49,7 @@ namespace RevitCliBridge.Handlers.Query
             return null;
         }
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             string? category = null;
             if (parameters.TryGetValue("category", out var catVal))
@@ -91,7 +91,7 @@ namespace RevitCliBridge.Handlers.Query
 
             return collector
                 .WhereElementIsNotElementType()
-                .Select(e => new
+                .Select(e => Row(ElementIdCompat.ValueOf(e.Id), new
                 {
                     id = ElementIdCompat.ValueOf(e.Id),
                     name = e.Name,
@@ -99,9 +99,7 @@ namespace RevitCliBridge.Handlers.Query
                     class_type = e.GetType().Name,
                     link_id = linkId,
                     link_name = linkName
-                })
-                .OrderBy(e => e.id)
-                .Select(e => (object)e);
+                }));
         }
 
         internal static RevitLinkInstance? FindInstance(Document hostDoc, LinkSelector? selector)

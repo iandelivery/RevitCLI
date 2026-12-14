@@ -142,15 +142,7 @@ namespace RevitCliBridge.Tests
             Assert.Equal(11, page.Items[0].id);
             Assert.Equal(15, page.Items[4].id);
 
-            var response = CommandResponse.Success("task-page", new
-            {
-                items = page.Items,
-                count = page.Count,
-                total_count = page.TotalCount,
-                offset = page.Offset,
-                limit = page.Limit,
-                has_more = page.HasMore,
-            });
+            var response = CommandResponse.Success("task-page", PagedResultBuilder.ToEnvelope(page));
 
             var json = JObject.Parse(response.ToJson());
             Assert.Equal(5, json["data"]!["items"]!.Count());

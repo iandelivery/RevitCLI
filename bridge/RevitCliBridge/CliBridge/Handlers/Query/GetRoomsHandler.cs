@@ -35,7 +35,7 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_rooms\", \"parameters\": { \"level_id\": 3001 } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             int? levelId = HandlerUtilities.GetIntOrNull(parameters, "level_id");
 
@@ -45,15 +45,14 @@ namespace RevitCliBridge.Handlers.Query
                 .Cast<Room>()
                 .Where(r => r.Area > 0)
                 .Where(r => !levelId.HasValue || ElementIdCompat.ValueOf(r.LevelId) == levelId.Value)
-                .OrderBy(r => ElementIdCompat.ValueOf(r.Id))
-                .Select(r => (object)new
+                .Select(r => Row(ElementIdCompat.ValueOf(r.Id), new
                 {
                     id = ElementIdCompat.ValueOf(r.Id),
                     name = r.get_Parameter(BuiltInParameter.ROOM_NAME)?.AsString() ?? r.Name,
                     number = r.Number,
                     level_id = ElementIdCompat.ValueOf(r.LevelId),
                     area = r.Area
-                })
+                }))
                 .ToList();
         }
     }

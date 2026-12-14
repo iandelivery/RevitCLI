@@ -15,7 +15,7 @@ Plugin SDK for [RevitCliBridge](https://github.com/iandelivery/RevitCLI) — imp
 | `IDocumentEstablishingCommand` | Optional capability: declares that a command establishes which document is active, such as opening one. While `require_expected_document` is on, commands carrying neither it nor `IReadOnlyCommand` must name the active document in `expected_document`. |
 | `ViewPolicy` / `ViewEligibility` | Revit-free view guard. `ViewEligibility.Evaluate(policy, ViewFacts)` is the check; `EligibleViewTypes` derives the schema list from it. |
 | `ParamAttribute` + `ParameterBinder` | Typed binding from the raw parameters dictionary to a POCO (`Bind<T>`); throws `MissingParameterException` / `ParameterTypeException`. |
-| `PagedResult<T>` + `PagedResultBuilder` | Paging helper (`limit`/`offset` parsing and range checks, `total_count`, `has_more`). |
+| `PagedResult<T>` + `PagedResultBuilder` | Paging helper: `limit`/`offset` schema, parsing and range checks, page slicing, the byte budget, and the snake_case response envelope (`count`, `total_count`, `offset`, `limit`, `has_more`). |
 | `CommandNameResolver` | Command-name resolution: `@version` splitting, domain paths, underscore reversal. |
 | `BridgeRegistration` | **Programmatic registration entry point** — register commands from your own add-in using only this package. |
 | `ICommandRegistry` | Abstraction over the bridge's command registry, for tests that verify registration logic. |
@@ -101,6 +101,45 @@ new CommandParamSchema { Name = "height", Type = "double", Required = false,
 ```
 
 The bridge's middleware converts declared parameters from the request unit (canonical `length=mm`, `area=m2`, `volume=m3`, `angle=deg`, chosen per request via the top-level `units` field) to Revit internal units before your `Handle` runs, so you read internal-unit values and never convert by hand. `get_parameters` reports each parameter's `unit_kind`; specs the contract does not convert yet report `raw` and pass through unchanged. Response-side rewriting (`ResponseFieldKinds`) lives in the bridge assembly — plugin commands that emit dimensional values can read the request's raw `Units` field on `QueuedCommand` to convert on the way out, or emit canonical units and say so in the response.
+
+## Paged commands
+
+A command that can return a large list pages it: the caller sends `limit` and `offset`, and `data` carries the page in a fixed envelope. `PagedResultBuilder` produces that envelope, so a plugin's paged command answers the same shape as the built-in ones.
+
+Declare the two paging parameters in your schema with `PagedResultBuilder.PagingParameters(defaultLimit, maxLimit, maxPageBytes)`; the description of `limit` then states the default, the maximum, and the byte budget.
+
+```csharp
+public string Handle(object uiApplication, QueuedCommand cmd)
+{
+    var doc = ((UIApplication)uiApplication).ActiveUIDocument.Document;
+    var parameters = (Dictionary<string, object>)cmd.Parameters;
+    var (pagingError, limit, offset) = PagedResultBuilder.GetPagingParams(
+        parameters, defaultLimit: 50, maxLimit: 500);
+    if (pagingError is not null)
+        return CommandResponse.Error(cmd.TaskId, pagingError).ToJson();
+
+    var doors = new FilteredElementCollector(doc)
+        .OfCategory(BuiltInCategory.OST_Doors)
+        .WhereElementIsNotElementType()
+        .Cast<FamilyInstance>()
+        .OrderBy(e => e.Id.IntegerValue);
+    var page = PagedResultBuilder.Build(
+        doors.Select(e => new { id = e.Id.IntegerValue, name = e.Name }), limit, offset);
+    PagedResultBuilder.TrimToByteBudget(page, 2L * 1024 * 1024);
+
+    var envelope = PagedResultBuilder.ToEnvelope(page, itemsProperty: "doors");
+    envelope["scope"] = "active document";
+    return CommandResponse.Success(cmd.TaskId, envelope).ToJson();
+}
+```
+
+1. `GetPagingParams` reads `limit` and `offset`, or names the parameter that is missing or out of range. Answer that message as an error, not as a cut page.
+2. `Build` cuts the page and counts the whole source. The source must already be ordered by a key that does not change between calls, such as the element id. An unordered source returns different rows per page and skips or repeats rows.
+3. `TrimToByteBudget` drops rows from the end of a page heavier than the budget and sets `HasMore`. The first row always stays.
+4. `ToEnvelope` returns the `Dictionary<string, object>` with `count`, `total_count`, `offset`, `limit`, `has_more`, and the rows under the items property. Add command-specific fields to the dictionary before the next step.
+5. `CommandResponse.Success` wraps the envelope as `data`.
+
+`PagedResult<T>` carries `[JsonProperty]` names, so serializing the page itself also emits `total_count` and `has_more`, never `TotalCount` or `HasMore`.
 
 ## Reporting progress
 

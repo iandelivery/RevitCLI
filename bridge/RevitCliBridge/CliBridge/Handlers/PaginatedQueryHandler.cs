@@ -9,14 +9,16 @@ namespace RevitCliBridge.Handlers
 {
     /// <summary>
     /// Template-method base for query handlers that return potentially large
-    /// element collections. Centralizes pagination mechanics (limit/offset
-    /// parsing, Skip/Take, has_more detection) so individual handlers only
-    /// declare their filtering/projection logic.
+    /// element collections. Centralizes ordering and pagination mechanics
+    /// (ordering by the key each row declares, limit/offset parsing,
+    /// Skip/Take, has_more detection, the response envelope) so individual
+    /// handlers only declare their filtering/projection logic.
     ///
     /// Subclasses must:
-    /// 1. Override <see cref="QuerySource"/> to return a filtered, projected,
-    ///    and <em>already-ordered</em> sequence (stable key required for
-    ///    correct pagination).
+    /// 1. Override <see cref="QuerySource"/> to return a filtered, projected
+    ///    sequence of key/row pairs built with <see cref="Row"/>. The base
+    ///    class orders the pairs by key, so the key must be stable across
+    ///    calls, such as the element id.
     /// 2. Override <see cref="BaseParameters"/> to declare handler-specific
     ///    parameters (limit/offset are injected automatically).
     /// 3. Optionally override <see cref="ItemsProperty"/>,
@@ -69,12 +71,20 @@ namespace RevitCliBridge.Handlers
         }
 
         /// <summary>
-        /// Returns the filtered, projected, and <em>ordered</em> source
-        /// sequence. The base class applies Skip/Take and has_more detection
-        /// on top of this. The sequence MUST be ordered by a stable key
-        /// (e.g. element id) for correct pagination.
+        /// Returns the filtered and projected source sequence, one
+        /// <see cref="Row"/> pair per result. The base class orders the pairs
+        /// by key, then applies Skip/Take and has_more detection. The key
+        /// must be stable across calls for correct pagination.
         /// </summary>
-        protected abstract IEnumerable<TItem> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters);
+        protected abstract IEnumerable<(long Key, TItem Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters);
+
+        /// <summary>
+        /// Pairs a row with the key the base class orders by. The key must
+        /// be stable across calls and come from the row's own data, such as
+        /// its element id. A row identified by two ids packs the first into
+        /// the high 32 bits of a long and the second into the low 32.
+        /// </summary>
+        protected static (long Key, TItem Row) Row(long key, TItem row) => (key, row);
 
         /// <summary>
         /// Hook for subclasses to inject extra envelope fields (e.g.
@@ -129,19 +139,11 @@ namespace RevitCliBridge.Handlers
             if (preQuery is not null)
                 return preQuery;
 
-            var allRows = QuerySource(app, doc, parameters).ToList();
+            var allRows = QuerySource(app, doc, parameters).OrderBy(r => r.Key).Select(r => r.Row).ToList();
             var paged = PagedResultBuilder.Slice(allRows, limit, offset);
             PagedResultBuilder.TrimToByteBudget(paged, PageBudgetBytes);
 
-            var result = new Dictionary<string, object>
-            {
-                ["count"] = paged.Count,
-                ["total_count"] = paged.TotalCount,
-                ["offset"] = paged.Offset,
-                ["limit"] = paged.Limit,
-                ["has_more"] = paged.HasMore,
-                [ItemsProperty] = paged.Items
-            };
+            var result = PagedResultBuilder.ToEnvelope(paged, ItemsProperty);
             MergeExtraFields(result, allRows, parameters);
 
             return CommandResponse.Success(cmd.TaskId, result, SuccessMessage(result, paged.Count)).ToJson();

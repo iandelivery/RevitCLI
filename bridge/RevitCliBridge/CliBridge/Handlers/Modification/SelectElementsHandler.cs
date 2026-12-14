@@ -49,19 +49,18 @@ namespace RevitCliBridge.Handlers.Modification
             return SetSelection(app.ActiveUIDocument!, cmd, elementIds);
         }
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             return app.ActiveUIDocument!.Selection.GetElementIds()
-                .OrderBy(id => ElementIdCompat.ValueOf(id))
                 .Select(id => doc.GetElement(id))
                 .Where(e => e is not null)
-                .Select(e => (object)new
+                .Select(e => Row(ElementIdCompat.ValueOf(e!.Id), new
                 {
-                    id = ElementIdCompat.ValueOf(e!.Id),
+                    id = ElementIdCompat.ValueOf(e.Id),
                     name = e.Name ?? string.Empty,
                     category = e.Category?.Name,
                     class_type = e.GetType().Name
-                });
+                }));
         }
 
         private static string SetSelection(UIDocument uiDoc, QueuedCommand cmd, int[] elementIds)

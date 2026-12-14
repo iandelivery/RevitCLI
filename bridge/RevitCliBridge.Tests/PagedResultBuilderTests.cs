@@ -1,3 +1,5 @@
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 using System.Collections.Generic;
 using System.Linq;
@@ -419,6 +421,75 @@ namespace RevitCliBridge.Tests
         {
             Assert.Equal("Done.", PagedResultBuilder.WithPageNote("Done.", 5, 5, "viewports"));
             Assert.Equal("Nothing.", PagedResultBuilder.WithPageNote("Nothing.", 0, 0, "pairs"));
+        }
+
+        [Fact]
+        public void ToEnvelope_WritesTheWireFieldsUnderTheItemsProperty()
+        {
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 25), 10, 20);
+
+            var envelope = PagedResultBuilder.ToEnvelope(page, "viewports");
+
+            Assert.Equal(new[] { "count", "total_count", "offset", "limit", "has_more", "viewports" }, envelope.Keys);
+            Assert.Equal(5, envelope["count"]);
+            Assert.Equal(25, envelope["total_count"]);
+            Assert.Equal(20, envelope["offset"]);
+            Assert.Equal(10, envelope["limit"]);
+            Assert.False((bool)envelope["has_more"]);
+            Assert.Same(page.Items, envelope["viewports"]);
+        }
+
+        [Fact]
+        public void ToEnvelope_DefaultsTheItemsPropertyToItems()
+        {
+            var envelope = PagedResultBuilder.ToEnvelope(PagedResultBuilder.Build(new[] { 1, 2, 3 }, 2, 0));
+
+            Assert.Equal(new[] { "count", "total_count", "offset", "limit", "has_more", "items" }, envelope.Keys);
+            Assert.True((bool)envelope["has_more"]);
+        }
+
+        [Fact]
+        public void ToEnvelope_IsADictionary_TheCallerCanAddFieldsTo()
+        {
+            var envelope = PagedResultBuilder.ToEnvelope(PagedResultBuilder.Build(new[] { 1 }, 1, 0), "rows");
+
+            envelope["sheet_number"] = "A-101";
+
+            var json = JObject.Parse(JsonConvert.SerializeObject(envelope));
+            Assert.Equal("A-101", json["sheet_number"]!.Value<string>());
+            Assert.Single(json["rows"]!);
+        }
+
+        [Fact]
+        public void Recipe_ParseBuildTrimEnvelopeSuccess_AnswersTheSnakeCaseEnvelope()
+        {
+            var (error, limit, offset) = PagedResultBuilder.GetPagingParams(
+                new Dictionary<string, object> { ["limit"] = 3 }, 20, 100);
+            Assert.Null(error);
+
+            var page = PagedResultBuilder.Build(Enumerable.Range(1, 3).Select(i => new { id = i }), limit, offset);
+            PagedResultBuilder.TrimToByteBudget(page, 16);
+
+            var json = JObject.Parse(CommandResponse.Success("task-recipe", PagedResultBuilder.ToEnvelope(page)).ToJson());
+
+            Assert.Equal(new[] { "count", "total_count", "offset", "limit", "has_more", "items" },
+                ((JObject)json["data"]!).Properties().Select(p => p.Name));
+            Assert.Equal(2, json["data"]!["count"]!.Value<int>());
+            Assert.Equal(3, json["data"]!["total_count"]!.Value<int>());
+            Assert.True(json["data"]!["has_more"]!.Value<bool>());
+            Assert.Equal(2, json["data"]!["items"]!.Count());
+        }
+
+        [Fact]
+        public void PagedResult_SerializedDirectly_UsesTheSnakeCaseNames()
+        {
+            var json = JObject.Parse(JsonConvert.SerializeObject(PagedResultBuilder.Build(new[] { 1, 2 }, 1, 0)));
+
+            Assert.Equal(new[] { "items", "count", "total_count", "offset", "limit", "has_more" },
+                json.Properties().Select(p => p.Name));
+            Assert.Equal(1, json["count"]!.Value<int>());
+            Assert.Equal(2, json["total_count"]!.Value<int>());
+            Assert.True(json["has_more"]!.Value<bool>());
         }
 
         private sealed class CountOnceEnumerable : IEnumerable<int>

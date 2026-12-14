@@ -30,7 +30,7 @@ namespace RevitCliBridge.Handlers.Query
             "{ \"command\": \"get_element_types\", \"parameters\": { \"limit\": 100, \"offset\": 100 } }"
         };
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             string? typeName = HandlerUtilities.GetStringOrNull(parameters, "type_name");
             string? categoryStr = HandlerUtilities.GetStringOrNull(parameters, "category");
@@ -55,16 +55,14 @@ namespace RevitCliBridge.Handlers.Query
             }
 
             return types
-                .Select(e => new
+                .Select(e => Row(ElementIdCompat.ValueOf(e.Id), new
                 {
                     element_id = ElementIdCompat.ValueOf(e.Id),
                     name = e.Name,
                     family_name = e.FamilyName,
                     category = e.Category?.Name,
                     class_type = e.GetType().Name
-                })
-                .OrderBy(e => e.element_id)
-                .Select(e => (object)e);
+                }));
         }
     }
 }

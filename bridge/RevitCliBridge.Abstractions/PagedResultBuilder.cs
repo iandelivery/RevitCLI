@@ -15,11 +15,22 @@ namespace RevitCliBridge.Abstractions
     /// </summary>
     public class PagedResult<T>
     {
+        [JsonProperty("items")]
         public List<T> Items { get; set; } = new();
+
+        [JsonProperty("count")]
         public int Count { get; set; }
+
+        [JsonProperty("total_count")]
         public int TotalCount { get; set; }
+
+        [JsonProperty("offset")]
         public int Offset { get; set; }
+
+        [JsonProperty("limit")]
         public int Limit { get; set; }
+
+        [JsonProperty("has_more")]
         public bool HasMore { get; set; }
     }
 
@@ -29,7 +40,10 @@ namespace RevitCliBridge.Abstractions
     ///
     /// Usage: caller provides an <em>already-ordered</em> source (stable key
     /// required for correct pagination), then <see cref="Build{T}"/> slices
-    /// the page and counts the source internally.
+    /// the page and counts the source internally,
+    /// <see cref="TrimToByteBudget{T}"/> cuts a page that weighs too much,
+    /// and <see cref="ToEnvelope{T}"/> shapes the page as the snake_case
+    /// dictionary the response carries.
     /// </summary>
     public static class PagedResultBuilder
     {
@@ -152,6 +166,24 @@ namespace RevitCliBridge.Abstractions
             page.HasMore = true;
             return true;
         }
+
+        /// <summary>
+        /// Shapes <paramref name="page"/> as the dictionary a paged command
+        /// answers in the response <c>data</c>: <c>count</c>,
+        /// <c>total_count</c>, <c>offset</c>, <c>limit</c>, <c>has_more</c>,
+        /// and the rows under <paramref name="itemsProperty"/>. The result
+        /// is a dictionary, so the caller can add its own fields before
+        /// handing it to <c>CommandResponse.Success</c>.
+        /// </summary>
+        public static Dictionary<string, object> ToEnvelope<T>(PagedResult<T> page, string itemsProperty = "items") => new()
+        {
+            ["count"] = page.Count,
+            ["total_count"] = page.TotalCount,
+            ["offset"] = page.Offset,
+            ["limit"] = page.Limit,
+            ["has_more"] = page.HasMore,
+            [itemsProperty] = page.Items
+        };
 
         /// <summary>
         /// Appends the sentence that tells a caller reading one page how much

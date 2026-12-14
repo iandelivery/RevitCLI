@@ -51,26 +51,36 @@ namespace RevitCliBridge.Handlers.Views
             return null;
         }
 
-        protected override IEnumerable<object> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
+        protected override IEnumerable<(long Key, object Row)> QuerySource(UIApplication app, Document doc, Dictionary<string, object> parameters)
         {
             var boxes = _check!.Value.Boxes;
             foreach (var (first, second, overlap) in SheetBoundsCalculator.OverlappingPairs(boxes.Select(b => b.Box).ToList()))
             {
                 var viewA = (View?)doc.GetElement(boxes[first].Viewport.ViewId);
                 var viewB = (View?)doc.GetElement(boxes[second].Viewport.ViewId);
+                var idA = ElementIdCompat.ValueOf(boxes[first].Viewport.Id);
+                var idB = ElementIdCompat.ValueOf(boxes[second].Viewport.Id);
 
-                yield return new
+                yield return Row(PairKey(idA, idB), new
                 {
-                    viewport_a = ElementIdCompat.ValueOf(boxes[first].Viewport.Id),
-                    viewport_b = ElementIdCompat.ValueOf(boxes[second].Viewport.Id),
+                    viewport_a = idA,
+                    viewport_b = idB,
                     view_name_a = viewA?.Name,
                     view_name_b = viewB?.Name,
                     overlap = SheetViewportHelpers.RectJsonToInternal(overlap),
                     overlap_area = UnitContracts.ToInternal(UnitKinds.Area, "mm2",
                         SheetBoundsCalculator.Area(overlap))
-                };
+                });
             }
         }
+
+        /// <summary>
+        /// Sort key of an overlapping pair: the first viewport id in the
+        /// high 32 bits and the second in the low 32, so pairs order by
+        /// <c>viewport_a</c>, then <c>viewport_b</c>. Viewport ids are
+        /// positive, so the key is unique per pair.
+        /// </summary>
+        private static long PairKey(long first, long second) => (first << 32) | (uint)second;
 
         protected override void MergeExtraFields(Dictionary<string, object> result,
             IReadOnlyList<object> allRows, Dictionary<string, object> parameters)
@@ -119,7 +129,6 @@ namespace RevitCliBridge.Handlers.Views
             }
 
             var boxes = viewports
-                .OrderBy(vp => ElementIdCompat.ValueOf(vp.Id))
                 .Select(vp => (vp, SheetViewportHelpers.BoxRect(vp)))
                 .ToList();
 
