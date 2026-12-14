@@ -6,7 +6,9 @@ namespace RevitCliBridge.Handlers
     /// <summary>
     /// Auto-suppresses warnings and resolves errors during Transaction
     /// operations, collecting the description of every resolved error so
-    /// handlers can surface it as resolved_failures in the response.
+    /// handlers can surface it as resolved_failures in the response. Every
+    /// removed failure also goes to the command's WarningCapture scope, so
+    /// the router logs it and adds resolved_failures when the handler did not.
     /// </summary>
     public class CliFailurePreprocessor : IFailuresPreprocessor
     {
@@ -38,6 +40,7 @@ namespace RevitCliBridge.Handlers
                 else if (severity == FailureSeverity.Error)
                 {
                     ResolvedErrors.Add(failure.GetDescriptionText());
+                    WarningCapture.AddResolvedError(failure.GetDescriptionText());
                     failuresAccessor.ResolveFailure(failure);
                     resolvedError = true;
                 }

@@ -146,6 +146,19 @@ UNC, `file:///`, POSIX home) is reduced to its last segment, so a file
 name stays readable while directories, user names, and shares drop out.
 The unredacted text is kept in the bridge log under `command_failed`.
 
+A success whose transaction had errors the failure preprocessor resolved
+carries `resolved_failures`, the resolved descriptions, and a message suffix
+`Revit auto-resolved N error(s), see resolved_failures.`:
+```json
+{ "task_id": "abc-123", "status": "success",
+  "message": "Created. Revit auto-resolved 1 error(s), see resolved_failures.",
+  "data": { "count": 1 }, "resolved_failures": ["Overlapping walls"] }
+```
+The field is present only when at least one error was resolved, so every
+other success keeps its shape. The bridge log carries the same texts on the
+`command_executed` line as `resolved_errors=N resolved_error_texts=…`, next
+to `warnings=N warning_texts=…` for the warnings the preprocessor deleted.
+
 ## Task Status Response
 
 ```json

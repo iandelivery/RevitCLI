@@ -136,13 +136,15 @@ parameters) so AI agents can discover uncovered APIs and fall back to
 Implements `IFailuresPreprocessor`: `Warning` → auto-delete; `Error` → attempt
 resolve + `ProceedWithCommit`. **Why**: AI agents can't click Revit's modal "OK"
 button — without this, the workflow freezes. Apply via
-`HandlerUtilities.ConfigureFailureHandling(this Transaction)`. The preprocessor
-collects every resolved error description; handlers pass it to
-`CommandResponse.Success`, which serializes it as the top-level
-`resolved_failures` field only when non-empty, so the `data` shape stays stable
-(`create_walls` is the first handler wired). Every deleted warning is captured
-per command by `WarningCapture` and logged on the command's `command_executed`
-line as `warnings=N` and `warning_texts`.
+`HandlerUtilities.ConfigureFailureHandling(this Transaction)`. Every removed
+failure goes to the command's `WarningCapture` scope: deleted warnings in
+`Warnings`, resolved errors in `ResolvedErrors`. The `command_executed` line
+logs both as `warnings=N warning_texts=…` and
+`resolved_errors=N resolved_error_texts=…`. `CommandRouter` adds the top-level
+`resolved_failures` field and its message suffix to a success that names none
+(`CommandResponse.WithResolvedFailures`), so a handler on a plain `Transaction`
+reports its resolved errors the same way a `DryRunTransaction` handler does,
+and the `data` shape stays stable.
 
 ## DryRunTransaction — Auto-Rollback
 

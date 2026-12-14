@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RevitCliBridge.Abstractions
 {
@@ -68,10 +69,39 @@ namespace RevitCliBridge.Abstractions
         {
             if (resolvedFailures is null || resolvedFailures.Count == 0)
                 return Success(taskId, data, message);
-            return Success(taskId, data,
-                $"{message} Revit auto-resolved {resolvedFailures.Count} error(s), see resolved_failures.",
-                resolvedFailures);
+            return Success(taskId, data, ResolvedSuffix(message, resolvedFailures.Count), resolvedFailures);
         }
+
+        /// <summary>
+        /// Adds the top-level <c>resolved_failures</c> field and the message
+        /// suffix of <see cref="SuccessWithResolvedFailures"/> to a serialized
+        /// success response that names none yet. An error response, a response
+        /// that already carries the field, an empty list, and text that is not
+        /// JSON come back unchanged.
+        /// </summary>
+        public static string WithResolvedFailures(string json, IReadOnlyList<string>? resolvedFailures)
+        {
+            if (resolvedFailures is null || resolvedFailures.Count == 0)
+                return json;
+            try
+            {
+                var obj = JObject.Parse(json);
+                if ((string?)obj["status"] != "success" || obj["resolved_failures"] is not null)
+                    return json;
+                obj["message"] = ResolvedSuffix((string?)obj["message"] ?? string.Empty, resolvedFailures.Count);
+                obj["resolved_failures"] = new JArray(resolvedFailures.Select(text => (JToken)text).ToArray());
+                return obj.ToString(Formatting.None);
+            }
+            catch
+            {
+                return json;
+            }
+        }
+
+        private static string ResolvedSuffix(string message, int count) =>
+            message.Length == 0
+                ? $"Revit auto-resolved {count} error(s), see resolved_failures."
+                : $"{message} Revit auto-resolved {count} error(s), see resolved_failures.";
 
         public static CommandResponse Error(string taskId, string message, string? errorDetails = null) =>
             new CommandResponse
