@@ -214,6 +214,19 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void ViewRejected_RedactsPaths_InMessage()
+        {
+            var rejection = new ViewRejectionInfo(ViewRejectionKind.Product, ViewRejection.Template,
+                ViewPolicy.AnyPrintableView, new[] { "FloorPlan" });
+            var resp = CommandResponse.ViewRejected("t",
+                "View guard threw while reading 'C:\\Users\\ada\\tower\\model.rvt'.", rejection);
+
+            Assert.Equal("View guard threw while reading 'model.rvt'.", resp.Message);
+            Assert.DoesNotContain("ada", resp.ToJson());
+            Assert.Same(rejection, resp.Rejection);
+        }
+
+        [Fact]
         public void DocumentMismatched_SetsStatusAndKeepsPathsVerbatim()
         {
             var resp = CommandResponse.DocumentMismatched("t", "A.rvt", "B", @"C:\M\B.rvt");
@@ -226,6 +239,7 @@ namespace RevitCliBridge.Tests
             Assert.Equal("B", (string?)mismatch["actual_title"]);
             Assert.Equal(@"C:\M\B.rvt", (string?)mismatch["actual_path"]);
             Assert.Contains("Pass the title or path from document_info.", (string?)json["message"]);
+            Assert.Contains(@"C:\M\B.rvt", resp.Message);
 
             var noDoc = CommandResponse.DocumentMismatched("t2", "A.rvt", null, null);
             Assert.Contains("no document is open", noDoc.Message);
