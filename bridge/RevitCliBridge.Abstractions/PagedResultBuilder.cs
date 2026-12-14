@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using Newtonsoft.Json;
@@ -140,19 +141,24 @@ namespace RevitCliBridge.Abstractions
 
         /// <summary>
         /// Drops rows from the end of <paramref name="page"/> while its rows
-        /// weigh more than <paramref name="budgetBytes"/> as UTF-8 JSON. The
-        /// first row always stays, so a row larger than the budget is still
-        /// returned. A dropped row lowers <see cref="PagedResult{T}.Count"/>
-        /// and sets <see cref="PagedResult{T}.HasMore"/>.
+        /// weigh more than <paramref name="budgetBytes"/> as UTF-8 JSON. Each
+        /// row is weighed by counting the bytes Json.NET writes for it,
+        /// without building the string. The first row always stays, so a row
+        /// larger than the budget is still returned. A dropped row lowers
+        /// <see cref="PagedResult{T}.Count"/> and sets
+        /// <see cref="PagedResult{T}.HasMore"/>.
         /// Returns true when a row was dropped.
         /// </summary>
         public static bool TrimToByteBudget<T>(PagedResult<T> page, long budgetBytes)
         {
+            var serializer = new JsonSerializer();
+            var counter = new Utf8ByteCounter();
             long bytes = 0;
             var kept = 0;
             while (kept < page.Items.Count)
             {
-                bytes += Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(page.Items[kept]));
+                serializer.Serialize(counter, page.Items[kept]);
+                bytes += counter.Drain();
                 if (bytes > budgetBytes && kept > 0)
                     break;
                 kept++;
@@ -198,6 +204,42 @@ namespace RevitCliBridge.Abstractions
             bytes >= 1024 * 1024
                 ? (bytes / (1024m * 1024m)).ToString("0.##", CultureInfo.InvariantCulture) + " MiB"
                 : bytes + " bytes";
+
+        /// <summary>
+        /// Counts the UTF-8 bytes Json.NET writes to it and keeps nothing,
+        /// so a row is weighed without its JSON string being built.
+        /// </summary>
+        private sealed class Utf8ByteCounter : TextWriter
+        {
+            private long _bytes;
+
+            public long Drain()
+            {
+                var bytes = _bytes;
+                _bytes = 0;
+                return bytes;
+            }
+
+            public override Encoding Encoding => Encoding.UTF8;
+
+            public override void Write(char value) =>
+                _bytes += value < 0x80 ? 1 : value < 0x800 ? 2 : 3;
+
+            public override void Write(string? value)
+            {
+                if (value is not null)
+                    _bytes += Encoding.UTF8.GetByteCount(value);
+            }
+
+            public override void Write(char[]? buffer)
+            {
+                if (buffer is not null)
+                    _bytes += Encoding.UTF8.GetByteCount(buffer);
+            }
+
+            public override void Write(char[] buffer, int index, int count) =>
+                _bytes += Encoding.UTF8.GetByteCount(buffer, index, count);
+        }
 
         private static string? ReadInt(
             Dictionary<string, object>? parameters, string key, string expectation,
