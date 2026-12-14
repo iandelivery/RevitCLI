@@ -16,7 +16,7 @@
   **Auth runs before routing**: an unknown `/api/*` path WITHOUT a key
   answers 401, not 404 (live 2026-11-26). Case note: the public trio
   matches case-insensitively (`AuthPolicy.cs:14-19`) while routes match
-  case-sensitively (`CliHttpServer.cs:207`), so `GET /API/health`
+  case-sensitively (`CliHttpServer.cs:217`), so `GET /API/health`
   without a key is 404 (live 2026-12-13).
 - Schema + ETag — `GET /api/commands` and `/api/catalog` share one ETag
   (`"{bridgeVersion}:{count}:{hash}"`, so a commands ETag 304s the
@@ -55,9 +55,17 @@
   500 with the error JSON plus the `units` echo, SSE ends in `event:
   failed` on HTTP 200, `async:true` answers 200 pending and the task
   later reads `failed`, and the client exits 4. `/api/metrics` books it
-  under `total_commands`, not `total_errors` (live 2026-12-13). A page
+  under `total_commands` AND `total_errors` (plus
+  `by_command.<name>.errors`) since PR #290 (live 2026-12-14: two range
+  errors moved total_errors 1 to 3 and get_views.errors to 2; before
+  #290 it counted a success). A page
   whose rows weigh more than `max_page_size_bytes` (4 MiB) is cut and
   answers `has_more:true` (auth-and-config.md).
+- Rollback outcome (PR #299) — under `warning_policy: "rollback"` a
+  write Revit warned about answers `status:"error"` with
+  `Rolled back by warning_policy=rollback: N warning(s): <texts>`, no
+  `data`, no `units` echo (the router builds it after the handler), sync
+  HTTP 500, client exit 4, booked as an error (auth-and-config.md).
 - Read-only shapes — `/api/status`
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,

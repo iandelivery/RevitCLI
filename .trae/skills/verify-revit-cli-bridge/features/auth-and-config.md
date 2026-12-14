@@ -31,14 +31,16 @@
 - Plugin trust — unsigned third-party DLLs in `CliBridgePlugins\` are
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
   restricts to known subjects when set.
-- Config keys — 14 keys at this head
-  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:18-132`),
-  with defaults: `schema_version` (string, null; declared at line 19 and
+- Config keys — 16 keys at this head
+  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:33-163`),
+  with defaults: `schema_version` (string, null; declared at line 35 and
   never read), `enabled` true, `port` 5000, `auto_port` true,
   `timeout_seconds` 180 (overridable per request as `timeout_seconds`),
   `max_command_queue_size` 100 (→ 429), `task_retention_seconds` 900
   (completed tasks only; failed/timeout retention is fixed 3600 s),
   `allow_raw_execution` true, `read_only` false,
+  `require_expected_document` false (PR #289), `warning_policy`
+  `"suppress"` (PR #299; see "Write gates and the warning policy"),
   `max_request_body_size_bytes` 10485760 (→ 413), `max_page_size_bytes`
   4194304 (see "Paging budget"), `api_key` null, `allow_unsigned_plugins`
   false, `trusted_publishers` null. There is no `host` key. `port` is
@@ -48,29 +50,33 @@
   (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:125-132`,
   formula at `PortAllocator.cs:25-28`, range scan
   `PortAllocator.cs:37-56`). The config is a singleton that loads once
-  per Revit process (`CliBridgeConfig.cs:145-171`): edits need a Revit
+  per Revit process (`CliBridgeConfig.cs:190-218`): edits need a Revit
   restart. No
   environment variable overrides any bridge key: the bridge reads only
   `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, all for the
   instances folder (`InstanceRegistry.cs:196-214`).
-- Config validation. No key is range validated. `CliBridgeConfig.cs:165`
-  deserializes
-  straight into the class. Source-read: `max_page_size_bytes` of 0 or
-  negative keeps exactly one row per page with has_more true
-  (`bridge\RevitCliBridge.Abstractions\PagedResultBuilder.cs:135-154`);
-  `max_command_queue_size` of 0 or less always answers 429;
-  `max_request_body_size_bytes` of 0 or less answers 413 to every
-  non-empty body. The only refusal is a wrong JSON type or invalid
+- Config validation. Three keys are normalized at load
+  (`CliBridgeConfig.cs:227-266`, PRs #290 and #299), each with a WARN line
+  `config_value_invalid key=<key> value=<value> fallback=<default>`:
+  `max_page_size_bytes` or `max_request_body_size_bytes` of 0 or less
+  falls back to 4194304 or 10485760, and a `warning_policy` that is
+  neither `suppress` nor `rollback` (case-insensitive) falls back to
+  `suppress` (live 2026-12-14: `rollbak` logged `key=warning_policy
+  value=rollbak fallback=suppress` and the session behaved as suppress).
+  Every other key is deserialized as written. Source-read:
+  `max_command_queue_size` of 0 or less always answers 429.
+  The only refusal is a wrong JSON type or invalid
   JSON: the exception escapes Initialize and `BridgeApp.cs:74-78` shows
   "Failed to start: " with no listener.
 - Paging budget. `max_page_size_bytes` (long, 4194304) is in no shipped
   template. The repo copy
-  `bridge\RevitCliBridge\.config\cli_bridge_setting.json` has 8 keys,
-  `build.ps1:246-256` writes 6, and the client's `configure setup`
-  writes 8 (`client\internal\client\builtin\configure.go:448-533`). It
-  is documented in `bridge\README.md:59,73`,
-  `bridge\docs\api-reference.md:123,139`, `bridge\docs\commands.md:59-61`
-  and `bridge\docs\testing.md:42`. Live 2026-12-13: after the
+  `bridge\RevitCliBridge\.config\cli_bridge_setting.json` has 10 keys
+  (adding `require_expected_document` and `warning_policy`),
+  `build.ps1:246-253` writes 6, and the client's `configure setup`
+  writes 8 (`client\internal\client\builtin\configure.go:517-526`). It
+  is documented in `bridge\README.md:59,74`,
+  `bridge\docs\api-reference.md:188,206`, `bridge\docs\commands.md:61`
+  and `bridge\docs\testing.md:43`. Live 2026-12-13: after the
   feat/240-byte-budget-per-page stack build the deployed file held eight
   keys (`allow_raw_execution`, `api_key`, `auto_port`, `enabled`,
   `max_command_queue_size`, `max_request_body_size_bytes`, `port`,
@@ -85,15 +91,15 @@
   deploys is the per-version file `build.ps1` generates into `dist` —
   SIX keys (`enabled`, `port` = the base port, `auto_port`,
   `timeout_seconds`, `max_command_queue_size`, `allow_raw_execution`;
-  `build.ps1:246-256`) with no `schema_version`; the repo copy under
-  `bridge\RevitCliBridge\.config\` (eight keys incl. `schema_version`
-  and `max_command_queue_size: 100`, live-checked 2026-12-08) is
+  `build.ps1:246-253`) with no `schema_version`; the repo copy under
+  `bridge\RevitCliBridge\.config\` (ten keys incl. `schema_version`,
+  `require_expected_document` and `warning_policy`) is
   overwritten in `dist` by it. So a
   verification deploy loses custom `timeout_seconds`/`allow_raw_execution`
   edits and also drops `max_page_size_bytes`, `read_only`,
-  `task_retention_seconds`, `allow_unsigned_plugins` and
-  `trusted_publishers` (source-read: none of the five is in the six-key
-  template): the live 2026-12-06 deployed file was exactly those six +
+  `task_retention_seconds`, `allow_unsigned_plugins`,
+  `trusted_publishers`, `require_expected_document` and `warning_policy`
+  (source-read: none of the seven is in the six-key template): the live 2026-12-06 deployed file was exactly those six +
   `api_key`. A manual `robocopy /MIR /XF cli_bridge_setting.json` keeps
   the whole file (eight keys on 2026-12-03 — the set `configure setup`
   writes, incl. `max_request_body_size_bytes`; seven on 2026-12-06 after
@@ -108,13 +114,19 @@
   body → 400: `{}` → "Request
   body must contain 'enabled' field.", `{"enabled":"maybe"}` → "'enabled'
   must be a boolean (true/false).", malformed JSON → "Invalid request:
-  {parser message}". No body at all is http.sys 411, not a bridge answer.
+  {parser message}" (through `ErrorSanitizer` since PR #288: a path in
+  the parser message collapses to its basename). No body at all is http.sys 411, not a bridge answer.
 - Read-only lock — a session flag (config key `read_only`, default
   false; runtime setter `SetReadOnly`; resets on Revit restart like
   raw-mode). While on, the router refuses EVERY command whose handler
   lacks the `IReadOnlyCommand` marker before any handler runs:
   `Command '<name>' is blocked: the bridge is in read-only mode.`
-  (client exit 4, logged as a failure). 31 read handlers carry the
+  (client exit 4, logged as a failure). It is the THIRD gate, after
+  `document_mismatch` and `require_expected_document`'s
+  `document_unconfirmed` (`CommandRouter.cs:148-181`): with both keys
+  on, an unpinned write answers the expected_document refusal, and the
+  same write pinned with `--expect-document` meets the lock (live
+  2026-12-14). 31 read handlers carry the
   marker (ping, document_info, doc_list, get_units, search_elements,
   check_sheet_bounds, check_viewport_overlaps, and the get_* list
   commands); `execute_raw`, `batch`, every create/modify/delete, the
@@ -137,6 +149,41 @@
   agent, not content-driven instruction (live 2026-12-12: enable →
   ping/get_levels exit 0, execute_raw exit 4 blocked, health
   read_only:true, batch exit 4 blocked; disable → execute_raw exit 0).
+- Write gates and the warning policy (PRs #289 and #299; both config
+  keys need a restart, neither has a runtime setter) —
+  `require_expected_document: true` refuses, BEFORE any handler, every
+  command whose handler is neither `IReadOnlyCommand` nor
+  `IDocumentEstablishingCommand` (only `doc_open` carries the latter)
+  when the request names no `expected_document`: exit 4 `Command
+  '<name>' modifies the document but the request named no
+  expected_document. Pass --expect-document <title or path> from
+  document_info, or set require_expected_document to false.` plus a
+  WARN `document_unconfirmed` line; a set expectation that misses answers
+  the `document_mismatch` refusal first. Live 2026-12-14 on a scratch
+  rac copy titled `model`: no-flag `create_wall`, `select_elements
+  --limit 1` (its read half has no marker), `doc_close` and
+  `execute_raw` were refused (5 `document_unconfirmed` lines with the
+  read-only case below), `--expect-document nope.rvt` answered the
+  mismatch, `doc_open` and `get_levels` passed, `--expect-document
+  model` passed. `warning_policy: "rollback"` makes the failure
+  preprocessor record every failure and roll the transaction back
+  instead of deleting the warning: the command answers exit 4 `Rolled
+  back by warning_policy=rollback: N warning(s): <texts>` (distinct
+  texts joined with ` | `, an Error-severity text prefixed `Error:`),
+  with no `data`, no `units` echo, HTTP 500 on the sync path, and a
+  `command_executed` line with `status=error warnings=0 …
+  rollback_failures=N rollback_texts=…`. Live 2026-12-14: `create_wall`
+  0,0→1000,0 on Level 1 (it overlaps an existing wall) answered in
+  768 ms with `Highlighted walls overlap. …` and the wall count stayed
+  56; a clean wall committed (exit 0, units echo intact); the same
+  overlapping wall with `--dry-run` answered a dry-run success; an
+  `execute_raw` that posts `RoomNotEnclosed` through
+  `t.ConfigureFailureHandling()` was rolled back too. The options set
+  `SetClearAfterRollback(true)` under this policy: without it Revit
+  2019 blocks `Commit()` on a modal warning dialog (the #284 probe
+  waited 521 s for a Cancel). Default `suppress` keeps today's
+  behavior; a write touching an element with an older warning rolls
+  back too (no baseline yet).
 - Client `configure` sub-commands — only `setup`, `teardown`, `check`,
   `port` (there is no `configure set/get`; anything else → exit 1
   "Unknown configure sub-command"). `configure check` is read-only:
@@ -279,8 +326,8 @@ Invoke-RestMethod "$B/api/raw-mode" -Method Post -Headers $hdr -ContentType appl
   2, because the stale cache has no limit on get_views. Check
   `%LOCALAPPDATA%\revit-cli\cache\servers\schema-cache_<host>_<port>.json`
   before blaming the flag.
-- Product doc gaps (outside this skill): `bridge\README.md:75` says a
-  null or empty `api_key` disables auth, while
-  `CliBridgeConfig.cs:192-208` generates a key on every such load;
-  `bridge\docs\api-reference.md:135-138` promises a port range check
-  that `CliBridgeConfig.cs:165` does not do.
+- Product doc gaps (outside this skill), both closed by 2026-12-14:
+  `bridge\README.md:77` now says a null or empty `api_key` never
+  disables auth, and `bridge\docs\api-reference.md:213-221` describes
+  the three normalized keys instead of a range check (PRs #265, #290,
+  #299). Both tables list `warning_policy`.

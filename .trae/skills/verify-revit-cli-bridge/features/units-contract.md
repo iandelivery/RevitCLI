@@ -26,8 +26,13 @@
   area=ft2` exits 4 with the echo). The echo is absent on:
   a units parse failure, `"project"` without a document, `--dry-run` on
   an unsupported command, an unknown command, a document mismatch
-  (`--expect-document`, `CommandRouter.cs:147-154`), the read-only block
-  (`CommandRouter.cs:165-170`; both live 2026-12-13), and any exception
+  (`--expect-document`, `CommandRouter.cs:147-154`), the
+  `require_expected_document` refusal (`CommandRouter.cs:156-166`,
+  PR #289), the read-only block
+  (`CommandRouter.cs:177-181`; both live 2026-12-14), the
+  `warning_policy=rollback` rewrite (`CommandRouter.cs:205`, PR #299:
+  live 2026-12-14, `--units length=ft` on a rolled-back `create_wall`
+  answers exit 4 with no `units` key), and any exception
   thrown out of a handler (all built outside `UnitsContext.Finish`; the
   unsupported-dry-run branch needs `raw -j` — typed, the client exits 1
   before the bridge). The rewrite recurses into paged item arrays:
@@ -153,12 +158,14 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
   vocabulary errors above.
 - A `--units` flag placed after `raw -j` replaces a `units` key inside
   the JSON (`main.go:260-264` appends it after the raw handler's own
-  extras and the later map wins, `sseclient.go:111-115`; live
+  extras and the later map wins, `sseclient.go:112-116`; live
   2026-12-13: the JSON said yard, the flag said mm, exit 0 with an mm
   echo). Bad-unit probes must not carry the flag.
 - The page byte budget (`max_page_size_bytes`, 4 MiB default) weighs
   rows in INTERNAL units before this rewrite
-  (`PaginatedQueryHandler.cs:132-134`, then `UnitsContext.cs:92-96`),
+  (`PaginatedQueryHandler.cs:144` calling
+  `PagedResultBuilder.TrimToByteBudget`, `PagedResultBuilder.cs:152-174`
+  with the PR #297 counting writer, then `UnitsContext.cs:92-96`),
   so an mm2 page can exceed the budget on the wire. Live 2026-12-13 on
   golden_nugget with a 2400 budget: `get_rooms` answered 26 rows under
   m2, mm2 and ft2 at 2337, 2494 and 2367 wire bytes.

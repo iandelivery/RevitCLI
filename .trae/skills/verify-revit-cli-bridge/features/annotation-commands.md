@@ -2,8 +2,10 @@
 
 ## Sub-features
 
-All five live in `bridge\RevitCliBridge\CliBridge\Handlers\Annotation\`,
-support `--dry-run` (`"[DRY-RUN] <thing> validated and rolled back."`,
+The text note, detail line, filled region and the two spot commands
+live in `bridge\RevitCliBridge\CliBridge\Handlers\Annotation\`
+(`tag_rooms` in `Handlers\Views\TagRoomsHandler.cs`, `create_dimensions`
+in `Handlers\Creation\CreateDimensionsHandler.cs`). All seven support `--dry-run` (`"[DRY-RUN] <thing> validated and rolled back."`,
 the response carries `dry_run:true` and an id that must NOT exist
 afterwards), and share one view gate (`HandlerUtilities.TryResolveView`
 → `ViewEligibility.Evaluate`, `RevitCliBridge.Abstractions\ViewEligibility.cs`
@@ -54,10 +56,11 @@ no active view), carries a `rejection` object next to `message` (issue
 #146): `{kind, reason, policy, view_type?, view_id?,
 eligible_view_types[]}`, enums as strings, exit code 4 for every kind.
 The resolver has only those two failures, `NotFound` and `NoActiveView`
-(`HandlerUtilities.cs:115-133`, source-read). A template id is not a
+(`HandlerUtilities.cs:116-150`, the failures at 133 and 143, source-read).
+A template id is not a
 resolution failure. It resolves as a View and fails at the policy with
 kind `Product` and reason `Template` (`ViewEligibility.cs:134-135`,
-`HandlerUtilities.cs:203-208`).
+`HandlerUtilities.cs:216-221`).
 `kind` says what to do next. `Crash`: the API faults the process for
 this view (spot dimension on a perspective). `Throws`: the API throws
 (spot dimension on a sheet). `Product`: the API would accept the view;
@@ -234,7 +237,10 @@ Run "tn-dry"  ($U + @("create_text_note","--view_id","312","--text","Dry","--x",
 Run "tn-dryq" ($U + @("get_element_by_id","--element_id","<DRY_ID>"))         # exit 4 not found
 Run "tn-leader"  ($U + @("create_text_note","--view_id","312","--text","L","--x","3000","--y","5000",
                          "--leader","straight","--leader_end_x","3000","--leader_end_y","5600"))   # leader_count 1
-# error ladder (all exit 4 unless noted). A bad view id beats the leader check (live 2026-12-13):
+# error ladder (all exit 4 unless noted). With require_expected_document=true
+# every write above is refused FIRST with the "named no expected_document" text
+# (PR #289; live 2026-12-14 for create_text_note and tag_rooms; --expect-document <title> passes).
+# A bad view id beats the leader check (live 2026-12-13):
 Run "tn-badview-leader" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0","--leader","straight"))
 #   "View with ID 999999 not found."; rejection.kind "NotFound". The same call on view 312 reaches the leader check:
 Run "tn-leaderbad" ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--leader","straight"))
@@ -340,18 +346,25 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   382615. The `Room tag type with ID N not found.` text answers only
   an id that is not a `FamilySymbol`. A 4 here would mean the product
   closed the gap, not a regression.
-- Failure preprocessor echoes (PR #219-era behavior, #228 logging; live
-  2026-12-12) — when Revit's failure preprocessor resolves problems
-  during the transaction, the success response gains a top-level
+- Failure preprocessor echoes (PR #293 widened the field to every
+  handler; live 2026-12-14) — when Revit's failure preprocessor resolves
+  problems during the transaction, the success response gains a top-level
   `resolved_failures` array and the message the suffix
   ` Revit auto-resolved N error(s), see resolved_failures.` (only when
   non-empty — clean successes keep the exact message and no field).
-  Warnings the preprocessor dismissed are LOG-ONLY: the bridge log's
+  Warnings the preprocessor dismissed are LOG-ONLY under the default
+  `warning_policy=suppress`: the bridge log's
   `command_executed` line for that task carries
   `warnings=N warning_texts=…` (deduplicated; e.g. the 2026-12-12
   `RoomNotEnclosed` probe logged `warnings=1 warning_texts="… is not in
   a properly enclosed region"` while a clean run logs
-  `warnings=0 warning_texts=`). Error text (e.g. `Failed to create
+  `warnings=0 warning_texts=`), next to `resolved_errors=N
+  resolved_error_texts=…` (#293) and `rollback_failures=N
+  rollback_texts=…` (#299). Under `warning_policy=rollback` a warned
+  write loses its success: exit 4 `Rolled back by warning_policy=rollback:
+  N warning(s): <texts>`, no data, the transaction rolled back, the log
+  line `status=error … rollback_failures=1` (auth-and-config.md);
+  `--dry-run` never reaches the policy. Error text (e.g. `Failed to create
   dimension: …`) is sanitized by `CommandResponse.Error` since PR #226 —
   file paths collapse to basenames, and `document_mismatch` is the
   deliberate exception (paths verbatim).

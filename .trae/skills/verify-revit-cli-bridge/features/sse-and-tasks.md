@@ -32,7 +32,18 @@
   and the Timeout semantics bullet), 404 after
   retention (completed 900 s = `task_retention_seconds`, failed/timeout
   3600 s fixed); `revit-cli task -ti <unknown>` exits 1 with the 404 body.
-  `GET /api/task` (client `task` with no `-ti`; a `--json` flag is
+  Since PR #291 the endpoint takes `?wait=N` (client `--wait`, 0 to 60,
+  no default): it holds the response up to N s for a terminal state, or
+  for the late outcome of a timed-out task, and then answers
+  `still_waiting:true` with `waited_seconds` (`waited_seconds` also rides
+  a wait that ended early); `GET /api/task?request_id=<id>` looks one
+  task up by its request id, 404 `No task holds request_id '<id>'.`
+  (client `task --request-id <id>`; `--wait` without `-ti` or
+  `--request-id` is a client exit 1). Live 2026-12-14: `task -ti <id>
+  --wait 10` on a just-submitted wall read `completed` in 382 ms;
+  `task --request-id <timed-out> --wait 3` held 3.4 s and answered
+  `status:"timeout"`, `still_waiting:true`, `waited_seconds:3`.
+  `GET /api/task` with neither (client `task` bare; a `--json` flag is
   silently ignored by the BUILTIN `task` — on a schema command such as
   `get_views --json` it is a client exit 1 since PR #168) lists the
   newest 50 top-level as
@@ -52,15 +63,20 @@
   same `X-Request-Id` submits fresh instead of replaying a snapshot.
   Before #245 the JSON path created the task before the cap check, so
   the 429's task_id answered 200 `pending` forever and the retry
-  replayed it.
+  replayed it. A replay of a LIVE task never waits (the dedup paths do
+  not read `wait`); `task --request-id <id> --wait 30` is the way to
+  wait for it. The client prints the replayed body (the same task_id as
+  the first run) and exits by its status (live 2026-12-14 for `ping`).
 - Validation failures ride the same pipe (PRs #254-#257) — a handler
   refusal such as a paging range error (`limit` 0) is an ordinary failed
   task: SSE `failed`, sync JSON HTTP 500 with the `units` echo, async
   200 pending then `failed` at `GET /api/task/{id}` with the text in
   `result.message`. The client prints the result JSON to stderr and
   exits 4. `--no-wait` still exits 0 with the task_id receipt, so poll
-  before trusting it. `/api/metrics` counts these under
-  `total_commands` with `errors` 0 (live 2026-12-13).
+  before trusting it (a bare `task -ti <id>` right after the receipt can
+  still read `running`, live 2026-12-14; pass `--wait 10`). `/api/metrics`
+  counts these under `total_commands` and `total_errors` since PR #290
+  (live 2026-12-14).
 - Pre-queue refusals (PRs #269-#271) — an unknown top-level key
   (`dryRun`, `bogus`, anything unlisted) and a `dry_run` key directly
   under `parameters` are refused before dedup and before the SSE
@@ -97,15 +113,32 @@
   `status:"timeout"` plus `late_outcome:{status:"completed",result:{…}}`
   (live 2026-12-12: 12 s `execute_raw` sleep with top-level
   `timeout_seconds:2` — the timeout must be the TOP-LEVEL field, not a
-  parameter; the client's timeout stderr also carries the hint line
-  `Run 'revit-cli task -ti <id>' later to read the outcome Revit
-  reports.`). The same late_outcome path records
+  parameter). Reading it since PR #291/#292 (live 2026-12-14): while a
+  timed-out task has no late outcome, `task -ti <id>` or `task
+  --request-id <id>` answers `status:"timeout"` and exits 3 with the
+  stderr hint `No outcome yet. Do not resend until the model is read
+  back. Run again with --wait 30.`; `--wait N` holds the request for the
+  late outcome and answers `still_waiting:true` with exit 0; once the
+  late outcome exists the status STAYS `timeout` but the client exits
+  by the late outcome (0 for `completed`) and prints `Revit finished
+  after the timeout. The response is in late_outcome.result.` The same
+  late_outcome path records
   `{status:"skipped",message:"skipped, never started"}` for queued
   commands the timeout already doomed (`TaskStateMachine.cs:125`,
   source-read).
   Related log field: `command_executed` lines carry
   `warnings=N warning_texts=…` (the failure preprocessor's captured
-  warnings, deduplicated — see annotation-commands.md).
+  warnings, deduplicated — see annotation-commands.md) and, since PR
+  #293/#299, `resolved_errors=N resolved_error_texts=…` and
+  `rollback_failures=N rollback_texts=…`.
+- `--no-wait` has no timeout (product gap, recorded and not fixed) —
+  `timeout_seconds` is enforced by the HTTP thread of the submitting
+  request (`SseExecuteHandler.cs:158-167`), and that thread ends when
+  the client disconnects after `accepted`. Live 2026-12-14: a `--no-wait`
+  12 s `execute_raw` sleep sent with `--timeout 2` read `pending`
+  (queued behind another command), then `running` 3 s into its own
+  sleep, then `completed`; never `timeout`. Poll such a task with
+  `--wait`, never assume the budget applied.
 
 ## How to get to it (user POV)
 
@@ -180,8 +213,12 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   Content-Type dispatch handles it (prints snapshot, exits by embedded
   status). A replay whose task is still RUNNING prints the `running`
   snapshot and exits 0 WITHOUT polling for the outcome (live 2026-12-10;
-  `sseclient.go:211-226`) — after such a print, poll `task -ti <id>`
-  yourself before trusting the result.
+  `sseclient.go:214-215`) — after such a print, `task --request-id <id>
+  --wait 30` waits for the outcome. The `has_more: true. Run again with
+  --offset <count> for the next page.` notice (PR #252) is printed on
+  the SSE `completed` frame, the legacy JSON path, the polling fallback
+  and by `task` itself when the stored result is a cut page
+  (`sseclient.go:323,193,413`, `system.go:211`).
 - Retention means "poll much later" journeys fail with 404 — that is the
   contract, record it as such.
 - The live log is the daily file `cli_bridge_<yyyy-MM-dd>.log` under
