@@ -34,7 +34,8 @@ envelope carries `total_count`, `offset`, `limit` and `has_more` on the
 Rows are ordered by a stable key (element id or viewport id).
 `limit` is 1 to 5000 and `offset` 0 or more. Any other value is status
 `error`: client exit 4, raw sync HTTP 500, a `--no-wait` task that
-later reads `failed`, and `/api/metrics` books it as a success. A page
+later reads `failed`, and `/api/metrics` books it as an error in
+`total_errors` and `by_command.<name>.errors` (PR #290; live 2026-12-14). A page
 whose rows weigh more than `max_page_size_bytes` (config, default 4
 MiB) is cut and answers `has_more: true`, and the client prints
 `has_more: true. Run again with --offset <count> for the next page.`

@@ -145,7 +145,24 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > of `select_elements`; North as the only unplaced elevation in
 > rac_basic; `get_views` at 43 on the pristine sample;
 > `doc_save_as` naming the basename; and refreshed line references.
-> New product gaps are recorded in the feature files, none fixed here).
+> New product gaps are recorded in the feature files, none fixed here);
+> maintained 2026-12-14 against main `41d51fd` (the robustness review,
+> PRs #288-#299: all 8 features re-read from source and re-driven live
+> on a disposable Revit 2019 in three launches against a main build whose
+> deployed DLL hash matched, 2019.3.0.0, 621 unit + 11 arch tests green.
+> Launch A with the defaults, B with `require_expected_document=true`
+> and `warning_policy=rollback`, C with a misspelled policy. Doc fixes —
+> `/api/metrics` books envelope errors as errors (#290); the task
+> `wait`, the `request_id` lookup, the late_outcome exits and hints and
+> the dedup no-wait (#291/#292); 16 config keys, three normalized at
+> load, the ten-key template, the seven keys a deploy drops, the gate
+> order and the whole `warning_policy=rollback` journey (#289, #290,
+> #299); `select_elements` `data.mode` and the page-aware `check_*`
+> messages (#294); line references moved by #296/#297/#299; the no-echo
+> rollback error. New product gaps recorded, none fixed: a `--no-wait`
+> task's `timeout_seconds` is never enforced (sse-and-tasks.md), and a
+> bare file name is neither title nor path for `--expect-document`
+> (document-commands.md)).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -170,6 +187,14 @@ any HTTP caller.
   persisted by `EnsureApiKey` whenever `api_key` is null — auth is
   effectively always on; the key also lands in the instance registry file
   for client discovery.
+- **Gates** (PRs #233, #289, #299): before any handler the router
+  checks `document_mismatch`, then `require_expected_document`'s
+  `document_unconfirmed` (every handler without `IReadOnlyCommand` or
+  `IDocumentEstablishingCommand`, only `doc_open` carries the latter),
+  then the read-only lock; after the handler `warning_policy=rollback`
+  can turn a success into exit 4 `Rolled back by warning_policy=rollback:
+  N warning(s): <texts>` (auth-and-config.md). `command_executed` logs
+  `warnings`, `resolved_errors` and `rollback_failures` with their texts.
 - **SSE frames**: `accepted {task_id,status,command}` → `progress
   {task_id,progress,message}` (0 at start) → `heartbeat {}` every 15 s →
   `completed|failed {task_id,status,result}` (final frame repeats the raw

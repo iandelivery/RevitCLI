@@ -93,6 +93,15 @@
   echoes the height read back from the wall, in request units. A
   `height` of 0 or less is silently ignored and leaves the type height
   (`CreateWallHandler.cs:62`; live 2026-12-06: `--height 0` echoes 4000).
+  Since PR #293 a success whose commit resolved a Revit error carries
+  `resolved_failures` and the suffix `Revit auto-resolved N error(s), see
+  resolved_failures.`. Under `warning_policy=rollback` (PR #299) a wall
+  Revit warns about answers exit 4 instead: live 2026-12-14, `create_wall`
+  0,0→1000,0 on Level 1 overlaps an existing wall and answered `Rolled
+  back by warning_policy=rollback: 1 warning(s): Highlighted walls
+  overlap. …` in 768 ms with no `element_id` and the wall count
+  unchanged; a clean wall committed; the same wall with `--dry-run`
+  answered the dry-run success (the policy never reaches a dry run).
 - `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
   (batch in ONE transaction; `height` optional per entry, same rule as
   `create_wall` — live 2026-12-08: entry `height 2000` → `max_z 2000`,
@@ -181,7 +190,7 @@ Run "undo-dry"   ($U + @("undo","--dry-run"))   # CLIENT exit 1 "command 'undo' 
 
 # doc_open over a dirty active document + doc_close shapes (live 2026-12-02, after the wall/undo drives):
 Run "doc-open-again" ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # exit 0 even with is_modified:true on the active doc
-Run "doc-close"      ($U + @("doc_close"))                                # exit 4 "Cannot close the active document via API. ..."
+Run "doc-close"      ($U + @("doc_close"))                                # exit 4 "Cannot close the active document via API. ..." (under require_expected_document=true the gate text answers instead, live 2026-12-14)
 Run "doc-close-all"  ($U + @("doc_close","--all"))                        # exit 0 {closed_count:0, skipped_active:true} "No documents were closed."
 Run "doc-open-second" ($U + @("doc_open","--path","$SCRATCH\rme.rvt"))    # exit 0; doc_list -> total_count 2, active = rme
 Run "doc-list-2"     ($U + @("doc_list"))
@@ -199,7 +208,18 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   structured `document_mismatch{expected,actual_title,actual_path}` —
   these paths are NOT sanitized (built directly, not via Error). No
   document open + a set expectation → "…but no document is open." Opt-in:
-  absent/blank matches everything. Batch sub-commands inherit the parent
+  absent/blank matches everything — under the default
+  `require_expected_document` false (PR #289). With that key true, an
+  absent expectation refuses every write in this file except `doc_open`
+  BEFORE the handler: exit 4 `Command 'create_wall' modifies the
+  document but the request named no expected_document. Pass
+  --expect-document <title or path> from document_info, or set
+  require_expected_document to false.` plus a WARN `document_unconfirmed`
+  line; the mismatch check runs first (live 2026-12-14: five refusals,
+  `--expect-document nope.rvt` answered the mismatch, `doc_open` and
+  `get_levels` passed). A bare file name is neither title nor path:
+  `--expect-document model.rvt` on a document titled `model` at
+  `…\model.rvt` answers the mismatch (live 2026-12-14). Batch sub-commands inherit the parent
   expectation, and `batch` as a whole carries it.
 - The sample copy inherits the source file's read-only attribute
   (`is_readonly_file:true` in `doc_list`/`document_info`); Revit still

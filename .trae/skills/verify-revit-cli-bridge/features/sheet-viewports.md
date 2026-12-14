@@ -12,8 +12,8 @@
   → count 2, has_more false; `--offset 6` → count 0; `--limit 0` →
   exit 4 with the limit error below).
   The paging contract is shared by every paged command in this bullet,
-  source-read from `PaginatedQueryHandler.cs:120-122` and
-  `PagedResultBuilder.cs:52-66`: `limit` is 1 to
+  source-read from `PaginatedQueryHandler.cs:130-132` and
+  `PagedResultBuilder.cs:67-81`: `limit` is 1 to
   5000 and `offset` is 0 or more. Any other value is status `error`
   with no data, client exit 4: `Parameter 'limit' must be an integer
   from 1 to 5000. Got '0'.` (live 2026-12-13, `--limit 0`) or
@@ -53,7 +53,13 @@
   size, `Retrieved 2 viewports from sheet A001.`).
   `check_sheet_bounds` and `check_viewport_overlaps` page the same way.
   Their pages hold the rows, and the counts describe the whole
-  selection on every page (see Check below).
+  selection on every page (see Check below). Since PR #294 their
+  message names the page when the page is partial: ` Page shows <count>
+  of <total_count> viewports.` or ` Page shows <count> of <overlap_count>
+  pairs.` is appended (live 2026-12-14: `check_sheet_bounds --sheet_id
+  382617 --limit 1` answers `1 of 3 viewports cross the title block
+  drawable area. Page shows 1 of 3 viewports.` with out_of_bounds_count
+  1; `--limit 1` on a full page carries no note).
 - Place — `place_on_sheet --sheet_id --views '[{view_id, x?, y?}]'`
   (nested object array; x/y default to `sheet.Origin`
   (`PlaceOnSheetHandler.cs:91-93`), both-or-neither;
@@ -83,7 +89,7 @@
   `OST_TitleBlocks` type; only a project with no title block type at
   all produces a title-block-less sheet that `check_sheet_bounds`
   refuses — `Sheet <number> has no title block.`, no quotes around the
-  number, source-read `CheckSheetBoundsHandler.cs:210`).
+  number, source-read `CheckSheetBoundsHandler.cs:213`).
 - Check — `check_viewport_overlaps --sheet_id [--viewport_ids]`
   (`sheet_id` REQUIRED) → `{sheet_id,sheet_number,viewport_count,
   overlap_count,has_overlaps,overlaps[{viewport_a,viewport_b,view_name_a,
@@ -95,10 +101,12 @@
   `has_overlaps` cover every compared viewport on every page, and the
   message uses the whole count: `No viewport boxes overlap on sheet
   A102.`, `1 viewport pair overlaps on sheet A102.`, `3 viewport pairs
-  overlap on sheet A102.` (live 2026-12-13: North and a duplicate of
+  overlap on sheet A102.`, plus ` Page shows <count> of <overlap_count>
+  pairs.` on a partial page since PR #294 (live 2026-12-13: North and a duplicate of
   North both placed at 100,200 on A102 give four viewports and three
   pairs; `--limit 2` gives count 2, total_count 3, has_more true, and
-  `--limit 2 --offset 2` count 1).
+  `--limit 2 --offset 2` count 1; live 2026-12-14: `--limit 1` with
+  total_count 1 carries no note).
   `check_sheet_bounds --sheet_id [--viewport_ids] [--margin*] [--titleblock_id]
   [--include_label]` → `{all_in_bounds,out_of_bounds_count,
   unmeasured_label_count,allowed_region,count,sheet_id,sheet_number,
@@ -115,7 +123,8 @@
   of them.` when `unmeasured_label_count` is above zero (source-read,
   `SheetBoundsCalculator.cs:120-131`). Live 2026-12-13 on A102 with
   North at 100,200: `--limit 1` gives count 1, total_count 3,
-  out_of_bounds_count 1 and the same message as the full page.
+  out_of_bounds_count 1 and the whole-count message, plus ` Page shows
+  1 of 3 viewports.` since PR #294 (live 2026-12-14).
   The label verdict since #221 (PR #259): `label_in_bounds` is `true`
   or `false` only when a label outline was measured, else `null`.
   `label_error` is always present and `null` unless Revit threw while
@@ -225,7 +234,7 @@ Run "overlaps" ($U + @("check_viewport_overlaps","--sheet_id","382617"))
 # original Level 1 and Level 2 viewports do NOT overlap each other).
 # Assert on the pairs, not on has_overlaps:false.
 Run "bounds"   ($U + @("check_sheet_bounds","--sheet_id","382617"))        # exit 0, all_in_bounds:FALSE — North's box spans x -160..360 mm while the allowed region starts at x 2.5, so that ONE viewport reports box_in_bounds:false, label_in_bounds:false, overflow.left ~162.5; the two originals are in bounds
-Run "bounds-paged" ($U + @("check_sheet_bounds","--sheet_id","382617","--limit","1"))   # since #202: count 1, total_count 3, out_of_bounds_count 1, the same message as the full page, and the --offset 1 notice on stderr (live 2026-12-13)
+Run "bounds-paged" ($U + @("check_sheet_bounds","--sheet_id","382617","--limit","1"))   # since #202: count 1, total_count 3, out_of_bounds_count 1; since #294 the message ends "Page shows 1 of 3 viewports." and the --offset 1 notice rides stderr (live 2026-12-14)
 Run "overlaps-paged" ($U + @("check_viewport_overlaps","--sheet_id","382617","--limit","1"))  # count 1, total_count 1, viewport_count 3, overlap_count 1
 
 # move it far outside the title block -> bounds reports, exit 0
@@ -329,7 +338,7 @@ only the primary names appear in `revit-cli commands`.
   they fail with the same "cannot be placed" message.
 - `get_sheet_viewports` count and `get_sheets.viewport_count` for that
   sheet are equal in practice, not by construction (source-read):
-  `GetSheetsHandler.cs:38` counts every id, while
+  `GetSheetsHandler.cs:37` counts every id, while
   `SheetViewportHelpers.cs:32-38` skips an id that is not a
   `Viewport`. Use the equality as a sanity check, not as an oracle.
 - A viewport with no label never makes `all_in_bounds` false, and
