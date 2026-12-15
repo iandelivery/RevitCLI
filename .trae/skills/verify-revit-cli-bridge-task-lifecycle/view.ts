@@ -28,6 +28,16 @@ const httpLabel = (p) => {
   }
 };
 
+const watchLabel = (p) => {
+  switch (p) {
+    case "armed": return "deadline armed";
+    case "statusSet":
+    case "resultSet": return "writing 'timed out'";
+    case "done": return "done (disarmed or fired)";
+    default: return p;
+  }
+};
+
 const frames = (s) => Object.keys(s).sort((a, b) => a - b).map((k) => s[k]);
 
 export const state = (v) => {
@@ -35,7 +45,7 @@ export const state = (v) => {
   if (v.result !== none && v.result !== ownPayload(v.status)) record += `, result: ${payload(v.result)}`;
   if (v.tcs !== none && v.tcs !== ownPayload(v.status)) record += `, handed to the client: ${payload(v.tcs)}`;
   const wire = frames(v.stream);
-  return `${record}${wire.length ? `, wire: ${wire.join(" > ")}` : ""} | Revit: ${revitLabel(v)} | HTTP thread: ${httpLabel(v.httpPc)}`;
+  return `${record}${wire.length ? `, wire: ${wire.join(" > ")}` : ""} | Revit: ${revitLabel(v)} | HTTP thread: ${httpLabel(v.httpPc)} | Deadline watcher: ${watchLabel(v.watchPc)}`;
 };
 
 export const step = (action, from, to) => {
@@ -50,6 +60,9 @@ export const step = (action, from, to) => {
     case "HttpResultWrite": return "the HTTP thread stores the timeout error";
     case "HttpTcsWrite": return from.tcs !== none ? "the HTTP thread tries to hand over the timeout error, the client already has one" : "the HTTP thread hands the timeout error to the client";
     case "HttpFinalFrame": return `the HTTP thread sends the final frame '${to.status === "completed" ? "completed" : "failed"}'`;
+    case "WatcherEnd": return "the deadline watcher writes: timed out, sends 'failed'";
+    case "WatcherResultWrite": return "the deadline watcher stores the timeout error";
+    case "WatcherTcsWrite": return from.tcs !== none ? "the deadline watcher tries to hand over the timeout error, the client already has one" : "the deadline watcher hands the timeout error to the client";
     case "Done": return null;
     default: return action;
   }
