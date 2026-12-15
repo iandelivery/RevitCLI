@@ -13,11 +13,16 @@
 - `schema <name>` — per-command `GET /api/commands/{name}` first (a raw
   GET: no cache, no ETag), then falls back to a full-schema match on
   `cmd.Name` ONLY (no alias matching here); both miss → exit 1
-  `Command '<n>' not found in schema.` The fallback's full-schema GET
+  `Command '<n>' not found in schema.` When the bridge is down and no
+  cache exists at all, the fallback `Fetch` returns nothing and the
+  exit-1 text is instead `Cannot fetch command schema from bridge.`
+  (live 2026-12-15 against a 401 mock). The fallback's full-schema GET
   is CONDITIONAL on the disk cache (fetcher.go returns the fresh cache
   without a request): with a cold/expired cache the log shows two
   requests (404 + full schema 200); with a warm cache only the 404
-  fires (live 2026-12-03: 2 vs 1 request, same exit-1 text). The
+  fires (live 2026-12-15: 1 vs 2 requests, same exit-1 text — a data
+  dir that already ran `commands` counts as warm).
+  The
   process cache in `FetchCommand` serves dynamic
   dispatch only and never survives between CLI invocations.
 - Cache — per-server files under `<data-dir>\cache\servers\`:
@@ -32,8 +37,9 @@
   `--name <type>` + `(required)`/`(default: v)` + `[unit kind: <kind>]` +
   `[-short]`, dry-run note, examples. Usage prints underscore names while
   examples use dashes; `[--dry-run]` ends the usage line. Works offline
-  from stale cache, exit 0; online it always issues the schema GET (only
-  `/api/execute` is skipped).
+  from stale cache, exit 0; online it issues the per-command
+  `GET /api/commands/{name}` via `FetchCommand` (only `/api/execute` is
+  skipped; the full-schema GET fires only when that misses).
 - Did-you-mean — unknown command after full-schema resolution prints up to
   3 Levenshtein suggestions (`Did you mean: a, b, or c?`, distance ≤
   len/2, alphabetical ties, aliases scored but the primary name printed)
@@ -64,8 +70,10 @@ Run "catalog" @("--url","http://127.0.0.1:$PORT","catalog")       # grouped inde
 Run "catalog-json" @("--url","http://127.0.0.1:$PORT","catalog","--json")
 
 Run "schema-wall" @("--url","http://127.0.0.1:$PORT","schema","create_wall")  # params incl. unit_kind; ONE GET
-Run "schema-404" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: 404 + full schema (cold cache)
-Run "schema-404-warm" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: ONLY the 404 (warm cache)
+Run "schema-404-warm" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: ONLY the 404 (the `commands` run above warmed this data dir)
+# genuinely cold cache = a FRESH REVIT_CLI_DATA_DIR (or an mtime older than the TTL):
+$env:REVIT_CLI_DATA_DIR = "<fresh-dir>"
+Run "schema-404-cold" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: 404 + full schema 200 (2 requests)
 
 Run "help-wall" @("--url","http://127.0.0.1:$PORT","create_wall","--help")
 # shows: --height <double> (default: 3000)  [unit kind: length]   (the MOCK schema; the live bridge no longer sets a default)
@@ -87,8 +95,12 @@ Run "did-you-mean" @("--url","http://127.0.0.1:$PORT","creat_wall")  # exit 1 + 
   caches as `127_0_0_1_<port>` — the two do not share a cache file.
 - `read_only` visibility is uneven by design (live 2026-12-12): the real
   bridge publishes `read_only` on every CommandDef, and `schema <name>`
-  echoes the raw per-command GET body verbatim so it shows
-  `"read_only": true` — but the Go `CommandDef` struct has no such field,
+  shows `"read_only": true` — but not verbatim: the client unmarshals the
+  GET body into `interface{}` and re-marshals with `MarshalIndent`
+  (`builtin/system.go:40-47`), so indentation and key order differ from
+  the wire (Go sorts map keys). Unknown fields survive because the
+  unmarshal target is `interface{}` and the Go `CommandDef` struct has no
+  such field,
   so the offline fallback (`commands` after killing the bridge, or the
   Go-marshalled fallback JSON) never contains it, and the mock's schemas
   don't serve it either.

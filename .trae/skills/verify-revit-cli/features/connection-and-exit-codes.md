@@ -29,14 +29,30 @@
 - Timeout — `--timeout` (default 120, min 1) is sent as `timeout_seconds`
   and enforced only in the polling fallback (`Task <id> timed out after
   N seconds.`, exit 3). The bridge's own timeout arrives as a `failed`
-  event with the exact message below.
-- `task` — `task [-ti <id>]`: one GET (`/api/task` or `/api/task/{id}`);
+  event with the exact message below. Separately, a live SSE stream that
+  sees no frame for 30 s is aborted and the client polls the last
+  accepted task (`sseclient.go:238,247-254,363-369`) — that path can
+  produce exit 3 (client-side timeout message) or exit 2 when no task_id
+  was accepted.
+- `task` — `task [-ti <id> | --request-id <id>] [--wait <0-60>] [--json]`:
+  one GET (`/api/task/{id}`, `/api/task?request_id=`, optionally held up
+  to 60 s by the bridge's `wait` param). The client exits purely by HTTP
+  status — a timeout snapshot is a 200 → **exit 0**, with stderr hints
+  for `late_outcome`/`still_waiting` (PRs #292/#298; live 2026-12-15 on
+  a real bridge: `task -ti <timed-out-id>` exits 0 with "No outcome yet.
+  Do not resend until the model is read back. Run again with --wait 30.",
+  and `--wait 15` held ~2 s until the late outcome and printed "Revit
+  finished after the timeout. The response is in late_outcome.result.").
   connect failure or non-2xx → exit 1 (a 404 task prints the body).
 - `--version` — banner + `revit-cli <git describe>` + `Author: Ian Chan`.
   Bare/`--help` prints the banner and the exit-code contract hint; the
   Flags list shows the six cobra flags; `--units` and `--expect-document`
   appear only in the hint text. `--expect-document <title or path>` is a
-  global value flag like `--units` — a mismatched document turns any
+  global value flag like `--units` — a missing value exits 1 with
+  "Error: --expect-document requires a value (a document title or full
+  path)" and a blank one with "...requires a non-empty document title or
+  full path" (PR #306 texts, `main.go:91,135`, zero HTTP); a mismatched
+  document turns any
   command (including `ping`) into exit 4 with a `document_mismatch` body
   (live 2026-12-12: `--expect-document no-such-doc ping` → 4,
   `--expect-document model document_info` → 0).
@@ -93,5 +109,5 @@ Remove-Item "$SCRATCH\servers\apikey_localhost_25998.txt"; Stop-Process -Id $p40
 - Both loopback spellings work against the real bridge (it binds both
   prefixes); the mock binds `127.0.0.1` only — use `127.0.0.1` with `--url`
   in every mock drive.
-- Exit codes are the contract (`sseclient.go:22-28`); any doc or assertion
+- Exit codes are the contract (`sseclient.go:23-29`); any doc or assertion
   that says "failed = exit 1" is wrong — that is usage-error territory.

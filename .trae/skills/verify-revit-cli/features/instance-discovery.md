@@ -7,9 +7,12 @@
   started_at, hostname, commands_count, api_key?`.
 - Liveness + dead-PID cleanup — every discovered PID is checked via
   `tasklist`; a dead PID means the registry file is **deleted** and the
-  entry dropped. A malformed registry file is skipped but NOT deleted.
-  If `tasklist` itself fails the PID counts as alive. Sort: version
-  desc, pid asc.
+  entry dropped. A registry file that fails to PARSE is skipped but NOT
+  deleted. A parseable file whose pid is dead is deleted — **except pid 0**:
+  `tasklist` answers for the System Idle Process, so a `pid: 0` file
+  survives cleanup and shows as a `- (unreachable)` row (live 2026-12-15;
+  `discovery.go:87-90` + the `INFO:` check). If `tasklist` itself fails
+  the PID counts as alive. Sort: version desc, pid asc.
 - `list` enrichment — per instance, concurrent `GET /api/documents`
   (2 s timeout, auth header) merges `documents`, `active_path`,
   `reachable`. DOCUMENT column: unreachable → `- (unreachable)`;
@@ -27,8 +30,12 @@
   instance table on **stdout** (`fmt.Printf`), only the "Multiple Revit
   instances detected." header and the "Use --pid ..." hint on stderr, exit 1;
   zero instances → guidance + exit 1. `--pid` with no match → exit 1 "No
-  running Revit instance with PID N found."; `--revit` outside 2019-2099
-  or a non-positive `--pid` → exit 1 before discovery.
+  running Revit instance with PID N found."; `--revit` with no match →
+  exit 1 "No running Revit N instance found." (live 2026-12-15);
+  `--revit` outside 2019-2099
+  or a non-positive `--pid` → exit 1 before discovery. `list` itself
+  ignores all three selectors (`needsURL=false`, `main.go:504`): a typed
+  `list --pid N` still lists every instance rather than erroring.
 
 ## How to get to it (user POV)
 
