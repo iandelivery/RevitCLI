@@ -3,7 +3,7 @@
   "enabled": true,
   "port": 5000,
   "auto_port": true,
-  "timeout_seconds": 180,
+  "default_timeout_seconds": 180,
   "max_command_queue_size": 100,
   "max_request_body_size_bytes": 10485760,
   "allow_raw_execution": true,

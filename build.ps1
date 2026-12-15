@@ -142,7 +142,7 @@ if (-not $SkipBridge) {
             enabled               = $true
             port                  = $port
             auto_port             = $true
-            timeout_seconds       = 180
+            default_timeout_seconds       = 180
             max_command_queue_size = 100
             allow_raw_execution   = $true
         } | ConvertTo-Json -Depth 10

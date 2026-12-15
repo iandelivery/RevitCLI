@@ -28,10 +28,10 @@ const (
 	ExitCommandFail = 4
 )
 
-// defaultTimeoutSeconds is the per-command budget when --timeout is absent.
-// The bridge default (timeout_seconds in cli_bridge_setting.json) is higher;
-// this value keeps the historical client behavior.
-const defaultTimeoutSeconds = 120
+// fallbackWaitSeconds bounds this client's wait when neither --timeout nor
+// the bridge's published default_timeout_seconds is known, which is the
+// case for a bridge that predates the registry field. It is never sent.
+const fallbackWaitSeconds = 120
 
 // bridgeTimeoutMessage is the fixed text the bridge returns when a task
 // exceeds its timeout. Both sides own this string; keep them in sync.
@@ -44,8 +44,12 @@ type SseClient struct {
 	baseURL       string
 	lastSseTaskID string
 
-	// TimeoutSeconds is the per-command budget in seconds (default 120).
+	// TimeoutSeconds is the per-command budget from --timeout. Zero sends
+	// no timeout_seconds, so the bridge applies its default_timeout_seconds.
 	TimeoutSeconds int
+	// DefaultTimeoutSeconds is the budget the bridge published in its
+	// registry entry. It bounds this client's wait when TimeoutSeconds is 0.
+	DefaultTimeoutSeconds int
 	// NoWait submits the command asynchronously and returns the task ID
 	// immediately instead of waiting for the result.
 	NoWait bool
@@ -57,17 +61,22 @@ type SseClient struct {
 // NewSseClient creates a new SSE client targeting the given base URL.
 func NewSseClient(baseURL string) *SseClient {
 	return &SseClient{
-		httpClient:     &http.Client{Timeout: 0},
-		baseURL:        baseURL,
-		TimeoutSeconds: defaultTimeoutSeconds,
+		httpClient: &http.Client{Timeout: 0},
+		baseURL:    baseURL,
 	}
 }
 
-func (c *SseClient) timeoutSeconds() int {
+// waitSeconds is how long the client waits for the task. It mirrors what
+// the bridge will enforce: the request budget, else the bridge's published
+// default, else the historical client budget.
+func (c *SseClient) waitSeconds() int {
 	if c.TimeoutSeconds > 0 {
 		return c.TimeoutSeconds
 	}
-	return defaultTimeoutSeconds
+	if c.DefaultTimeoutSeconds > 0 {
+		return c.DefaultTimeoutSeconds
+	}
+	return fallbackWaitSeconds
 }
 
 // Execute sends a command to the bridge and streams the result via SSE.
@@ -94,8 +103,10 @@ func (c *SseClient) Execute(ctx context.Context, command string, parameters inte
 // connection-level failure; otherwise exitCode is the command result.
 func (c *SseClient) consumeSSEStream(ctx context.Context, command string, parameters interface{}, extraTopLevel ...map[string]interface{}) (int, error) {
 	payload := map[string]interface{}{
-		"command":         command,
-		"timeout_seconds": c.timeoutSeconds(),
+		"command": command,
+	}
+	if c.TimeoutSeconds > 0 {
+		payload["timeout_seconds"] = c.TimeoutSeconds
 	}
 	if c.NoWait {
 		payload["async"] = true
@@ -185,7 +196,7 @@ func (c *SseClient) handleLegacyResponse(resp *http.Response) (int, error) {
 				return ExitSuccess, nil
 			}
 			fmt.Fprintf(os.Stderr, "Task submitted: %s. Polling for result...\n", taskID)
-			return c.pollTaskResult(context.Background(), taskID, c.timeoutSeconds(), 500), nil
+			return c.pollTaskResult(context.Background(), taskID, c.waitSeconds(), 500), nil
 		}
 	case "completed", "failed", "timeout":
 		if result, ok := obj["result"]; ok {
@@ -365,7 +376,7 @@ func (c *SseClient) fallbackPollLastTask(command string) int {
 		log.Printf("[SSE] No task_id for fallback. Command: %s", command)
 		return ExitConnect
 	}
-	return c.pollTaskResult(context.Background(), c.lastSseTaskID, c.timeoutSeconds(), 500)
+	return c.pollTaskResult(context.Background(), c.lastSseTaskID, c.waitSeconds(), 500)
 }
 
 // pollTaskResult polls GET /api/task/{id} until completion or timeout.

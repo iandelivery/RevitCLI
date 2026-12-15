@@ -77,7 +77,7 @@ func TestLoad_ParsesApiKey(t *testing.T) {
 		"enabled": true,
 		"port": 5041,
 		"auto_port": true,
-		"timeout_seconds": 60,
+		"default_timeout_seconds": 60,
 		"max_command_queue_size": 50,
 		"allow_raw_execution": false,
 		"api_key": "test-key-12345"
@@ -95,6 +95,23 @@ func TestLoad_ParsesApiKey(t *testing.T) {
 	}
 	if cfg.TimeoutSeconds != 60 {
 		t.Errorf("expected TimeoutSeconds=60, got %d", cfg.TimeoutSeconds)
+	}
+}
+
+func TestLoad_MapsLegacyTimeoutKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cli_bridge_setting.json")
+	if err := os.WriteFile(path, []byte(`{"timeout_seconds": 77}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := Load(path); cfg.TimeoutSeconds != 77 {
+		t.Errorf("expected the legacy key to map to TimeoutSeconds=77, got %d", cfg.TimeoutSeconds)
+	}
+	if err := os.WriteFile(path, []byte(`{"timeout_seconds": 77, "default_timeout_seconds": 88}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := Load(path); cfg.TimeoutSeconds != 88 {
+		t.Errorf("expected the current key to win with TimeoutSeconds=88, got %d", cfg.TimeoutSeconds)
 	}
 }
 

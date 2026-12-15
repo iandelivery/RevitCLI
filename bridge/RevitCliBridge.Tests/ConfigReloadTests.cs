@@ -75,7 +75,7 @@ namespace RevitCliBridge.Tests
         }
 
         private static string Json(int timeoutSeconds, string? apiKey = "\"k\"", bool readOnly = false) =>
-            "{\"timeout_seconds\":" + timeoutSeconds + ",\"api_key\":" + (apiKey ?? "null") +
+            "{\"default_timeout_seconds\":" + timeoutSeconds + ",\"api_key\":" + (apiKey ?? "null") +
             ",\"read_only\":" + (readOnly ? "true" : "false") + "}";
 
         private void Bootstrap(int timeoutSeconds = 180)
@@ -84,6 +84,16 @@ namespace RevitCliBridge.Tests
             _store.Publish(new ConfigSnapshot(CliBridgeConfigLoader.LoadFromFile(_path, null)));
         }
 
+        [Fact]
+        public void Load_MapsTheLegacyTimeoutKey_AndKeepsTheNewNameWhenBothArePresent()
+        {
+            File.WriteAllText(_path, "{\"timeout_seconds\": 77}");
+            Assert.Equal(77, CliBridgeConfigLoader.LoadFromFile(_path, null).TimeoutSeconds);
+            Assert.Contains("config_key_renamed key=timeout_seconds use=default_timeout_seconds", LogText());
+
+            File.WriteAllText(_path, "{\"timeout_seconds\": 77, \"default_timeout_seconds\": 88}");
+            Assert.Equal(88, CliBridgeConfigLoader.LoadFromFile(_path, null).TimeoutSeconds);
+        }
         [Fact]
         public void Reload_AppliesTheThreeNormalizations_AndCarriesTheKeyOver_WithoutRewritingTheFile()
         {
@@ -128,7 +138,7 @@ namespace RevitCliBridge.Tests
             Assert.Contains("config_reload_failed", log);
             Assert.Contains("reason=parse_failed", log);
             Assert.Contains("config_reloaded", log);
-            Assert.Contains("changed=timeout_seconds", log);
+            Assert.Contains("changed=default_timeout_seconds", log);
             Assert.Contains("revit_thread=False", log);
         }
 

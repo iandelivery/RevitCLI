@@ -20,7 +20,7 @@ type CliBridgeConfig struct {
 	Enabled                 bool   `json:"enabled"`
 	Port                    int    `json:"port"`
 	AutoPort                bool   `json:"auto_port"`
-	TimeoutSeconds          int    `json:"timeout_seconds"`
+	TimeoutSeconds          int    `json:"default_timeout_seconds"`
 	MaxCommandQueueSize     int    `json:"max_command_queue_size"`
 	AllowRawExecution       bool   `json:"allow_raw_execution"`
 	MaxRequestBodySizeBytes int64  `json:"max_request_body_size_bytes,omitempty"`
@@ -68,6 +68,8 @@ func Load(path string) CliBridgeConfig {
 		return Default()
 	}
 
+	cfg.TimeoutSeconds = legacyTimeoutSeconds(data, cfg.TimeoutSeconds)
+
 	if cfg.Port == 0 {
 		cfg.Port = 5000
 	}
@@ -85,6 +87,25 @@ func Load(path string) CliBridgeConfig {
 	return cfg
 }
 
+// legacyTimeoutSeconds maps the key timeout_seconds, the name
+// default_timeout_seconds carried before the request field of the same name
+// existed, onto the current key. A file that carries both keeps the current
+// value.
+func legacyTimeoutSeconds(data []byte, current int) int {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return current
+	}
+	if _, present := fields["default_timeout_seconds"]; present {
+		return current
+	}
+	var legacy int
+	if raw, ok := fields["timeout_seconds"]; ok && json.Unmarshal(raw, &legacy) == nil && legacy > 0 {
+		return legacy
+	}
+	return current
+}
+
 // Validate checks that config values are within acceptable ranges.
 func (c *CliBridgeConfig) Validate() error {
 	var errs []string
@@ -93,7 +114,7 @@ func (c *CliBridgeConfig) Validate() error {
 		errs = append(errs, fmt.Sprintf("port %d is out of valid range [1-65535]", c.Port))
 	}
 	if c.TimeoutSeconds < 1 {
-		errs = append(errs, fmt.Sprintf("timeout_seconds %d must be >= 1", c.TimeoutSeconds))
+		errs = append(errs, fmt.Sprintf("default_timeout_seconds %d must be >= 1", c.TimeoutSeconds))
 	}
 	if c.MaxCommandQueueSize < 1 {
 		errs = append(errs, fmt.Sprintf("max_command_queue_size %d must be >= 1", c.MaxCommandQueueSize))

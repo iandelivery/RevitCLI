@@ -191,7 +191,7 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().StringVar(&flagURL, "url", "", "Revit CLI server address (default: auto-discover)")
 	root.PersistentFlags().IntVar(&flagPID, "pid", 0, "Connect to a specific Revit instance by process ID")
 	root.PersistentFlags().IntVar(&flagRevit, "revit", 0, "Connect to a specific Revit version (e.g. 2022)")
-	root.PersistentFlags().IntVar(&flagTimeout, "timeout", 120, "Per-command timeout in seconds. Cannot stop a running command; read late_outcome before you resend")
+	root.PersistentFlags().IntVar(&flagTimeout, "timeout", 0, "Per-command timeout in seconds. Without it the bridge applies its default_timeout_seconds (180 unless configured). Cannot stop a running command; read late_outcome before you resend")
 	root.PersistentFlags().BoolVar(&flagNoWait, "no-wait", false, "Submit the command and return the task ID immediately")
 	root.PersistentFlags().StringVar(&flagRequestID, "request-id", "", "Stable request ID; the bridge deduplicates retries that reuse it")
 
@@ -248,9 +248,8 @@ func parseUnitsSpecE(specs []string) (interface{}, error) {
 
 func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 	sseClient := client.NewSseClient(baseURL)
-	if opts.timeout > 0 {
-		sseClient.TimeoutSeconds = opts.timeout
-	}
+	sseClient.TimeoutSeconds = opts.timeout
+	sseClient.DefaultTimeoutSeconds = instance.DefaultTimeoutFor(baseURL)
 	sseClient.NoWait = opts.noWait
 	if opts.requestID != "" {
 		sseClient.RequestID = opts.requestID

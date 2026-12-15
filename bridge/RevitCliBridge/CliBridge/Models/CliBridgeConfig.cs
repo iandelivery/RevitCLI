@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.IO;
 using System.Reflection;
@@ -46,9 +47,11 @@ namespace RevitCliBridge.Models
         public int Port { get; set; }
 
         /// <summary>
-        /// Timeout in seconds for operations.
+        /// <summary>
+        /// Timeout in seconds for a command whose request names none.
+        /// The request field <c>timeout_seconds</c> overrides it per command.
         /// </summary>
-        [JsonProperty("timeout_seconds")]
+        [JsonProperty("default_timeout_seconds")]
         public int TimeoutSeconds { get; set; }
 
         /// <summary>
@@ -239,7 +242,7 @@ namespace RevitCliBridge.Models
         /// </summary>
         public static CliBridgeConfig LoadFromFile(string path, string? previousApiKey)
         {
-            var config = JsonConvert.DeserializeObject<CliBridgeConfig>(ReadShared(path))
+            var config = ReadJson(ReadShared(path)).ToObject<CliBridgeConfig>()
                 ?? new CliBridgeConfig();
             ValidateSizeLimits(config);
             ValidateWarningPolicy(config);
@@ -261,6 +264,24 @@ namespace RevitCliBridge.Models
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var reader = new StreamReader(stream))
                 return reader.ReadToEnd();
+        }
+
+        /// <summary>
+        /// Parses the file and maps the key <c>timeout_seconds</c>, the name
+        /// <c>default_timeout_seconds</c> carried before the request field
+        /// of the same name existed, onto the current key. A file that
+        /// carries both keeps <c>default_timeout_seconds</c>.
+        /// </summary>
+        private static JObject ReadJson(string text)
+        {
+            var json = JObject.Parse(text);
+            var legacy = json.Property("timeout_seconds");
+            if (legacy is null || json.Property("default_timeout_seconds") is not null)
+                return json;
+            CliLogger.Warn("config_key_renamed", ("key", "timeout_seconds"), ("use", "default_timeout_seconds"));
+            legacy.AddBeforeSelf(new JProperty("default_timeout_seconds", legacy.Value));
+            legacy.Remove();
+            return json;
         }
 
         /// <summary>

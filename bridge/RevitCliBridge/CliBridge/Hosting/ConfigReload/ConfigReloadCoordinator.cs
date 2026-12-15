@@ -272,7 +272,7 @@ namespace RevitCliBridge.Hosting
             if (before.Enabled != after.Enabled) keys.Add("enabled");
             if (before.Port != after.Port) keys.Add("port");
             if (before.AutoPort != after.AutoPort) keys.Add("auto_port");
-            if (before.TimeoutSeconds != after.TimeoutSeconds) keys.Add("timeout_seconds");
+            if (before.TimeoutSeconds != after.TimeoutSeconds) keys.Add("default_timeout_seconds");
             if (before.MaxCommandQueueSize != after.MaxCommandQueueSize) keys.Add("max_command_queue_size");
             if (before.TaskRetentionSeconds != after.TaskRetentionSeconds) keys.Add("task_retention_seconds");
             if (before.AllowRawExecution != after.AllowRawExecution) keys.Add(CliBridgeConfigLoader.AllowRawExecutionKey);

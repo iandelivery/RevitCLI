@@ -202,7 +202,8 @@ namespace RevitCliBridge.Hosting
                     StartedAt = DateTime.UtcNow,
                     Hostname = "localhost",
                     CommandsCount = CommandRouter.GetAllHandlers().Count(),
-                    ApiKey = CliBridgeConfigLoader.Config.ApiKey
+                    ApiKey = CliBridgeConfigLoader.Config.ApiKey,
+                    DefaultTimeoutSeconds = CliBridgeConfigLoader.Config.TimeoutSeconds
                 });
 
                 CliLogger.Info($"CLI Bridge enabled on port {_actualPort} (Revit {_revitVersion}, PID {pid}).");
