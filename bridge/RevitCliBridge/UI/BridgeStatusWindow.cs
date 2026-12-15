@@ -274,7 +274,6 @@ namespace RevitCliBridge
                 Visibility = Visibility.Collapsed
             };
             text.Children.Add(keyLabel);
-            grid.Children.Add(text);
 
             Control control;
             var row = new SettingRow
@@ -283,19 +282,32 @@ namespace RevitCliBridge
                 Element = grid,
                 KeyLabel = keyLabel
             };
-            switch (definition.Kind)
+            if (definition.Kind == SettingKind.Bool)
             {
-                case SettingKind.Bool:
-                    var check = new CheckBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Right, HorizontalContentAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, IsThreeState = false };
-                    check.Click += (_, _) => Save(definition, check.IsChecked == true ? "true" : "false");
-                    control = check;
-                    break;
-                case SettingKind.Choice:
+                var check = new CheckBox { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 8, 0), IsThreeState = false };
+                check.Click += (_, _) => Save(definition, check.IsChecked == true ? "true" : "false");
+                var line = new Grid();
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetColumn(check, 0);
+                line.Children.Add(check);
+                Grid.SetColumn(text, 1);
+                line.Children.Add(text);
+                text.Margin = new Thickness(0);
+                grid.Children.Add(line);
+                control = check;
+            }
+            else
+            {
+                grid.Children.Add(text);
+                if (definition.Kind == SettingKind.Choice)
+                {
                     var combo = new ComboBox { MinHeight = 26, VerticalAlignment = VerticalAlignment.Center, ItemsSource = definition.Options };
                     combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string choice && row.Shown.Length > 0 && choice != row.Shown) Save(definition, choice); };
                     control = combo;
-                    break;
-                default:
+                }
+                else
+                {
                     var box = new TextBox
                     {
                         MinHeight = 26,
@@ -309,12 +321,15 @@ namespace RevitCliBridge
                     box.LostKeyboardFocus += (_, _) => { if (box.Text != row.Shown) Save(definition, box.Text.Trim()); };
                     box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; _search.Focus(); } };
                     control = box;
-                    break;
+                }
             }
-            Grid.SetColumn(control, 1);
             System.Windows.Automation.AutomationProperties.SetAutomationId(control, "setting:" + definition.Key);
             System.Windows.Automation.AutomationProperties.SetName(control, definition.Title);
-            grid.Children.Add(control);
+            if (definition.Kind != SettingKind.Bool)
+            {
+                Grid.SetColumn(control, 1);
+                grid.Children.Add(control);
+            }
             row.Control = control;
 
             var side = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
