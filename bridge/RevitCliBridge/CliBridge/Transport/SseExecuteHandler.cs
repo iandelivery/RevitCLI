@@ -64,6 +64,14 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
+            if (input.TimeoutSeconds < 0)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, "Invalid request: 'timeout_seconds' must be 0 or more."));
+                return;
+            }
+
             var duplicate = TaskRegistry.FindByRequestId(requestId);
             if (duplicate != null)
             {
