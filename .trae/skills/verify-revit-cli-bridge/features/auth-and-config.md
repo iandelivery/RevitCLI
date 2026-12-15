@@ -9,7 +9,9 @@
   bytes URL-safe Base64). It is written BOTH to the instance registry
   file (how the client auto-discovers it) and to
   `<addins>\<year>\RevitCliBridge\.config\cli_bridge_setting.json`
-  (atomic write). A wrong key → 401 + `WWW-Authenticate: Bearer`; the
+  (atomic write); when that persistence FAILS the key is still used for
+  the session only, with a WARN (`CliBridgeConfig.cs:308-312`). A wrong
+  key → 401 + `WWW-Authenticate: Bearer`; the
   client prints key-sync guidance (`configure setup`) and exits 2 on
   execute paths; `status` and `task` answer the 401 with exit 1, while
   `health` is public and exits 0 even with a bad key (live 2026-12-06).
@@ -32,8 +34,8 @@
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
   restricts to known subjects when set.
 - Config keys — 16 keys at this head
-  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:33-163`),
-  with defaults: `schema_version` (string, null; declared at line 35 and
+  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:33-166`),
+  with defaults: `schema_version` (string, null; declared at lines 33-34 and
   never read), `enabled` true, `port` 5000, `auto_port` true,
   `timeout_seconds` 180 (overridable per request as `timeout_seconds`),
   `max_command_queue_size` 100 (→ 429), `task_retention_seconds` 900
@@ -45,12 +47,14 @@
   4194304 (see "Paging budget"), `api_key` null, `allow_unsigned_plugins`
   false, `trusted_publishers` null. There is no `host` key. `port` is
   the listener port when `auto_port` is false or the version is unknown,
-  and the fallback when all ten range ports are busy, so it is not only
-  a seed. The deployed base port is `5000+(year-2018)*10+1`
+  and the fallback when all ten range ports are busy, and if that port
+  is busy too the listener binds a random EPHEMERAL port
+  (`PortAllocator.cs:58-66`) — the final tier of the chain. The deployed
+  base port is `5000+(year-2018)*10+1`
   (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:125-132`,
   formula at `PortAllocator.cs:25-28`, range scan
   `PortAllocator.cs:37-56`). The config is a singleton that loads once
-  per Revit process (`CliBridgeConfig.cs:190-218`): edits need a Revit
+  per Revit process (`CliBridgeConfig.cs:190-221`): edits need a Revit
   restart. No
   environment variable overrides any bridge key: the bridge reads only
   `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, all for the

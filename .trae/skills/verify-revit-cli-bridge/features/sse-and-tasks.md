@@ -76,7 +76,11 @@
   before trusting it (a bare `task -ti <id>` right after the receipt can
   still read `running`, live 2026-12-14; pass `--wait 10`). `/api/metrics`
   counts these under `total_commands` and `total_errors` since PR #290
-  (live 2026-12-14).
+  (live 2026-12-14) — handler-executed refusals only: a refusal that
+  returns before the stopwatch is NOT counted (unknown command
+  `CommandRouter.cs:144`, document mismatch `:152-154`, missing
+  `expected_document` `:163-165`), while the read-only block IS counted
+  (`:177-181` reaches `:207`).
 - Pre-queue refusals (PRs #269-#271) — an unknown top-level key
   (`dryRun`, `bogus`, anything unlisted) and a `dry_run` key directly
   under `parameters` are refused before dedup and before the SSE
@@ -113,18 +117,23 @@
   `status:"timeout"` plus `late_outcome:{status:"completed",result:{…}}`
   (live 2026-12-12: 12 s `execute_raw` sleep with top-level
   `timeout_seconds:2` — the timeout must be the TOP-LEVEL field, not a
-  parameter). Reading it since PR #291/#292 (live 2026-12-14): while a
+  parameter; `request_id` is likewise a HEADER (`X-Request-Id`), not a
+  body field — a body `request_id` is a 400 strict-input refusal, live
+  2026-12-15). Reading it since PR #291/#292 (live 2026-12-15): while a
   timed-out task has no late outcome, `task -ti <id>` or `task
-  --request-id <id>` answers `status:"timeout"` and exits 3 with the
+  --request-id <id>` answers `status:"timeout"` with the
   stderr hint `No outcome yet. Do not resend until the model is read
-  back. Run again with --wait 30.`; `--wait N` holds the request for the
-  late outcome and answers `still_waiting:true` with exit 0; once the
-  late outcome exists the status STAYS `timeout` but the client exits
-  by the late outcome (0 for `completed`) and prints `Revit finished
+  back. Run again with --wait 30.` and exits **0** — the client exits
+  purely by HTTP status and the snapshot is a 200 (`system.go:44,50-55,167-174`;
+  the map's earlier "exits 3" was wrong; live 2026-12-15 exit 0);
+  `--wait N` holds the request for the late outcome and answers
+  `still_waiting:true` with exit 0; once the
+  late outcome exists the status STAYS `timeout`, the client still exits
+  0 (any 2xx), and prints `Revit finished
   after the timeout. The response is in late_outcome.result.` The same
   late_outcome path records
   `{status:"skipped",message:"skipped, never started"}` for queued
-  commands the timeout already doomed (`TaskStateMachine.cs:125`,
+  commands the timeout already doomed (`TaskStateMachine.cs:126`,
   source-read).
   Related log field: `command_executed` lines carry
   `warnings=N warning_texts=…` (the failure preprocessor's captured
@@ -132,9 +141,16 @@
   #293/#299, `resolved_errors=N resolved_error_texts=…` and
   `rollback_failures=N rollback_texts=…`.
 - `--no-wait` has no timeout (product gap, recorded and not fixed) —
-  `timeout_seconds` is enforced by the HTTP thread of the submitting
-  request (`SseExecuteHandler.cs:158-167`), and that thread ends when
-  the client disconnects after `accepted`. Live 2026-12-14: a `--no-wait`
+  a `--no-wait` request never enters `SseExecuteHandler`: the client
+  omits the SSE Accept header when NoWait (`sseclient.go:128-130`) and
+  sets `async:true`, so the bridge routes it to the JSON handler whose
+  async branch returns the receipt immediately, before any timeout wait
+  (`CliHttpServer.cs:374-383`) — the budget never applies on that path.
+  On the SSE path a client DISCONNECT is detected and transitions the
+  timeout-delay task to canceled, which the handler treats as budget
+  expiry: the still-running task is marked `timeout` ("Revit API
+  execution timed out."; `SseExecuteHandler.cs:118-119,158-167`).
+  Live 2026-12-14: a `--no-wait`
   12 s `execute_raw` sleep sent with `--timeout 2` read `pending`
   (queued behind another command), then `running` 3 s into its own
   sleep, then `completed`; never `timeout`. Poll such a task with

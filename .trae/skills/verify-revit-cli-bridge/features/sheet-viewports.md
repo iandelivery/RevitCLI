@@ -46,7 +46,11 @@
   request length units — PAGED since #202, PR #260: `count` is the page
   size, `total_count` every viewport on the sheet, rows ordered by
   viewport id; a row carries no `label_error`, and `label` is null when
-  the viewport type shows no title; live 2026-12-13 on A001 (959510,
+  the viewport type shows no title — or when Revit returned a null or
+  inverted outline or THREW while measuring: the handler discards the
+  error (`GetSheetViewportsHandler.cs:64`, `out _`;
+  `SheetViewportHelpers.cs:88-97`), so a throw is indistinguishable
+  from "no title" in this command; live 2026-12-13 on A001 (959510,
   five viewports): flagless count 5 equal to total_count 5, `--limit 2`
   count 2 with has_more true, `--limit 2 --offset 4` count 1,
   `--offset 9` count 0, `--limit 0` exit 4; the message names the page
@@ -79,7 +83,10 @@
   no sheet row in `get_sheets` (PR #205, `CreateSheetHandler.cs:44-50`;
   live 2026-12-11; live 2026-12-13: id 99999999 gives the same text).
   Only an id that NO element has takes that path, because the guard
-  tests `doc.GetElement` for null alone. A known id that is not a
+  tests `doc.GetElement` for null alone — and only for POSITIVE ids:
+  `titleblock_id` 0 or negative skips the guard entirely and silently
+  takes the omit path (first available title block,
+  `CreateSheetHandler.cs:44`). A known id that is not a
   title block passes the guard and fails inside the transaction: live
   2026-12-13, `create_sheet --name Z-Test --number Z-999 --titleblock_id
   312` exits 4 with `Failed to create sheet: The ElementId
@@ -135,13 +142,21 @@
   A viewport type with Show Title off answers `label: null` and
   `label_in_bounds: null` and is NOT counted as unmeasured (live
   2026-12-13: all five A001 viewports sit on type 960008 "No Title" and
-  answer all_in_bounds true with unmeasured_label_count 0).
+  answer all_in_bounds true with unmeasured_label_count 0) — and the
+  shows-title test DEFAULTS TO TRUE when the `VIEWPORT_ATTR_SHOW_LABEL`
+  parameter is absent (`SheetViewportHelpers.cs:102-107`), so a type
+  missing the parameter is measured, not skipped.
   `--include_label false` gives `label_in_bounds: null` on every row and
   leaves the box verdict alone. No model state was found that makes
   Revit throw while the type shows a title, so `all_in_bounds: null` is
   source-read only. A `--viewport_ids`
   filter naming a viewport that is not on the sheet is exit 4 "Viewport
-  N is not on this sheet." on BOTH check commands.
+  N is not on this sheet." on BOTH check commands. An explicit
+  `--titleblock_id` must be a title-block FamilyInstance owned by that
+  sheet — anything else exits 4 `Element with ID N is not a title block
+  on sheet <number>.` (`CheckSheetBoundsHandler.cs:195-206`) — and a
+  sheet carrying SEVERAL title blocks refuses until one is passed,
+  listing the candidates (`:217-222`).
 - Move — `move_viewport --moves '[{viewport_id, x, y}]'` (nested array,
   unit_kind length, x/y required) → `{count,moved[{viewport_id,x,y}]}`.
   Under `--dry-run` the move is rolled back AND the echoed `moved[]`
@@ -176,7 +191,8 @@
   None of these carry a `rejection` object — `place_on_sheet` guards
   itself via `Viewport.CanAddViewToSheet` with a plain error, and none
   of these commands implements `IViewPolicyCommand`.
-- `--dry-run` — place/move/offset/remove support it; since PR #264
+- `--dry-run` — place/move/offset/remove AND `create_sheet` support it
+  (`CreateSheetHandler.cs:15,66`); since PR #264
   every successful dry-run result carries `data.dry_run:true` (MarkDryRun
   stamps it above the handler, and the message stays the real-run
   text, e.g. `Moved 1 viewports.`), so the rollback proof is the

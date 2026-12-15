@@ -53,8 +53,12 @@ Rule: a proof that drives one convenient entry point is incomplete when
 this map lists others — cover the mapped journeys, and record failures
 honestly in the feature's Gotchas instead of weakening the journey.
 
-`get_views` hides view templates unless `--is_template true` (rac_basic
-has nine, e.g. 9599 "Architectural Reflected Ceiling Plan"); a template
+`get_views` hides view templates by default; `--is_template true`
+returns TEMPLATES ONLY (not "default plus templates" — the filter is
+`v.IsTemplate == isTemplate.Value`, so non-templates are dropped; rac_basic
+has nine templates, e.g. 9599 "Architectural Reflected Ceiling Plan"; live
+2026-12-15: 43 views flagless, 9 all-true rows with `--is_template true`);
+a template
 id passed as any guarded command's `view_id` fails AT the policy with
 the shared `View <id> is a view template. Pass a view that is not a
 template.` and a `rejection` {kind:"Product",reason:"Template"} (live

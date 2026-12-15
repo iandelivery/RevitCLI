@@ -36,7 +36,14 @@ client exit 4 (`--limit 0`: `Parameter 'limit' must be an integer from
 `max_page_size_bytes` (4 MiB default) is cut and answers has_more
 true. On golden_nugget with `max_page_size_bytes` at 2400,
 `get_views --limit 100` gave 22 of 426, and `--offset 22` gave the
-next 23 (live 2026-12-13).
+next 23 (live 2026-12-13). `--is_template` FILTERS, it does not merge:
+the default (absent) hides every template, `--is_template true` returns
+TEMPLATES ONLY (`.Where(v => isTemplate is null || v.IsTemplate ==
+isTemplate.Value)`, `GetViewsHandler.cs:47` — non-templates are dropped,
+so the schema text "include view templates in results" misleads), and
+`--is_template false` behaves like the default. Live 2026-12-15 on the
+pristine rac copy: `get_views` totals 43, `get_views --is_template true`
+totals 9 with nine `is_template:true` rows and zero false rows.
 
 Shared guard — the temporary-visibility quartet (`hide_elements`,
 `unhide_elements`, `isolate_elements`, `clear_temporary_isolate`)
@@ -92,7 +99,8 @@ schedules and browser rows fall to the generic refusal.
   `{"command":"duplicate_view","parameters":{}}` exits 4 with `Missing
   required parameter: view_id.` (`DuplicateViewHandler.cs:37-39`).
   Both live 2026-12-13. An id that names no View → `View with ID N not
-  found.` (`HandlerUtilities.cs:133`) with a `rejection`
+  found.` (`HandlerUtilities.cs:188` — the `TryResolveOptionalView`
+  sibling; `:133` is `TryResolveView`) with a `rejection`
   {kind:"NotFound",reason:"None",policy:"AnyPrintableView"} (live
   2026-12-03; the old `Element with ID N is not a view.` is gone with the
   guard rework). Template source → `View N is a view template. Pass a
@@ -119,7 +127,11 @@ schedules and browser rows fall to the generic refusal.
   templates). Sheets and 3D are printable and activate.
 - `zoom_to_fit [--element_id | --element_ids]` → `{zoom_type:"all"}` or
   `{zoom_type:"elements",element_count,element_ids}`; acts on the ACTIVE
-  view only. Non-graphical active view → `View 'Planting Schedule'
+  view only in the typed client — the declared parameters are only
+  `element_id`/`element_ids`, but the RAW path also reads a `view_id`
+  (`HandlerUtilities.cs:128-137`), so
+  `raw -j {"command":"zoom_to_fit","parameters":{"view_id":312}}` zooms
+  view 312 without activating it (source-read 2026-12-15). Non-graphical active view → `View 'Planting Schedule'
   (Schedule) is not a graphical view; there is nothing to zoom.`; a null
   active view → `No active view.`; a printable view not open in the UI →
   `Active view is not open in the UI.`
@@ -146,6 +158,9 @@ schedules and browser rows fall to the generic refusal.
   `Active view is not a 3D view. Provide view_id of a 3D view instead.`;
   perspective → `Perspective views do not support section boxes.`
   (`SetSectionBoxHandler.cs:187-188`, live 2026-12-06 on Kitchen 699851);
+  a view TEMPLATE as the target answers the not-3D text, not a template
+  wording — `set_section_box --view_id 9599` exits 4
+  `Element with ID 9599 is not a 3D view.` (live 2026-12-15);
   `min >= max` → `Invalid bounds: each min coordinate must be less than
   the corresponding max coordinate.` Both support `--dry-run` with no
   marker in the message. `-ids` (the schema's short flag) IS bound by
@@ -191,7 +206,12 @@ schedules and browser rows fall to the generic refusal.
   active view is exported. `--output_path` defaults to
   `<temp>\revit_export.png` (`:69-70`); `--dpi` defaults to `300` →
   `dpi:"DPI_300"` (72/150/300/600 are recognised, anything else is 300,
-  `:88-95`). The
+  `:88-95`; `--resolution` defaults to 2000, `:79`). The typed client
+  has NO `--view_id` parameter: `export_view --view_id 312` is a client
+  exit 1 `Error: unknown parameter '--view_id' for 'export_view'` (live
+  2026-12-15) — export a specific view by id via `set_active_view` first,
+  then drive `export_view` bare (live 2026-12-15: exit 0, `dpi:"DPI_72"`,
+  file_size 84823). The
   result echoes `export_range` (`CurrentView`) and `shadow_file_type`
   (`PNG`) although neither is a declared parameter — as flags they are a
   client exit 1 with three lines on stderr: `Error: unknown parameter
@@ -217,7 +237,11 @@ schedules and browser rows fall to the generic refusal.
   valid element → `No valid elements found for the given element_ids.`
   The typed `--element_ids 176804` flag works (int[] coercion) — `raw -j`
   is optional; a perspective target exports with `section_box: null`
-  (live 2026-12-06).
+  (live 2026-12-06). WITHOUT `element_ids` the command silently uses the
+  CURRENT SELECTION and only then fails with `No element_ids provided
+  and the current selection is empty.` when that is empty too
+  (`ExportElementSnapshotHandler.cs:72-77`, source-read 2026-12-15) —
+  pass `--element_ids` explicitly in every drive.
 - `hide_elements` / `unhide_elements --element_ids [--view_id]` (two
   commands since PR #143; the old router alias made `unhide_elements`
   hide) → `{view_id,view_name,action,count,element_ids}`, "Hidden N

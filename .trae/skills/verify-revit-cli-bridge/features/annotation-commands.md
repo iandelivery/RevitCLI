@@ -116,7 +116,15 @@ there was not driven.
   dry_run}`. `loops` is schema `double[][][]` with `unit_kind: length`
   (PR #141): every leaf converts from the request unit (a 4000 x 3000 mm
   loop under mm → a 4000 x 3000 mm region; 13.123 x 9.842 ft under ft →
-  3999.89 x 2999.84 mm). The typed flag cannot carry `loops`:
+  3999.89 x 2999.84 mm). Points are `[x, y, z]` triplets — a two-value
+  point answers `Loop 0 holds a point that is not an [x, y, z] array.`
+  (live 2026-12-15). Guard order: `loops` and `type_id` are parsed and
+  the loop shape checked BEFORE the view gate
+  (`CreateFilledRegionHandler.cs:37-65`), so bad loops/type on a refused
+  view answer the type/loop error, not the view refusal (same pattern in
+  `create_detail_lines`: the point count is checked before the view
+  gate, the line style looked up after it —
+  `CreateDetailLinesHandler.cs:48-69`). The typed flag cannot carry `loops`:
   `--loops 0,0,0` AND a JSON string both reach the handler as a string →
   exit 4 `'loops' must be an array of loops.` (live 2026-12-06; unlike
   `views`/`moves`, `loops` declares no nested properties for the units
@@ -129,10 +137,16 @@ there was not driven.
   The element is resolved BEFORE the view: a missing `element_id`
   answers `Element with ID N not found.` even when the view would be
   refused too, and a lone `--x` or `--y` is accepted (live 2026-12-10).
-  Two more rungs follow the view gate (source-read, not driven:
-  `SpotDimensionSupport.cs:69-99`, `SpotReferenceFinder.cs:36,51`). The
+  Two more rungs follow the view gate (source-read, partially driven:
+  `SpotDimensionSupport.cs:69-102`, `SpotReferenceFinder.cs:36,51`). The
   element must be VISIBLE in the view, else `Element {id} is not
-  visible in view '{name}'. Pass a view that shows it.`. Then the face
+  visible in view '{name}'. Pass a view that shows it.` — but only when
+  the element HAS a category (`element.Category is not null`,
+  `SpotDimensionSupport.cs:69-77`): a category-less element bypasses the
+  visibility check. When the resolved view is not a `View3D` (or is a 3D
+  template), the face lookup creates a temporary isometric View3D inside
+  the transaction and deletes it before the spot is created
+  (`SpotDimensionSupport.cs:85-102`). Then the face
   lookup answers `No 3D view is available for the face lookup.` or a
   ray miss, `No face of element {id} was hit from above. Element has
   no bounding box and no x/y hint was given.` / `No face of element
@@ -364,7 +378,9 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   write loses its success: exit 4 `Rolled back by warning_policy=rollback:
   N warning(s): <texts>`, no data, the transaction rolled back, the log
   line `status=error … rollback_failures=1` (auth-and-config.md);
-  `--dry-run` never reaches the policy. Error text (e.g. `Failed to create
+  `--dry-run` never reached the policy in any drive (observed both
+  2026-12-14 and 2026-12-15) — emergent Revit behavior on the rollback
+  path, not a coded guarantee; do not assert it as a contract. Error text (e.g. `Failed to create
   dimension: …`) is sanitized by `CommandResponse.Error` since PR #226 —
   file paths collapse to basenames, and `document_mismatch` is the
   deliberate exception (paths verbatim).
