@@ -112,6 +112,14 @@ aliases and to the domain-path / underscore-reversal matching in
 `CommandNameResolver` — e.g. `domain.create_wall@v2` and `wall_create@v2` both
 resolve to `create_wall@v2`.
 
+## Document Pin
+
+`expected_document` (client `--expect-document`) must equal the active
+document's **title** or its **full path**, the two values `document_info`
+reports. The file name alone is neither: on a document titled `model` at
+`D:\p\model.rvt`, `--expect-document model.rvt` is refused with exit 4;
+pass `model` or the full path.
+
 ## Catalog (110 commands, 15 categories)
 
 | Category | Command | Modifies Model |
