@@ -118,7 +118,7 @@ task keeps `status: "timeout"` and reports what Revit did afterwards in
 | `task_id` | `string` | No | auto-generated | Task identifier |
 | `command` | `string` | Yes | — | Command name |
 | `parameters` | `object` | No | `{}` | Command-specific params |
-| `timeout_seconds` | `int` | No | config value | Timeout for this request. Ignored when `async` is true. Not range-checked: 0 times out at once, and a negative value fails the request with no result |
+| `timeout_seconds` | `int` | No | config value | Timeout for this request, enforced on the task in every mode, `async` included. A task that outlives it reports `status: "timeout"` and keeps running until the command returns. The report does not stop the command, so read `late_outcome` before you resend. A value of 0 times out at once. A negative value answers 400 |
 | `async` | `bool` | No | `false` | Return `task_id` immediately |
 | `dry_run` | `bool` | No | `false` | Compile or validate without committing. A top-level key only: a `dry_run` key inside `parameters` answers 400 with "dry_run is a top-level request key. Move it out of parameters." |
 | `units` | `object` or `"project"` | No | canonical | Per-kind unit map or `"project"`; see the units contract |
@@ -236,9 +236,10 @@ start Revit (source-read):
   path answers HTTP 200 with `status: "error"`, the SSE path sends a `failed`
   event with `status: "timeout"`, and the client exits 3. The config value
   feeds the same delay.
-- A negative `timeout_seconds` on a request fails the request with HTTP 500
-  and no result. On the SSE path the stream ends after `accepted` with no
-  result frame.
+- A negative `timeout_seconds` on a request answers 400 with `Invalid
+  request: 'timeout_seconds' must be 0 or more.` before any task is created, on
+  the sync, SSE, and async paths. The SSE path sends no `accepted` frame, and
+  the body's `task_id` answers 404 at `GET /api/task/{task_id}`.
 
 ## Example HTTP Calls
 
