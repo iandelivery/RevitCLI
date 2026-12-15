@@ -103,6 +103,10 @@ namespace RevitCliBridge.Transport
             var taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command);
             taskInfo.RequestId = requestId;
 
+            int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
+            taskInfo.ArmDeadline(timeoutSeconds,
+                CommandResponse.Error(input.TaskId, "Revit API execution timed out.").ToJson());
+
             var sseCts = CancellationTokenSource.CreateLinkedTokenSource(_serverToken);
             bool clientDisconnected = false;
 
@@ -155,7 +159,6 @@ namespace RevitCliBridge.Transport
                 catch (OperationCanceledException) { }
             }, heartbeatCts.Token);
 
-            int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
             var timeoutTask = Task.Delay(TimeSpan.FromSeconds(timeoutSeconds), sseCts.Token);
 
             var completedTask = await Task.WhenAny(taskInfo.Tcs.Task, timeoutTask);

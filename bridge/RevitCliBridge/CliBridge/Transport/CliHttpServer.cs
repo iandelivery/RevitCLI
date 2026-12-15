@@ -353,6 +353,10 @@ namespace RevitCliBridge.Transport
             var taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command);
             taskInfo.RequestId = requestId;
 
+            int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
+            taskInfo.ArmDeadline(timeoutSeconds,
+                CommandResponse.Error(input.TaskId, "Revit API execution timed out.").ToJson());
+
             var queuedCommand = new QueuedCommand
             {
                 TaskId = input.TaskId,
@@ -383,7 +387,6 @@ namespace RevitCliBridge.Transport
             }
             else
             {
-                int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
                 var completedTask = await Task.WhenAny(taskInfo.Tcs.Task, Task.Delay(TimeSpan.FromSeconds(timeoutSeconds)));
 
                 if (completedTask == taskInfo.Tcs.Task)
