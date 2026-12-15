@@ -37,7 +37,7 @@
 | Risk | Protection |
 |------|----------|
 | Revit dialog freeze | `CliFailurePreprocessor` auto-handles warnings/errors |
-| Deadlock wait | `Task.WhenAny` timeout (default 180s) |
+| Deadlock wait | `Task.WhenAny` timeout (default 180s). The timeout ends the wait and reports `status: "timeout"`. It cannot stop a handler that is still running on the main thread |
 | Edit mode conflict | Check `doc.IsModifiable` |
 | Invalid parameters | `ArgHelper` type-safe parsing + `ParameterBinder` validation |
 | External network exposure | Listen on `localhost` only |

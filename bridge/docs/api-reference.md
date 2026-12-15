@@ -203,7 +203,7 @@ noticed the rollback itself and answered an error keeps its own response.
 | `enabled` | `bool` | `true` | Auto-start on Revit launch |
 | `port` | `int` | `5000` | Fallback TCP port |
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
-| `timeout_seconds` | `int` | `180` | Command timeout in seconds |
+| `timeout_seconds` | `int` | `180` | Command timeout in seconds. A timed-out command reports `status: "timeout"` and keeps running until it returns |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
