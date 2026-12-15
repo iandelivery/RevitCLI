@@ -180,6 +180,12 @@ namespace RevitCliBridge.Models
             MaxRequestBodySizeBytes = DefaultMaxRequestBodySizeBytes;
             MaxPageSizeBytes = DefaultMaxPageSizeBytes;
         }
+
+        /// <summary>
+        /// A field-by-field copy. Snapshots are never mutated after
+        /// publication, so a change always starts from a copy.
+        /// </summary>
+        public CliBridgeConfig Clone() => (CliBridgeConfig)MemberwiseClone();
     }
 
     /// <summary>
@@ -187,37 +193,85 @@ namespace RevitCliBridge.Models
     /// </summary>
     public static class CliBridgeConfigLoader
     {
-        private static CliBridgeConfig? _config;
+        /// <summary>Override key of <see cref="CliBridgeConfig.ReadOnly"/>.</summary>
+        public const string ReadOnlyKey = "read_only";
+
+        /// <summary>Override key of <see cref="CliBridgeConfig.AllowRawExecution"/>.</summary>
+        public const string AllowRawExecutionKey = "allow_raw_execution";
+
+        private static readonly ConfigSnapshotStore Store = new();
         private static readonly object _lock = new();
 
-        public static CliBridgeConfig Config
+        /// <summary>
+        /// The store every <see cref="Config"/> read goes through. The reload
+        /// coordinator and the runtime setters publish into it.
+        /// </summary>
+        public static ConfigSnapshotStore Snapshots => Store;
+
+        public static CliBridgeConfig Config => (Store.Current ?? Bootstrap()).Config;
+
+        private static ConfigSnapshot Bootstrap()
         {
-            get
+            lock (_lock)
             {
-                if (_config is not null)
-                    return _config;
+                var current = Store.Peek;
+                if (current is not null)
+                    return current;
 
-                lock (_lock)
-                {
-                    if (_config is not null)
-                        return _config;
-
-                    var configPath = ResolveConfigPath();
-                    if (!File.Exists(configPath))
-                    {
-                        _config = new CliBridgeConfig();
-                        EnsureApiKey(_config, configPath);
-                        return _config;
-                    }
-
-                    var loadedConfig = JsonConvert.DeserializeObject<CliBridgeConfig>(File.ReadAllText(configPath));
-                    _config = loadedConfig ?? new CliBridgeConfig();
-                    ValidateSizeLimits(_config);
-                    ValidateWarningPolicy(_config);
-                    EnsureApiKey(_config, configPath);
-                    return _config;
-                }
+                var configPath = ResolveConfigPath();
+                var config = File.Exists(configPath)
+                    ? LoadFromFile(configPath, null)
+                    : new CliBridgeConfig();
+                EnsureApiKey(config, configPath);
+                var snapshot = new ConfigSnapshot(config);
+                Store.Publish(snapshot);
+                return snapshot;
             }
+        }
+
+        /// <summary>
+        /// Reads, deserializes and normalizes the file at <paramref name="path"/>.
+        /// Both the first load and every reload go through here, so the three
+        /// normalization rules apply to both. An empty <c>api_key</c> takes
+        /// <paramref name="previousApiKey"/> when there is one, so a reload
+        /// never rotates the key a client already holds and never writes the
+        /// file; only the first load generates and persists one.
+        /// </summary>
+        public static CliBridgeConfig LoadFromFile(string path, string? previousApiKey)
+        {
+            var config = JsonConvert.DeserializeObject<CliBridgeConfig>(ReadShared(path))
+                ?? new CliBridgeConfig();
+            ValidateSizeLimits(config);
+            ValidateWarningPolicy(config);
+            if (string.IsNullOrEmpty(config.ApiKey) && !string.IsNullOrEmpty(previousApiKey))
+            {
+                CliLogger.Info("config_api_key_carried_over");
+                config.ApiKey = previousApiKey;
+            }
+            return config;
+        }
+
+        /// <summary>
+        /// Reads the file while allowing an editor to hold it open for
+        /// writing or to replace it; a sharing violation is not a parse
+        /// failure. A half-written file is still rejected by the parser.
+        /// </summary>
+        private static string ReadShared(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(stream))
+                return reader.ReadToEnd();
+        }
+
+        /// <summary>
+        /// A loader bound to the resolved config path, for the reload
+        /// coordinator. Each call reads the file and carries the published
+        /// API key over when the file has none.
+        /// </summary>
+        public static Func<CliBridgeConfig> CreateFileLoader()
+        {
+            var path = ResolveConfigPath();
+            return () => LoadFromFile(path, Store.Current?.Config.ApiKey);
         }
 
         /// <summary>
@@ -347,26 +401,28 @@ namespace RevitCliBridge.Models
 
         /// <summary>
         /// Enable or disable raw execution at runtime without restarting the bridge.
-        /// Thread-safe: uses the same lock as Config for safe publication.
+        /// Publishes a copy of the current snapshot with the key marked as a
+        /// runtime override; the next file reload keeps the override until the
+        /// file itself changes this key.
         /// </summary>
         public static void SetAllowRawExecution(bool enabled)
         {
-            lock (_lock)
-            {
-                Config.AllowRawExecution = enabled;
-            }
+            _ = Config;
+            Store.Apply(previous => previous.WithRuntimeOverride(AllowRawExecutionKey,
+                config => config.AllowRawExecution = enabled));
         }
 
         /// <summary>
         /// Turn the read-only lock on or off at runtime without restarting the bridge.
-        /// Thread-safe: uses the same lock as Config for safe publication.
+        /// Publishes a copy of the current snapshot with the key marked as a
+        /// runtime override; the next file reload keeps the override until the
+        /// file itself changes this key.
         /// </summary>
         public static void SetReadOnly(bool enabled)
         {
-            lock (_lock)
-            {
-                Config.ReadOnly = enabled;
-            }
+            _ = Config;
+            Store.Apply(previous => previous.WithRuntimeOverride(ReadOnlyKey,
+                config => config.ReadOnly = enabled));
         }
 
         /// <summary>

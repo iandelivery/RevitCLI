@@ -25,6 +25,7 @@ namespace RevitCliBridge.Hosting
         private static int _revitVersion;
         private static int _actualPort;
         private static UIApplication? _uiApp;
+        private static ConfigReloadCoordinator? _configReload;
 
         /// <summary>
         /// Get if CLI Bridge is enabled.
@@ -79,6 +80,7 @@ namespace RevitCliBridge.Hosting
 
                 _revitVersion = revitVersion;
                 var config = CliBridgeConfigLoader.Config;
+                StartConfigReload();
 
                 if (!config.Enabled)
                 {
@@ -115,6 +117,25 @@ namespace RevitCliBridge.Hosting
                 }
                 return _isEnabled;
             }
+        }
+
+        /// <summary>
+        /// Starts the config file watcher. Every later change to the file is
+        /// reloaded on the coordinator's own thread; nothing reloads on the
+        /// Revit thread.
+        /// </summary>
+        private static void StartConfigReload()
+        {
+            if (_configReload is not null)
+                return;
+            var path = CliBridgeConfigLoader.ResolveConfigPath();
+            _configReload = new ConfigReloadCoordinator(
+                path,
+                CliBridgeConfigLoader.Snapshots,
+                CliBridgeConfigLoader.CreateFileLoader(),
+                new FileSystemWatcherDetector(path),
+                ConfigReloadCoordinator.DefaultDebounce);
+            _configReload.Start();
         }
 
         /// <summary>
@@ -253,6 +274,8 @@ namespace RevitCliBridge.Hosting
             lock (_lock)
             {
                 _ = Stop();
+                _configReload?.Dispose();
+                _configReload = null;
             }
             CliLogger.Shutdown();
         }
