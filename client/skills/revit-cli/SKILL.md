@@ -96,7 +96,7 @@ Every command exits with exactly one of:
 
 Global flags (usable on any command):
 
-- `--timeout <seconds>` — per-command budget, default 120. The bridge default is higher; raise this for long `batch_export` or `execute_raw` runs.
+- `--timeout <seconds>` — per-command budget, default 120. The bridge default is higher; raise this for long `batch_export` or `execute_raw` runs. The deadline reports `timeout` but cannot stop a running command (see exit code 3).
 - `--no-wait` — submit the command, print `task_id: <id>`, and exit 0 immediately. Poll later with `revit-cli.exe task -ti <id> --wait 30`. Use this when the calling harness kills processes at its own limit.
 - `--request-id <id>` — stable retry key. If the bridge already holds a task with the same ID, it returns that task instead of running the command again. Pass the same value on every retry of the same logical request.
 - `--units <kind=unit | project>` — request units for the invocation; repeatable (`--units length=ft --units angle=rad`) or `--units project` to follow the document's display units. See Units below.
