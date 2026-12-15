@@ -145,7 +145,7 @@ If only one Revit instance is running, it is auto-selected. If multiple instance
 | `--no-wait` | off | Submit, print `task_id`, exit 0; poll later with `task -ti <id> --wait 30` |
 | `--request-id <id>` | random | Stable retry key; the bridge returns the existing task on a repeat |
 | `--units <kind=unit \| project>` | canonical | Request units for the invocation, repeatable (`--units length=ft`); see [Units](#units) |
-| `--expect-document <title or path>` | — | Refuse the command with exit 4 unless the active document's title or path matches (`document_info` reports both) |
+| `--expect-document <title or full path>` | — | Refuse the command with exit 4 unless the active document's title or full path matches (`document_info` reports both); the file name alone (`model.rvt`) is neither |
 | `--help`, `-h` | — | Show help (dynamic commands answer from their schema) |
 
 Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out, `4` command failed. stdout carries the result JSON only; progress, `task_id`, errors, and a `has_more: true. Run again with --offset <n> …` notice on a cut page go to stderr.

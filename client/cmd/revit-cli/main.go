@@ -88,7 +88,7 @@ func parseGlobalOptions(args []string) globalOptions {
 		} else {
 			if i+1 >= len(args) {
 				if a == "--expect-document" {
-					fmt.Fprintln(os.Stderr, "Error: --expect-document requires a value (a document title or path)")
+					fmt.Fprintln(os.Stderr, "Error: --expect-document requires a value (a document title or full path)")
 					os.Exit(1)
 				}
 				continue
@@ -132,7 +132,7 @@ func parseGlobalOptions(args []string) globalOptions {
 			opts.units = append(opts.units, val)
 		case "--expect-document":
 			if strings.TrimSpace(val) == "" {
-				fmt.Fprintln(os.Stderr, "Error: --expect-document requires a non-empty document title or path")
+				fmt.Fprintln(os.Stderr, "Error: --expect-document requires a non-empty document title or full path")
 				os.Exit(1)
 			}
 			opts.expectDocument = val
@@ -153,7 +153,7 @@ func main() {
 
 const skillHint = "AI agent integration: run 'revit-cli skill install' to register this tool with Claude Code / Cursor / Trae / CodeBuddy."
 
-const contractHint = "Global flags: --url <url>, --pid <pid>, --revit <version>, --timeout <seconds>, --no-wait, --request-id <id>, --units <project|kind=unit>, --expect-document <title or path>\n" +
+const contractHint = "Global flags: --url <url>, --pid <pid>, --revit <version>, --timeout <seconds>, --no-wait, --request-id <id>, --units <project|kind=unit>, --expect-document <title or full path>\n" +
 	"Exit codes: 0 success, 1 usage error, 2 bridge unreachable or auth rejected, 3 timed out, 4 command failed"
 
 func newRootCmd() *cobra.Command {
