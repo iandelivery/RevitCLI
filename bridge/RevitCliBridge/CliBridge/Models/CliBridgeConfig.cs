@@ -406,18 +406,44 @@ namespace RevitCliBridge.Models
         /// <summary>
         /// Persists the config back to disk atomically (temp file + rename).
         /// </summary>
-        private static void PersistConfig(CliBridgeConfig config, string configPath)
+        private static void PersistConfig(CliBridgeConfig config, string configPath) =>
+            PersistJson(JObject.FromObject(config), configPath);
+
+        /// <summary>
+        /// Writes one key into the file, keeping every other key as the file
+        /// has it, atomically (temp file + rename). The reload coordinator
+        /// picks the change up like any editor's save. A file that is not
+        /// valid JSON throws, so the caller can say so instead of wiping it.
+        /// </summary>
+        public static void WriteSetting(string configPath, string key, JToken value)
+        {
+            var json = File.Exists(configPath) ? ReadJson(ReadShared(configPath)) : new JObject();
+            json[key] = value;
+            PersistJson(json, configPath);
+        }
+
+        private static void PersistJson(JObject json, string configPath)
         {
             var dir = Path.GetDirectoryName(configPath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            var json = JsonConvert.SerializeObject(config, Formatting.Indented);
             var tmpPath = configPath + ".tmp";
-            File.WriteAllText(tmpPath, json);
+            File.WriteAllText(tmpPath, json.ToString(Formatting.Indented));
             if (File.Exists(configPath))
                 File.Delete(configPath);
             File.Move(tmpPath, configPath);
+        }
+
+        /// <summary>
+        /// Drops a runtime override so the next file reload (or an edit made
+        /// through the settings window) governs the key again. The values
+        /// stay as they are until that reload publishes.
+        /// </summary>
+        public static void ClearRuntimeOverride(string key)
+        {
+            _ = Config;
+            Store.Apply(previous => previous.WithoutRuntimeOverride(key));
         }
 
         /// <summary>

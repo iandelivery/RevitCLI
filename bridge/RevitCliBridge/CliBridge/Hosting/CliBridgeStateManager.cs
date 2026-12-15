@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
+using RevitCliBridge.Discovery;
 
 namespace RevitCliBridge.Hosting
 {
@@ -52,6 +53,11 @@ namespace RevitCliBridge.Hosting
         /// Get the UIApplication reference (set by CliCommandHandler on first execution).
         /// </summary>
         public static UIApplication? UIApplication => _uiApp;
+
+        /// <summary>
+        /// The reload coordinator, or null before Initialize and after Cleanup.
+        /// </summary>
+        public static ConfigReloadCoordinator? ConfigReload => _configReload;
 
         /// <summary>
         /// Store the UIApplication reference for use by endpoints that need
@@ -135,6 +141,7 @@ namespace RevitCliBridge.Hosting
                 CliBridgeConfigLoader.CreateFileLoader(),
                 new FileSystemWatcherDetector(path),
                 ConfigReloadCoordinator.DefaultDebounce);
+            _configReload.Subscribe((_, _) => CommandSchemaCache.Invalidate());
             _configReload.Start();
         }
 

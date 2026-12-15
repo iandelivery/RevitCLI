@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace RevitCliBridge.Models
 {
@@ -60,6 +61,18 @@ namespace RevitCliBridge.Models
             if (!overrides.Contains(key))
                 overrides.Add(key);
             return new ConfigSnapshot(config, Generation, overrides, FileConfig);
+        }
+
+        /// <summary>
+        /// The same values without <paramref name="key"/> in the runtime
+        /// overrides; the snapshot itself when the key was not overridden.
+        /// </summary>
+        public ConfigSnapshot WithoutRuntimeOverride(string key)
+        {
+            if (!RuntimeOverrides.Contains(key))
+                return this;
+            var overrides = RuntimeOverrides.Where(item => item != key).ToList();
+            return new ConfigSnapshot(Config, Generation, overrides, FileConfig);
         }
 
         public static long ComputeChecksum(CliBridgeConfig config)
