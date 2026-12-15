@@ -165,13 +165,17 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > (document-commands.md)).
 > maintained 2026-12-15 against main `19683c8` (PR #303, scoped to
 > auth-and-config: re-read from source and re-driven live on a disposable
-> Revit 2019 with golden_nugget; evidence
-> `dist/verify-bridge-evidence/wb-20261215/`. Doc fixes: a misspelled
-> `warning_policy` resolves to `rollback`, a blank one to `suppress`; the
-> "an older warning rolls the write back" claim replaced by the
-> measurement (no existing pair was re-posted by touching its element;
-> only new warnings rolled back). The other seven features were not
-> re-driven in this pass; the 2026-12-14 pass below stands for them).
+> Revit 2019.2.6 with golden_nugget, 179 warnings, builds `4EFEDFC1…` and
+> `B2509744…`: moving wall 1091122, opening 1620601 and instance 1371697
+> committed with `rollback_failures=0`, moving door 1172660 rolled back
+> with 6 messages and 2 distinct texts, and `rollbak` logged
+> `key=warning_policy value=rollbak fallback=rollback`. Doc fixes: a
+> misspelled `warning_policy` resolves to `rollback`, a blank one to
+> `suppress`; the "an older warning rolls the write back" claim replaced
+> by that measurement. The other seven features were not re-driven in this
+> pass; the 2026-12-14 pass below stands for them. A doc-only follow-up
+> the same day removed this entry's local evidence path: a Sync entry
+> carries observed values, never a path only this machine has).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
