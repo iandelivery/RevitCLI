@@ -45,6 +45,8 @@ namespace RevitCliBridge.Tasks
                     return false;
                 _status = target;
                 Broadcast(eventName, payload);
+                if (target is CliTaskStatus.Completed or CliTaskStatus.Failed or CliTaskStatus.Timeout)
+                    DeadlineCancel.TrySetResult(true);
                 return true;
             }
         }
@@ -119,6 +121,42 @@ namespace RevitCliBridge.Tasks
 
         [JsonIgnore]
         public TaskCompletionSource<string> Tcs { get; } = new();
+
+        /// <summary>
+        /// The task-owned deadline. Any first terminal transition completes it,
+        /// which disarms a pending deadline watcher. Continuations run
+        /// asynchronously, so no transition runs on a watcher thread.
+        /// </summary>
+        [JsonIgnore]
+        public TaskCompletionSource<bool> DeadlineCancel { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>
+        /// Arms the task-owned deadline for this task. When <paramref name="budget"/>
+        /// elapses before any terminal transition, the task moves to Timeout with
+        /// <paramref name="timeoutErrorJson"/> as its result. The watcher belongs to
+        /// the task, not to a waiting HTTP request, so `async` submissions are
+        /// covered too. A task that ends first disarms it at the terminal
+        /// transition.
+        /// </summary>
+        public void ArmDeadline(int timeoutSeconds, string timeoutErrorJson)
+            => ArmDeadline(TimeSpan.FromSeconds(timeoutSeconds), timeoutErrorJson);
+
+        /// <summary>
+        /// Arms the task-owned deadline with an explicit budget. See
+        /// <see cref="ArmDeadline(int, string)"/>.
+        /// </summary>
+        public void ArmDeadline(TimeSpan budget, string timeoutErrorJson)
+        {
+            _ = Task.Run(async () =>
+            {
+                Task deadline = Task.Delay(budget);
+                if (await Task.WhenAny(deadline, DeadlineCancel.Task) == deadline)
+                {
+                    TaskStateMachine.SetTimeout(this, timeoutErrorJson);
+                }
+            });
+        }
 
         /// <summary>
         /// SSE event broadcast delegate.

@@ -330,6 +330,14 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
+            if (input.TimeoutSeconds < 0)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, "Invalid request: 'timeout_seconds' must be 0 or more."));
+                return;
+            }
+
             var duplicate = TaskRegistry.FindByRequestId(requestId);
             if (duplicate != null)
             {
@@ -352,6 +360,10 @@ namespace RevitCliBridge.Transport
 
             var taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command);
             taskInfo.RequestId = requestId;
+
+            int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
+            taskInfo.ArmDeadline(timeoutSeconds,
+                CommandResponse.Error(input.TaskId, "Revit API execution timed out.").ToJson());
 
             var queuedCommand = new QueuedCommand
             {
@@ -383,7 +395,6 @@ namespace RevitCliBridge.Transport
             }
             else
             {
-                int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
                 var completedTask = await Task.WhenAny(taskInfo.Tcs.Task, Task.Delay(TimeSpan.FromSeconds(timeoutSeconds)));
 
                 if (completedTask == taskInfo.Tcs.Task)
