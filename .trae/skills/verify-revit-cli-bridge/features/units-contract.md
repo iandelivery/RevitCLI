@@ -11,10 +11,13 @@
   the RESOLVED project kinds, which on the mm-based sample models equal
   the canonical mm/m2/m3/deg — a dropped `project` resolution is
   invisible there; a project display unit outside the sixteen mapped
-  ones echoes the canonical unit, `UnitsContext.cs:161-183`,
-  source-read). Declared `unit_kind` inputs (schema-level, incl.
+  ones echoes the canonical unit — `UnitsContext.cs:161-183` on the
+  R19/R20 branch, the identical `Map` at `:197-216` for Revit 2021+
+  builds, source-read). Declared `unit_kind` inputs (schema-level, incl.
   defaults and nested object items) convert request-unit → internal
-  units (feet, ft2, ft3, radians; `UnitContracts.cs:62-89`), never
+  units (feet, ft2, ft3, radians; factor table `UnitContracts.cs:50-90`,
+  the unrounded multiply at `:120-126` applied by
+  `UnitsJson.ApplyToParameters`), never
   rounded. `create_text_note --width` joined them in PR #172
   (annotation-commands.md).
 - Response side — fields named in the handler's `ResponseFieldKinds`

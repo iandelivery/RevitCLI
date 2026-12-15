@@ -63,6 +63,13 @@
   5000; a limit outside 1 to 5000 or a negative offset is exit 4, not a
   clamp, and a page over `max_page_size_bytes` is cut, PRs #254 and
   #257; an unknown category silently returns every element),
+  `get_selected_elements` (also PAGED — it derives from
+  `PaginatedQueryHandler` like the list commands, so `--limit`/`--offset`
+  carry the envelope; live 2026-12-15),
+  `get_rooms` (PAGED, and it silently DROPS zero-area rooms — rows pass
+  an `Area > 0` filter, `GetRoomsHandler.cs:46`, so a placed room with no
+  boundary never appears; live 2026-12-15: 14 rooms on the fresh rac
+  copy),
   `get_element_by_id --element_id`, `get_element_boxes --element-ids`
   (`data{count,elements[],space,view_id}`; per id
   `{found:true,id,min_x,min_y,min_z,max_x,max_y,max_z}` in request

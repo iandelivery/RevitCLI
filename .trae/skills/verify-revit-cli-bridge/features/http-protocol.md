@@ -88,7 +88,22 @@
   `{read_only,message}` ("Read-only mode enabled. Write commands are now
   blocked." / "Read-only mode disabled. Write commands are now
   allowed."), both Bearer-gated like raw-mode (not in the public trio);
-  bad body → 400 with the same two messages as raw-mode. See
+  bad body → 400 with the same two messages as raw-mode. The raw-mode
+  sibling answers the same shapes keyed on the raw flag:
+  `GET /api/raw-mode` → `{allow_raw_execution}` (default true) and
+  `POST /api/raw-mode` `{"enabled":bool}` →
+  `{allow_raw_execution,message}` ("Raw execution disabled. execute_raw
+  command is now blocked." / "Raw execution enabled. execute_raw command
+  is now allowed."); missing body → 400 `Request body must contain
+  'enabled' field.` and a non-bool → 400 `'enabled' must be a boolean
+  (true/false).` — the identical two messages on both toggles (live
+  2026-12-15; source `CliHttpServer.cs:612-668,673-729`). Task surfaces:
+  `GET /api/task` lists the newest 50 and `GET /api/task?request_id=`
+  looks one task up — both Bearer-gated (shapes in sse-and-tasks.md).
+  The dedup lookup precedes the queue-full check on BOTH execute paths
+  (`CliHttpServer.cs:333/344`, `SseExecuteHandler.cs:67/76`), so a same
+  `X-Request-Id` retry during a queue-full window replays the original
+  task instead of answering 429 (source-read 2026-12-15). See
   auth-and-config.md for the gate the lock drives.
 
 ## How to get to it (user POV)

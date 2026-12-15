@@ -176,6 +176,35 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > pass; the 2026-12-14 pass below stands for them. A doc-only follow-up
 > the same day removed this entry's local evidence path: a Sync entry
 > carries observed values, never a path only this machine has).
+> maintained 2026-12-15 on main `fd52689` (the dual-skill maintain pass:
+> all 8 features re-read from source, all 8 re-driven live on a
+> disposable Revit 2019.3.0.0 against the deployed build whose DLL hash
+> matched a fresh main build, 623 unit + 11 arch tests green. Doc fixes —
+> `task -ti` on a timeout snapshot exits **0**, not 3 (the client exits
+> by HTTP status; live late-outcome journey re-proven with `--wait` and
+> `--request-id`); the `--no-wait` no-timeout mechanism corrected (JSON
+> async branch, not the SSE thread) and the SSE disconnect→timeout
+> behavior recorded; the metrics boundary (pre-handler refusals uncounted,
+> read-only block counted); `--is_template true` returns templates ONLY
+> (live: 43 views → 9 all-true rows); `get_rooms` drops zero-area rooms
+> and `get_selected_elements` is paged; the misplaced-`dry_run` 400 and
+> the `doc_close` nothing-open refusal; `create_view` echoes
+> `element_id` (not `new_view_id`); `export_view` has no `--view_id`
+> flag (client exit 1) and `set_section_box` on a template answers
+> "not a 3D view"; `execute_raw` points are `[x,y,z]`; annotation
+> guard-order notes (loops/type/points before the view gate); the spot
+> visibility guard is category-conditional and a temporary isometric 3D
+> view is created for non-3D targets; sheet label-null causes,
+> `--titleblock_id` error paths, `create_sheet` dry-run; raw-mode shapes
+> and dedup-before-429; the ephemeral-port tier and the api_key
+> persistence-failure WARN; line-reference drift. Not re-driven this
+> pass: the 429 queue-full stress (proven live 2026-12-12; the queue
+> code is unchanged since) and the golden_nugget rollback journey (the
+> scoped 19683c8 pass above). New product gaps recorded, none fixed:
+> `get_views --is_template` schema text says "include view templates"
+> while the filter returns templates only, and the pre-existing gaps
+> (bare toggle_section_box, isolate self-inclusion, no-wait timeout
+> never enforced, tag_rooms tag-type) all still reproduce).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -423,7 +452,8 @@ client flag scanned over the whole argument line
 (`client\cmd\revit-cli\main.go:71-131`): it works before OR after the
 command name (`get_units --units length=ft` echoes ft — live 2026-12-06);
 keep the before-the-name form as the habit. Result id keys differ per
-command (`text_note_id`, `dimension_id`, `spot_id`, `filled_region_id`,
+command (`text_note_id`, `dimension_id`, `spot_id`, `filled_region_id`;
+`create_view` echoes `element_id` — live 2026-12-15 — and `duplicate_view`
 `new_view_id`), so re-query with the key the handler actually returns.
 Transcript-helper traps (live 2026-12-06): PowerShell variable names are
 case-insensitive, so a `$ev = ...` in a drive script silently replaces
