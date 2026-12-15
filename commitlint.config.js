@@ -1,8 +1,8 @@
 const LOCAL_PATH = new RegExp(
 	[
-		'[A-Za-z]:[\\\\/][A-Za-z]',
-		'(?:^|[\\s`\'"(=])dist[\\\\/]',
-		'(?:^|[\\s`\'"(=])verify-[a-z-]*(?:scratch|evidence)[\\\\/]',
+		'[A-Za-z]:[\\\\/][^\\s`\'")]+',
+		'(?:^|[\\s`\'"(=])dist[\\\\/][^\\s`\'")]*',
+		'(?:^|[\\s`\'"(=])verify-[a-z-]*(?:scratch|evidence)[\\\\/][^\\s`\'")]*',
 		'%(?:TEMP|TMP|LOCALAPPDATA|APPDATA)%',
 		'\\$env:(?:TEMP|TMP|LOCALAPPDATA|APPDATA)',
 		'(?:file|computer):///',
