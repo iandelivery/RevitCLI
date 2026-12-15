@@ -12,8 +12,8 @@ namespace RevitCliBridge.Hosting
     /// into one reload, re-checks the file stamp, and reparses through the
     /// injected loader. Every parse carries a generation; the store rejects
     /// a parse whose generation is not newer than the published one, so a
-    /// stale parse can never overwrite a newer snapshot. A parse or file
-    /// failure keeps the last-good snapshot.
+    /// stale parse can never overwrite a newer snapshot. A failed parse
+    /// keeps the last-good snapshot; a missing file publishes the defaults.
     /// </summary>
     public sealed class ConfigReloadCoordinator : IDisposable
     {
@@ -34,7 +34,6 @@ namespace RevitCliBridge.Hosting
         private int _generation;
         private int _reloads;
         private FileStamp _lastStamp;
-        private CliBridgeConfig? _lastFile;
 
         /// <param name="path">The config file the detector watches.</param>
         /// <param name="store">The store the coordinator publishes into.</param>
@@ -50,7 +49,6 @@ namespace RevitCliBridge.Hosting
             _detector = detector;
             _debounce = debounce;
             _revitThreadId = Thread.CurrentThread.ManagedThreadId;
-            _lastFile = store.Current?.Config.Clone();
         }
 
         /// <summary>How many reloads published a snapshot.</summary>
@@ -92,24 +90,31 @@ namespace RevitCliBridge.Hosting
         }
 
         /// <summary>
-        /// Parses once and publishes. Returns false when the parse failed, the
-        /// file changed during the parse, or a newer generation is published.
+        /// Parses once and publishes. A missing file publishes the defaults.
+        /// Returns false when the parse failed, the file changed during the
+        /// parse, or a newer generation is published.
         /// </summary>
         internal bool Reload(FileStamp stampBefore)
         {
             int generation = Interlocked.Increment(ref _generation);
             int threadId = Thread.CurrentThread.ManagedThreadId;
             CliBridgeConfig candidate;
+            var fileMissing = false;
             try
             {
                 candidate = _loader();
+            }
+            catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+            {
+                candidate = new CliBridgeConfig();
+                fileMissing = true;
             }
             catch (Exception ex)
             {
                 CliLogger.Warn("config_reload_failed",
                     ("generation", generation),
                     ("thread", threadId),
-                    ("reason", ex is FileNotFoundException || ex is DirectoryNotFoundException ? "file_missing" : "parse_failed"),
+                    ("reason", "parse_failed"),
                     ("error", ex.Message));
                 return false;
             }
@@ -123,12 +128,12 @@ namespace RevitCliBridge.Hosting
                 return false;
             }
 
-            var pristine = candidate.Clone();
             ConfigSnapshot? previous = null;
+            var fileValues = candidate.Clone();
             var published = _store.Apply(current =>
             {
                 previous = current;
-                return Merge(current, candidate, generation, _lastFile);
+                return Merge(current, candidate, generation, fileValues);
             });
             if (published is null || previous is null)
             {
@@ -138,14 +143,26 @@ namespace RevitCliBridge.Hosting
             }
 
             _lastStamp = stampAfter;
-            _lastFile = pristine;
             Interlocked.Increment(ref _reloads);
-            CliLogger.Info("config_reloaded",
-                ("generation", generation),
-                ("thread", threadId),
-                ("revit_thread", threadId == _revitThreadId),
-                ("changed", DescribeChanged(previous.Config, published.Config)),
-                ("overrides", published.RuntimeOverrides.Count == 0 ? "-" : string.Join(",", published.RuntimeOverrides)));
+            if (fileMissing)
+            {
+                CliLogger.Info("config_reloaded",
+                    ("generation", generation),
+                    ("thread", threadId),
+                    ("revit_thread", threadId == _revitThreadId),
+                    ("reason", "file_missing"),
+                    ("changed", DescribeChanged(previous.Config, published.Config)),
+                    ("overrides", DescribeOverrides(published)));
+            }
+            else
+            {
+                CliLogger.Info("config_reloaded",
+                    ("generation", generation),
+                    ("thread", threadId),
+                    ("revit_thread", threadId == _revitThreadId),
+                    ("changed", DescribeChanged(previous.Config, published.Config)),
+                    ("overrides", DescribeOverrides(published)));
+            }
             Notify(previous, published);
             return true;
         }
@@ -218,33 +235,39 @@ namespace RevitCliBridge.Hosting
         }
 
         /// <summary>
-        /// Builds the next snapshot. A runtime override survives while the
-        /// file keeps that key's value; a file that changes the key clears
-        /// the override.
+        /// Builds the next snapshot. The four restart-only keys keep the
+        /// values Revit started with, and every runtime override stays on
+        /// top of the file until Revit exits; a file change never clears one.
         /// </summary>
-        private static ConfigSnapshot? Merge(ConfigSnapshot previous, CliBridgeConfig candidate, int generation, CliBridgeConfig? previousFile)
+        private static ConfigSnapshot? Merge(ConfigSnapshot previous, CliBridgeConfig candidate, int generation,
+            CliBridgeConfig fileValues)
         {
             if (previous.Generation >= generation)
                 return null;
-            if (previous.RuntimeOverrides.Count == 0 || previousFile is null)
-                return new ConfigSnapshot(candidate, generation);
 
-            var overrides = new List<string>();
+            KeepFromStartup(previous.Config, candidate, "schema_version", c => c.SchemaVersion, (c, v) => c.SchemaVersion = v);
+            KeepFromStartup(previous.Config, candidate, "enabled", c => c.Enabled, (c, v) => c.Enabled = v);
+            KeepFromStartup(previous.Config, candidate, "api_key", c => c.ApiKey, (c, v) => c.ApiKey = v);
+            KeepFromStartup(previous.Config, candidate, "allow_unsigned_plugins", c => c.AllowUnsignedPlugins, (c, v) => c.AllowUnsignedPlugins = v);
+
             foreach (var key in previous.RuntimeOverrides)
             {
-                var fileBefore = ReadOverride(previousFile, key);
-                var fileNow = ReadOverride(candidate, key);
-                if (fileBefore is null || fileNow is null)
+                var value = ReadOverride(previous.Config, key);
+                if (value is null)
                     continue;
-                if (fileBefore == fileNow)
-                {
-                    WriteOverride(candidate, key, ReadOverride(previous.Config, key)!.Value);
-                    overrides.Add(key);
-                    continue;
-                }
-                CliLogger.Info("config_override_cleared", ("key", key), ("reason", "file changed the key"));
+                WriteOverride(candidate, key, value.Value);
             }
-            return new ConfigSnapshot(candidate, generation, overrides);
+            return new ConfigSnapshot(candidate, generation, previous.RuntimeOverrides, fileValues);
+        }
+
+        private static void KeepFromStartup<T>(CliBridgeConfig startup, CliBridgeConfig candidate, string key,
+            Func<CliBridgeConfig, T> read, Action<CliBridgeConfig, T> write)
+        {
+            var value = read(startup);
+            if (EqualityComparer<T>.Default.Equals(value, read(candidate)))
+                return;
+            CliLogger.Info("config_key_deferred", ("key", key), ("reason", "restart_required"));
+            write(candidate, value);
         }
 
         private static bool? ReadOverride(CliBridgeConfig config, string key)
@@ -265,6 +288,9 @@ namespace RevitCliBridge.Hosting
                 case CliBridgeConfigLoader.AllowRawExecutionKey: config.AllowRawExecution = value; break;
             }
         }
+
+        private static string DescribeOverrides(ConfigSnapshot snapshot) =>
+            snapshot.RuntimeOverrides.Count == 0 ? "-" : string.Join(",", snapshot.RuntimeOverrides);
 
         private static string DescribeChanged(CliBridgeConfig before, CliBridgeConfig after)
         {

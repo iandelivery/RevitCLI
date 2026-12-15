@@ -16,6 +16,13 @@ namespace RevitCliBridge.Models
         /// <summary>The configuration values of this snapshot.</summary>
         public CliBridgeConfig Config { get; }
 
+        /// <summary>
+        /// The values the file carried for this generation, before runtime
+        /// overrides and restart-only keys were applied. Null for a
+        /// snapshot that did not come from a reload.
+        /// </summary>
+        public CliBridgeConfig? FileConfig { get; }
+
         /// <summary>Generation of the reload that produced this snapshot.</summary>
         public int Generation { get; }
 
@@ -25,9 +32,11 @@ namespace RevitCliBridge.Models
         /// <summary>Keys whose values were set at runtime and differ from the file.</summary>
         public IReadOnlyList<string> RuntimeOverrides { get; }
 
-        public ConfigSnapshot(CliBridgeConfig config, int generation = 0, IReadOnlyList<string>? runtimeOverrides = null)
+        public ConfigSnapshot(CliBridgeConfig config, int generation = 0, IReadOnlyList<string>? runtimeOverrides = null,
+            CliBridgeConfig? fileConfig = null)
         {
             Config = config;
+            FileConfig = fileConfig;
             Generation = generation;
             RuntimeOverrides = runtimeOverrides is { Count: > 0 } ? runtimeOverrides : NoOverrides;
             Checksum = ComputeChecksum(config);
@@ -50,7 +59,7 @@ namespace RevitCliBridge.Models
             var overrides = new List<string>(RuntimeOverrides);
             if (!overrides.Contains(key))
                 overrides.Add(key);
-            return new ConfigSnapshot(config, Generation, overrides);
+            return new ConfigSnapshot(config, Generation, overrides, FileConfig);
         }
 
         public static long ComputeChecksum(CliBridgeConfig config)

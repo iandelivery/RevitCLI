@@ -78,12 +78,6 @@ namespace RevitCliBridge.Tests
             "{\"default_timeout_seconds\":" + timeoutSeconds + ",\"api_key\":" + (apiKey ?? "null") +
             ",\"read_only\":" + (readOnly ? "true" : "false") + "}";
 
-        private void Bootstrap(int timeoutSeconds = 180)
-        {
-            File.WriteAllText(_path, Json(timeoutSeconds));
-            _store.Publish(new ConfigSnapshot(CliBridgeConfigLoader.LoadFromFile(_path, null)));
-        }
-
         [Fact]
         public void Load_MapsTheLegacyTimeoutKey_AndKeepsTheNewNameWhenBothArePresent()
         {
@@ -94,6 +88,13 @@ namespace RevitCliBridge.Tests
             File.WriteAllText(_path, "{\"timeout_seconds\": 77, \"default_timeout_seconds\": 88}");
             Assert.Equal(88, CliBridgeConfigLoader.LoadFromFile(_path, null).TimeoutSeconds);
         }
+
+        private void Bootstrap(int timeoutSeconds = 180)
+        {
+            File.WriteAllText(_path, Json(timeoutSeconds));
+            _store.Publish(new ConfigSnapshot(CliBridgeConfigLoader.LoadFromFile(_path, null)));
+        }
+
         [Fact]
         public void Reload_AppliesTheThreeNormalizations_AndCarriesTheKeyOver_WithoutRewritingTheFile()
         {
@@ -143,15 +144,28 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void Reload_MissingFile_KeepsLastGood()
+        public void Reload_MissingFile_PublishesTheDefaultsWithThePublishedKey()
         {
-            Bootstrap();
+            Bootstrap(7);
+            _store.Apply(previous => previous.WithRuntimeOverride(CliBridgeConfigLoader.ReadOnlyKey, c => c.ReadOnly = true));
             var coordinator = Coordinator(() => CliBridgeConfigLoader.LoadFromFile(_path, _store.Current?.Config.ApiKey));
 
             File.Delete(_path);
-            Assert.False(coordinator.Reload(FileStamp.Capture(_path)));
-            Assert.Equal(180, _store.Current!.Config.TimeoutSeconds);
-            Assert.Contains("reason=file_missing", LogText());
+            Assert.True(coordinator.Reload(FileStamp.Capture(_path)));
+            var config = _store.Current!.Config;
+            Assert.Equal(180, config.TimeoutSeconds);
+            Assert.Equal("k", config.ApiKey);
+            Assert.True(config.ReadOnly);
+            Assert.Equal(1, coordinator.Reloads);
+            var log = LogText();
+            Assert.Contains("config_reloaded", log);
+            Assert.Contains("reason=file_missing", log);
+            Assert.Contains("changed=default_timeout_seconds", log);
+            Assert.DoesNotContain("config_reload_failed", log);
+
+            File.WriteAllText(_path, Json(9));
+            Assert.True(coordinator.Reload(FileStamp.Capture(_path)));
+            Assert.Equal(9, _store.Current.Config.TimeoutSeconds);
         }
 
         [Fact]
@@ -186,7 +200,7 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void RuntimeOverride_SurvivesAnUnrelatedReload_AndClearsWhenTheFileChangesTheKey()
+        public void RuntimeOverride_SurvivesEveryReload_UntilRevitExits()
         {
             Bootstrap();
             var coordinator = Coordinator(() => CliBridgeConfigLoader.LoadFromFile(_path, _store.Current?.Config.ApiKey));
@@ -201,15 +215,38 @@ namespace RevitCliBridge.Tests
             Assert.True(_store.Current.Config.ReadOnly);
             Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey }, _store.Current.RuntimeOverrides);
 
-            File.WriteAllText(_path, Json(8, readOnly: true));
+            File.WriteAllText(_path, Json(8, readOnly: false));
             Assert.True(coordinator.Reload(FileStamp.Capture(_path)));
             Assert.True(_store.Current.Config.ReadOnly);
-            Assert.Empty(_store.Current.RuntimeOverrides);
+            Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey }, _store.Current.RuntimeOverrides);
+            Assert.Contains("overrides=read_only", LogText());
+        }
 
-            File.WriteAllText(_path, Json(9));
+        [Fact]
+        public void Reload_KeepsTheRestartOnlyKeysRevitStartedWith_AndNamesTheDeferredOnes()
+        {
+            File.WriteAllText(_path,
+                "{\"timeout_seconds\":180,\"api_key\":\"k\",\"allow_unsigned_plugins\":true,\"enabled\":true,\"schema_version\":\"1\"}");
+            _store.Publish(new ConfigSnapshot(CliBridgeConfigLoader.LoadFromFile(_path, null)));
+            var coordinator = Coordinator(() => CliBridgeConfigLoader.LoadFromFile(_path, _store.Current?.Config.ApiKey));
+
+            File.WriteAllText(_path,
+                "{\"timeout_seconds\":5,\"api_key\":\"rotated\",\"allow_unsigned_plugins\":false,\"enabled\":false,\"schema_version\":\"2\"}");
             Assert.True(coordinator.Reload(FileStamp.Capture(_path)));
-            Assert.False(_store.Current.Config.ReadOnly);
-            Assert.Contains("config_override_cleared", LogText());
+
+            var config = _store.Current!.Config;
+            Assert.Equal(5, config.TimeoutSeconds);
+            Assert.True(config.AllowUnsignedPlugins);
+            Assert.True(config.Enabled);
+            Assert.Equal("k", config.ApiKey);
+            Assert.Equal("1", config.SchemaVersion);
+            Assert.Equal("rotated", _store.Current.FileConfig!.ApiKey);
+            Assert.Equal("2", _store.Current.FileConfig.SchemaVersion);
+            var log = LogText();
+            Assert.Contains("config_key_deferred key=api_key reason=restart_required", log);
+            Assert.Contains("config_key_deferred key=allow_unsigned_plugins reason=restart_required", log);
+            Assert.Contains("config_key_deferred key=enabled reason=restart_required", log);
+            Assert.Contains("changed=default_timeout_seconds overrides=-", log);
         }
 
         [Fact]
