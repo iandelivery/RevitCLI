@@ -199,5 +199,82 @@ namespace RevitCliBridge.Tests
             Assert.True(torn == 0,
                 $"{torn} of {Trials} trials ended with a task record, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
         }
+
+        /// <summary>
+        /// The PR #314 deadline watcher races the Revit thread: thread A arms the
+        /// task-owned deadline (alternating 0 ms and 1 ms budgets so both orders
+        /// occur), thread B posts the completion at the same gate. FirstTerminalWins
+        /// must hold on the record, the wire and the TCS, and the late_outcome rule
+        /// must hold too: a completed task never records one, a timed-out task
+        /// records at most the completion Revit reported.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Concurrent_DeadlineWatcherVsCompletion_KeepFirstTerminal()
+        {
+            var tasks = new TaskInfo[Trials];
+            var wires = new List<string>[Trials];
+            var late = new string?[Trials];
+            for (int i = 0; i < Trials; i++)
+            {
+                wires[i] = new List<string>();
+                tasks[i] = NewTask(i, wires[i]);
+            }
+
+            long[] gates = new long[Trials];
+            long start = Stopwatch.GetTimestamp();
+            long interval = Math.Max(1, (long)(Stopwatch.Frequency * 30e-6));
+            for (int i = 0; i < Trials; i++) gates[i] = start + interval * (i + 50);
+
+            using var ready = new CountdownEvent(2);
+            using var done = new CountdownEvent(2);
+            var armer = new Thread(() =>
+            {
+                ready.Signal();
+                for (int i = 0; i < Trials; i++)
+                {
+                    while (Stopwatch.GetTimestamp() < gates[i]) Thread.SpinWait(8);
+                    var budget = i % 2 == 0 ? TimeSpan.FromMilliseconds(1) : TimeSpan.Zero;
+                    tasks[i].ArmDeadline(budget, TimeoutJson);
+                }
+                done.Signal();
+            }) { Priority = ThreadPriority.Highest, IsBackground = true };
+            var completer = new Thread(() =>
+            {
+                ready.Signal();
+                for (int i = 0; i < Trials; i++)
+                {
+                    while (Stopwatch.GetTimestamp() < gates[i]) Thread.SpinWait(8);
+                    TaskStateMachine.SetCompleted(tasks[i], OkJson);
+                }
+                done.Signal();
+            }) { Priority = ThreadPriority.Highest, IsBackground = true };
+            armer.Start();
+            completer.Start();
+            ready.Wait();
+            Assert.True(done.Wait(TimeSpan.FromSeconds(120)), "the deadline race did not finish in 120 s");
+
+            int torn = 0, watcherWon = 0, completedWon = 0, badLate = 0;
+            var samples = new List<string>();
+            for (int i = 0; i < Trials; i++)
+            {
+                var task = tasks[i];
+                if (task.Status == CliTaskStatus.Timeout) watcherWon++;
+                else if (task.Status == CliTaskStatus.Completed) completedWon++;
+                late[i] = task.LateOutcomeJson;
+                if (task.Status == CliTaskStatus.Completed && late[i] != null) badLate++;
+                if (task.Status == CliTaskStatus.Timeout && late[i] != null && !late[i]!.Contains("\"status\":\"completed\"")) badLate++;
+                if (!Consistent(task, wires[i]))
+                {
+                    torn++;
+                    if (samples.Count < 5) samples.Add(Describe(task, wires[i]));
+                }
+            }
+            Assert.True(watcherWon > 0 && completedWon > 0,
+                $"INCONCLUSIVE: the race produced only one order (watcher won {watcherWon}, completion won {completedWon} of {Trials}); rerun on an idle machine");
+            Assert.True(badLate == 0,
+                $"{badLate} of {Trials} trials broke the late_outcome rule (a completed task must not record one; a timed-out task records at most the completion): {string.Join(" | ", samples)}");
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended with a task record, a TCS result or SSE frames that disagree: {string.Join(" | ", samples)}");
+        }
     }
 }
