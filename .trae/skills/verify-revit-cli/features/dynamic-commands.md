@@ -8,14 +8,17 @@
   coercion for `int`/`double`/`bool` and comma-split `int[]`-style arrays;
   schema defaults apply (injected as the raw schema value in REQUEST
   units, no conversion — the mock's `height: 3000` lands as `3000` in the
-  payload). **Object/array params (e.g. `views`, `view_ids`) stay raw
-  strings — nested JSON params are NOT parsed client-side; pass them via
-  `raw -j` when the schema demands an object or an int array.** Name
+  payload). **Object-typed params (e.g. `views`, `moves`) stay raw
+  strings — nested JSON objects are NOT parsed client-side; pass them via
+  `raw -j` when the schema demands an object. Flat arrays coerce client-side:
+  `int[]`/`string[]`/`double[]`/`bool[]` params comma-split (`delete_elements
+  -ids 12345,12346` arrives as `[12345, 12346]`; live 2026-12-15,
+  `dynamic.go:296-334`).** Name
   rewriting (alias / domain path / underscore reversal) happens only on
   the bridge: as a typed command name, `wall_create` is "Unknown command"
   client-side (no handler declares it as a schema alias — the full-schema
   fallback DOES match `def.Aliases` since the alias field shipped,
-  main.go:302-303, so a declared alias like `duct_create` resolves
+  main.go:314-333, so a declared alias like `duct_create` resolves
   client-side through the fallback; source-read 2026-12-03, not yet
   driven live).
 - Required validation — every missing required flag → per-param
@@ -42,7 +45,25 @@
   `failed` (stderr; exit 4, or 3 for the exact timeout message).
 - `--no-wait` — sends `async:true`, drops the SSE Accept, prints
   `task_id:` on STDOUT and exits 0; `task -ti <id>` is a single
-  `GET /api/task/{id}` (no polling loop).
+  `GET /api/task/{id}` (no polling loop). `task` also takes
+  `--request-id <id>` and `--wait <0-60>` (PRs #292/#298, usage line at
+  `main.go:439`): one held GET to `/api/task?request_id=`/`?wait=N`, exit
+  code purely by HTTP status, with stderr hints — `late_outcome`
+  completed/failed → "Revit finished after the timeout. The response is
+  in late_outcome.result.", bare timeout → "No outcome yet. Do not resend
+  until the model is read back. Run again with --wait 30." (`system.go:206-225`;
+  live 2026-12-15 on a real bridge: `task -ti <timed-out-id>` exits **0**
+  with the wait hint, `--wait 15` held until the late outcome).
+  `--wait` without an id and `--wait` out of range are client-side
+  exit-1 usage errors (`system.go:188-203`). The mock strips query
+  strings (`mock_bridge.py`), so both flags are only observable against
+  a real bridge.
+- `has_more` notice (PRs #252/#253) — a completed/failed/timeout result
+  whose `data.has_more` is true prints one stderr line: `has_more: true.
+  Run again with --offset <offset+count> for the next page.` (no offset
+  in the response → "with a higher --offset"; `pagenotice.go:11-24`,
+  wired on the SSE, polling, legacy and `task` paths). Not observable
+  against the mock: its served schemas declare no paging params.
 - `--request-id` — sent as `X-Request-Id`; the bridge (and mock) dedups:
   a second request with the same id replays the first task's status as
   plain JSON instead of executing again.
@@ -51,6 +72,11 @@
   object params and exotic top-level fields). In a pwsh script, pass the
   JSON from a file as ONE token (`(Get-Content $file -Raw)`); inline
   `\"` reaches the exe with literal backslashes.
+- `execute_raw --dry-run` (PR #269) — the builtin sets `params["dry_run"]=true`
+  (`executeraw.go:90-92`) and the payload builder hoists it to a top-level
+  `dry_run` (`sseclient.go:103-109`); no `supports_dry_run` gate applies
+  because `execute_raw` never consults the schema. Live on a real bridge
+  2026-12-15: exit 0, `dry_run:true` in the response, no code executed.
 
 ## How to get to it (user POV)
 
@@ -100,18 +126,22 @@ Run "raw-nested" @("--url","http://127.0.0.1:$PORT","raw","-j",
 Run "fail"   (against a --fail-command mock)  # exit 4 + exact failure message on stderr
 Run "timeout" (against a --slow-command mock) # exit 3 ("Revit API execution timed out.")
 #   plus the stderr hint line: Run 'revit-cli task -ti <id>' later to read
-#   the outcome Revit reports.  (sseclient.go:440-442; also on the polling
-#   fallback's timeout)
+#   the outcome Revit reports.  (sseclient.go:331-338; the polling
+#   fallback's timeout prints a DIFFERENT hint —
+#   Run 'revit-cli task -ti <id> --wait 30' to wait for the outcome Revit
+#   reports. — sseclient.go:447)
 
 Run "expect-doc" @("--url","http://127.0.0.1:$PORT","--expect-document","A.rvt","get_units")
-# exit 0; the echoed payload carries top-level "expected_document": "A.rvt"
-#   (global flag, injected by makeSend for dynamic commands AND built-ins)
-Run "expect-blank" @("--url","http://127.0.0.1:$PORT","--expect-document")
-# exit 1, "requires a value"; a blank inline value exits 1 too (zero HTTP,
-#   before URL resolve — main.go:90-93, 133-138)
-Run "paged" @("--url","http://127.0.0.1:$PORT","get_levels","--limit","2","--offset","2")
-# exit 0 — the bridge's list commands publish limit/offset in their
-#   schemas, so these pass the unknown-parameter check like any param
+# exit 0 — proves the flag parses and the request goes out (injected by
+#   makeSend for dynamic commands AND built-ins, main.go:265-267); the
+#   checked-in mock neither echoes nor logs `expected_document`, so the
+#   payload's top-level field is NOT observable here — drive it against a
+#   real bridge (document_mismatch) or trust the client-side injection.
+Run "expect-blank" @("--url","http://127.0.0.1:$PORT","ping","--expect-document")
+# exit 1, "Error: --expect-document requires a value (a document title or
+#   full path)" (main.go:91); a blank inline value exits 1 with
+#   "...requires a non-empty document title or full path" (main.go:135;
+#   PR #306 texts, live 2026-12-15, zero HTTP, before URL resolve)
 ```
 
 ## Gotchas
@@ -148,4 +178,4 @@ Run "paged" @("--url","http://127.0.0.1:$PORT","get_levels","--limit","2","--off
 - Dedup replay arrives as plain JSON on the SSE path (Content-Type
   dispatch) — the client prints it and exits by the embedded status.
 - Exit code 2 is reserved for connection/auth failures
-  (`sseclient.go:22-28`); a `--pid` that matches nothing is exit 1.
+  (`sseclient.go:23-29`); a `--pid` that matches nothing is exit 1.

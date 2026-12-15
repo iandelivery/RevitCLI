@@ -10,7 +10,9 @@
   stale, run 'revit-cli.exe skill update')`, or the bare path).
   `Running instances: none` when empty; a `Connectivity:` block only with
   live instances. Arguments are ignored (`check --json` prints text).
-  Read-only; exit 0.
+  Exit 0, but not side-effect-free: the registry scan inside check/port
+  deletes dead-PID files as usual (`discovery.go:87-90`).
+  Read-only otherwise.
 - `configure port` — table (or `--json`) of supported versions **2019-2024**
   with base ports 5011/5021/5031/5041/5051/5061 and live port/PID from
   discovery (`-` when no instance). Header `VERSION BASE PORT ACTUAL
@@ -23,11 +25,17 @@
   under `Project targets (cwd)` / `User targets (home)` and `Installed
   locations`. Supports `--json`. Read-only; exit 0 even when the source
   is missing.
-- `skill install --list` — detected agent directories (claude, cursor,
-  codex, trae, trae-cn, codebuddy, workbuddy, kimi-work, kimi-code), each
-  `installed vX` / `detected` / `not detected`; `--json` →
-  `{version,scope,candidates}`; `--project` = cwd scope. Prints
-  candidates, writes nothing. Read-only.
+- `skill install --list` — ALL NINE registered agent directories (claude,
+  cursor, codex, trae, trae-cn, codebuddy, workbuddy, kimi-work,
+  kimi-code), each labeled `installed vX` / `detected` / `not detected`
+  (the set is the whole registry, not only detected ones;
+  `skill_registry.go:232-242`); `--json` →
+  `{version,scope,candidates}`; `--project` = cwd scope; a `--target
+  <dir>` install pins the scope to `custom` regardless of `--project`
+  (`skill.go:244`). Prints
+  candidates, writes nothing. Read-only. `skill show` always shows both
+  scopes at once plus a `source` pseudo-agent when the exe dir carries a
+  manifest (`skill.go:421-422`, `skill_registry.go:348-352`).
 - MUTATING (out of scope for routine drives): `configure setup`/`teardown`
   (installs/removes the user's bridge add-in under
   `%APPDATA%\Autodesk\Revit\Addins`, regenerates `api_key` when absent),

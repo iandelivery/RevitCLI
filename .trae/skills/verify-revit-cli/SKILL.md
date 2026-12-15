@@ -27,7 +27,22 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > PRs #229/#230/#233/#234: new global flag `--expect-document`, new
 > builtin `read-only`, mock gained `/api/read-only`; all 5 features
 > re-read from source, lock cycle + mismatch re-driven live on a real
-> bridge).
+> bridge); maintained 2026-12-15 on main `fd52689` (all 5 features
+> re-read from source and re-driven live against the mock bridge, ~70
+> drives, plus a disposable Revit 2019 for the task late-outcome
+> probes: doc fixes — `task` `-ti|--request-id|--wait` and the
+> late_outcome hints (PRs #292/#298), `--expect-document`
+> title-or-full-path texts (PR #306), the heartbeat-fallback poll
+> path, pid-0 registry files surviving `list` (System Idle Process
+> answers tasklist), the `--revit` miss text, `list` ignoring
+> selectors, `execute_raw --dry-run` forwarding (PR #269), the
+> `has_more` notice absent from dynamic-commands, the stale
+> `int[]`-via-`raw -j` claim, the schema echo re-marshaled not
+> verbatim, `schema <name>` dead-bridge no-cache text, the
+> configure/skill side-effect and scope notes, and the cold-cache
+> recipe in schema-discovery; harness note — an in-script
+> `Start-Process` mock dies with its shell command, a mock that must
+> span commands needs a background shell).
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
@@ -35,7 +50,7 @@ one-shot command: parse args → resolve a bridge URL → HTTP/SSE → print →
 
 ## Ground truth (from source, cite when asserting)
 
-**Exit codes** (`internal/client/sseclient.go:22-28`): `0` success; `1` usage
+**Exit codes** (`internal/client/sseclient.go:23-29`): `0` success; `1` usage
 error (unknown command, bad flags, missing required params, instance
 resolution failure); `2` bridge unreachable / auth rejected; `3` timeout
 (`"Revit API execution timed out."`); `4` command failed (any other
@@ -51,11 +66,20 @@ empty → auto-generated per invocation). `--units` repeatable: `project`
 sentinel or `kind=unit` pairs; mixing both or malformed → exit 1 AFTER URL
 resolution + schema fetch, BEFORE any execute request (`main.go:210-236,
 249-254`). `--expect-document <title or path>` (hint-only, like
-`--units`): exit 1 on a missing or blank value BEFORE URL resolve
-(`main.go:90-93, 133-138`); when set, every request payload gains
+`--units`): exit 1 on a missing value (`Error: --expect-document requires a
+value (a document title or full path)`, `main.go:91`) or a blank one
+(`...requires a non-empty document title or full path`, `main.go:135`) BEFORE
+URL resolve; when set, every request payload gains
 top-level `expected_document` and the bridge answers exit 4 with a
 `document_mismatch` body when it matches neither the active document's
-title nor its path.
+title nor its path. The `task` builtin also takes `--request-id <id>` and
+`--wait <0-60>` (`builtin/system.go:177-204`): one held GET to
+`/api/task?request_id=` or `?wait=`, exit code purely by HTTP status (a
+timeout snapshot is a 200 → exit 0), with stderr hints for
+`late_outcome`/`still_waiting` (`system.go:206-225`) — the mock strips query
+strings, so both are only observable against a real bridge (live 2026-12-15:
+`task -ti <timed-out-id>` exits 0 with the `--wait 30` hint; `--wait 15`
+held until `late_outcome` and printed "Revit finished after the timeout.").
 
 **Isolation**: everything the client persists goes under `REVIT_CLI_DATA_DIR`
 when set — instance registry scan (`instances\revit-*.json`), schema cache
@@ -94,9 +118,13 @@ auto-discovery works. Parse the port from the listening line or the registry
 file — never assume.
 
 **Mock lifetime rule**: a mock started inside a short-lived shell command
-dies with that command. Always launch it as a background/long-running
-command (in Trae: Shell tool with `run_in_background`), and kill it via its
-pidfile in Cleanup — never by process name.
+dies with that command — and so does a mock started with `Start-Process`
+inside a drive script once that script's shell command exits (live
+2026-12-15: the f3b restart was dead by the next script). Always launch a
+mock that must span several scripts as a background/long-running
+command (in Trae: Shell tool with `run_in_background`); an in-script
+`Start-Process` mock is fine only when started and stopped inside the same
+script. Kill mocks via their pidfile in Cleanup — never by process name.
 
 ## Doctor
 
