@@ -181,6 +181,7 @@ namespace RevitCliBridge.Hosting
                 }
 
                 InstanceRegistry.CleanupStale();
+                PurgeFailureJournal();
 
                 var handler = new CliCommandHandler();
                 _cliExternalEvent = ExternalEvent.Create(handler);
@@ -220,6 +221,22 @@ namespace RevitCliBridge.Hosting
             {
                 CliLogger.Error($"Failed to enable CLI Bridge: {ex.Message}");
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Deletes the failure journal's expired day files. A failure is
+        /// logged and the bridge starts all the same.
+        /// </summary>
+        private static void PurgeFailureJournal()
+        {
+            try
+            {
+                FailureJournal.Default.PurgeOldDays(DateTime.Today);
+            }
+            catch (Exception ex)
+            {
+                CliLogger.Warn("failure_journal_purge_failed", ("error", ex.Message));
             }
         }
 

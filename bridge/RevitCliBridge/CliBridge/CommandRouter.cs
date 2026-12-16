@@ -172,6 +172,7 @@ namespace RevitCliBridge
             var capture = WarningCapture.Open();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             string resultJson;
+            Exception? handlerFailure = null;
             try
             {
                 if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
@@ -186,6 +187,7 @@ namespace RevitCliBridge
             }
             catch (Exception ex)
             {
+                handlerFailure = ex;
                 var errorDetails = ex.ToString();
                 CliLogger.Error("command_failed",
                     ("command", queuedCommand.Command),
@@ -216,7 +218,67 @@ namespace RevitCliBridge
                 ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())),
                 ("rollback_failures", capture.RollbackFailures.Count),
                 ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
+            JournalFailure(handlerFailure, queuedCommand, active?.Title, capture);
             return CommandResponse.WithResolvedFailures(resultJson, capture.ResolvedErrors);
+        }
+
+        /// <summary>
+        /// Writes the failure journal record of a command that threw, or that
+        /// produced a warning, a resolved error or a rollback failure. An
+        /// exception outranks a dry run, which outranks a rollback, which
+        /// outranks a commit. Nothing here can reach the command result.
+        /// </summary>
+        private static void JournalFailure(Exception? failure, QueuedCommand queuedCommand, string? documentTitle,
+            WarningCapture.Scope capture)
+        {
+            try
+            {
+                bool hasResolvedErrors = capture.ResolvedErrors.Count > 0;
+                bool hasRollbackFailures = capture.RollbackFailures.Count > 0;
+                if (failure is null && capture.Warnings.Count == 0 && !hasResolvedErrors && !hasRollbackFailures)
+                    return;
+
+                FailureOutcome outcome;
+                List<string> warnings;
+                List<string> resolvedFailures;
+                if (failure is not null)
+                {
+                    outcome = FailureOutcome.Failed;
+                    warnings = capture.Warnings;
+                    resolvedFailures = capture.ResolvedErrors;
+                }
+                else if (queuedCommand.DryRun)
+                {
+                    outcome = FailureOutcome.DryRun;
+                    warnings = capture.Warnings.Concat(capture.RollbackFailures).Distinct().ToList();
+                    resolvedFailures = new List<string>();
+                }
+                else if (hasRollbackFailures)
+                {
+                    outcome = FailureOutcome.RolledBack;
+                    warnings = capture.RollbackFailures;
+                    resolvedFailures = new List<string>();
+                }
+                else
+                {
+                    outcome = FailureOutcome.Committed;
+                    warnings = capture.Warnings;
+                    resolvedFailures = capture.ResolvedErrors;
+                }
+
+                string? error = failure is null ? null : $"{failure.GetType().FullName}: {failure.Message}";
+                FailureJournal.Default.Append(FailureRecord.Capture(DateTimeOffset.Now, outcome,
+                    queuedCommand.TaskId, queuedCommand.RequestId, queuedCommand.Command,
+                    CliBridgeConfigLoader.Config.RollbackOnFailures ? "rollback" : "suppress",
+                    documentTitle, warnings, resolvedFailures, error));
+            }
+            catch (Exception ex)
+            {
+                CliLogger.Warn("failure_journal_record_failed",
+                    ("command", queuedCommand.Command),
+                    ("task_id", queuedCommand.TaskId),
+                    ("error", ex.Message));
+            }
         }
 
         /// <summary>
