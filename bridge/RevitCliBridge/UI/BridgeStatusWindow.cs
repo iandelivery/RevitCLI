@@ -18,10 +18,12 @@ namespace RevitCliBridge
     /// <summary>
     /// Modeless WPF window: the bridge state on top, the settings table
     /// below in the shape of the VS Code settings panel. Every row comes
-    /// from <see cref="Settings"/>, so a new key is a table row, not UI
-    /// code. The toggle action is dispatched through ToggleBridgeEventHandler
-    /// because a modeless window click handler is not a valid Revit API
-    /// context, and Toggle() internally calls ExternalEvent.Create.
+    /// from <see cref="Settings"/>, every sentence from <see cref="UiText"/>
+    /// in the language of <see cref="UiLanguage"/>, so a new key is a table
+    /// row and a new language is a column. The toggle action is dispatched
+    /// through ToggleBridgeEventHandler because a modeless window click
+    /// handler is not a valid Revit API context, and Toggle() internally
+    /// calls ExternalEvent.Create.
     /// </summary>
     public class BridgeStatusWindow : Window
     {
@@ -31,7 +33,6 @@ namespace RevitCliBridge
             .GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version ?? "Unknown";
 
         private const string AuthorName = "CHEN YIN";
-        private const string SecretMask = "••••••••••••••••";
 
         private static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A));
         private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66));
@@ -43,17 +44,24 @@ namespace RevitCliBridge
         private static readonly Brush WarnInk = new SolidColorBrush(Color.FromRgb(0x8A, 0x4B, 0x00));
         private static readonly Brush ErrorInk = new SolidColorBrush(Color.FromRgb(0xB0, 0x1E, 0x1E));
 
+        private readonly TextBlock _header;
         private readonly Ellipse _statusDot;
         private readonly TextBlock _statusText;
         private readonly TextBlock _detailText;
         private readonly Button _toggleButton;
-        private readonly DispatcherTimer _timer;
         private readonly TextBox _search = new();
+        private readonly TextBlock _searchHint = new();
+        private readonly ComboBox _languageBox = new();
         private readonly StackPanel _rows = new();
         private readonly TextBlock _footer = new();
+        private readonly Button _resetButton = new();
+        private readonly DispatcherTimer _timer;
         private readonly List<SettingRow> _settingRows = new();
         private IDisposable? _subscription;
-        private string _lastSaveMessage = "";
+        private bool _fillingLanguage;
+        private FooterMode _footerMode;
+
+        private enum FooterMode { Default, Saved, Error }
 
         private sealed class SettingRow
         {
@@ -63,8 +71,7 @@ namespace RevitCliBridge
             public TextBlock KeyLabel = null!;
             public Border Badge = null!;
             public TextBlock BadgeText = null!;
-            public FrameworkElement ModifiedMark = null!;
-            public Button Reset = null!;
+            public TextBlock ModifiedMark = null!;
             public string Shown = "";
         }
 
@@ -100,7 +107,6 @@ namespace RevitCliBridge
 
         private BridgeStatusWindow()
         {
-            Title = $"Revit CLI Bridge v{FileVersion}";
             Width = 700;
             Height = 720;
             MinWidth = 600;
@@ -115,14 +121,13 @@ namespace RevitCliBridge
             foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
                 root.RowDefinitions.Add(new RowDefinition { Height = height });
 
-            var header = new TextBlock
+            _header = new TextBlock
             {
-                Text = "AI Mode",
                 FontSize = 17,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 8)
             };
-            root.Children.Add(header);
+            root.Children.Add(_header);
 
             _statusDot = new Ellipse
             {
@@ -160,29 +165,47 @@ namespace RevitCliBridge
             _toggleButton.Click += OnToggleClick;
             Put(root, _toggleButton, 3);
 
-            var searchHost = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            var searchRow = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var searchHost = new Grid();
             _search.Height = 28;
             _search.Padding = new Thickness(8, 3, 8, 3);
             _search.VerticalContentAlignment = VerticalAlignment.Center;
-            _search.ToolTip = "Search settings by title, key or description";
             System.Windows.Automation.AutomationProperties.SetAutomationId(_search, "setting:search");
-            var searchHint = new TextBlock
-            {
-                Text = "Search settings",
-                FontSize = 12,
-                Foreground = Faint,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(9, 0, 0, 0),
-                IsHitTestVisible = false
-            };
+            _searchHint.Text = "";
+            _searchHint.FontSize = 12;
+            _searchHint.Foreground = Faint;
+            _searchHint.VerticalAlignment = VerticalAlignment.Center;
+            _searchHint.Margin = new Thickness(9, 0, 0, 0);
+            _searchHint.IsHitTestVisible = false;
             _search.TextChanged += (_, _) =>
             {
-                searchHint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                _searchHint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 RefreshSettings();
             };
             searchHost.Children.Add(_search);
-            searchHost.Children.Add(searchHint);
-            Put(root, searchHost, 4);
+            searchHost.Children.Add(_searchHint);
+            searchRow.Children.Add(searchHost);
+
+            _languageBox.Width = 150;
+            _languageBox.Height = 28;
+            _languageBox.Margin = new Thickness(10, 0, 0, 0);
+            _languageBox.VerticalContentAlignment = VerticalAlignment.Center;
+            System.Windows.Automation.AutomationProperties.SetAutomationId(_languageBox, "setting:language");
+            _languageBox.SelectionChanged += (_, _) =>
+            {
+                if (_fillingLanguage || _languageBox.SelectedIndex < 0)
+                    return;
+                UiLanguage.Set(UiLanguage.All[_languageBox.SelectedIndex]);
+                CliLogger.Info("ui_language_changed", ("language", UiLanguage.Current));
+                ApplyTexts();
+                BuildRows();
+                Refresh();
+            };
+            Grid.SetColumn(_languageBox, 1);
+            searchRow.Children.Add(_languageBox);
+            Put(root, searchRow, 4);
 
             var scroll = new ScrollViewer
             {
@@ -194,22 +217,35 @@ namespace RevitCliBridge
             scroll.Content = _rows;
             Put(root, scroll, 5);
 
-            var footerPanel = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var footerRow = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+            footerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            footerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _footer.FontSize = 11;
             _footer.Foreground = Muted;
             _footer.TextWrapping = TextWrapping.Wrap;
-            footerPanel.Children.Add(_footer);
-            footerPanel.Children.Add(new TextBlock
+            _footer.VerticalAlignment = VerticalAlignment.Center;
+            footerRow.Children.Add(_footer);
+            _resetButton.MinHeight = 26;
+            _resetButton.Padding = new Thickness(12, 2, 12, 2);
+            _resetButton.Margin = new Thickness(14, 0, 0, 0);
+            _resetButton.Click += OnResetAll;
+            Grid.SetColumn(_resetButton, 1);
+            footerRow.Children.Add(_resetButton);
+            var author = new TextBlock
             {
                 Text = $"by {AuthorName}",
                 FontSize = 10.5,
                 Foreground = Faint,
-                Margin = new Thickness(0, 4, 0, 0)
-            });
+                Margin = new Thickness(0, 6, 0, 0)
+            };
+            var footerPanel = new StackPanel();
+            footerPanel.Children.Add(footerRow);
+            footerPanel.Children.Add(author);
             Put(root, footerPanel, 6);
 
             Content = root;
 
+            ApplyTexts();
             BuildRows();
 
             _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
@@ -236,18 +272,34 @@ namespace RevitCliBridge
             grid.Children.Add(element);
         }
 
+        private void ApplyTexts()
+        {
+            Title = $"{UiText.Get("ui.title")} v{FileVersion}";
+            _header.Text = UiText.Get("ui.aiMode");
+            _searchHint.Text = UiText.Get("ui.search");
+            _resetButton.Content = UiText.Get("ui.resetAll");
+            _languageBox.ToolTip = UiText.Get("ui.language");
+            _footerMode = FooterMode.Default;
+
+            _fillingLanguage = true;
+            _languageBox.ItemsSource = UiLanguage.All.Select(UiLanguage.Display).ToList();
+            _languageBox.SelectedIndex = UiLanguage.Index(UiLanguage.Current);
+            _fillingLanguage = false;
+        }
+
         private void BuildRows()
         {
-            foreach (var group in Settings.All.GroupBy(definition => definition.Category))
+            _rows.Children.Clear();
+            _settingRows.Clear();
+            foreach (var group in Settings.All.GroupBy(definition => definition.CategoryKey))
             {
-                var heading = new TextBlock
+                _rows.Children.Add(new TextBlock
                 {
-                    Text = group.Key,
+                    Text = UiText.Get(group.Key),
                     FontSize = 12.5,
                     FontWeight = FontWeights.SemiBold,
                     Margin = new Thickness(0, 14, 0, 1)
-                };
-                _rows.Children.Add(heading);
+                });
                 _rows.Children.Add(new Border { Height = 1, Background = Rule, Margin = new Thickness(0, 0, 0, 4) });
                 foreach (var definition in group)
                     _rows.Children.Add(BuildRow(definition));
@@ -262,8 +314,8 @@ namespace RevitCliBridge
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var text = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
-            text.Children.Add(new TextBlock { Text = definition.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-            text.Children.Add(new TextBlock { Text = definition.Description, FontSize = 11.5, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            text.Children.Add(new TextBlock { Text = UiText.Title(definition), FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+            text.Children.Add(new TextBlock { Text = UiText.Description(definition), FontSize = 11.5, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
             var keyLabel = new TextBlock
             {
                 Text = definition.Key,
@@ -302,7 +354,7 @@ namespace RevitCliBridge
                 grid.Children.Add(text);
                 if (definition.Kind == SettingKind.Choice)
                 {
-                    var combo = new ComboBox { MinHeight = 26, VerticalAlignment = VerticalAlignment.Center, ItemsSource = definition.Options };
+                    var combo = new ComboBox { MinHeight = 26, HorizontalContentAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, ItemsSource = definition.Options };
                     combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string choice && row.Shown.Length > 0 && choice != row.Shown) Save(definition, choice); };
                     control = combo;
                 }
@@ -323,8 +375,9 @@ namespace RevitCliBridge
                     control = box;
                 }
             }
+
             System.Windows.Automation.AutomationProperties.SetAutomationId(control, "setting:" + definition.Key);
-            System.Windows.Automation.AutomationProperties.SetName(control, definition.Title);
+            System.Windows.Automation.AutomationProperties.SetName(control, definition.Key);
             if (definition.Kind != SettingKind.Bool)
             {
                 Grid.SetColumn(control, 1);
@@ -344,36 +397,29 @@ namespace RevitCliBridge
                 Visibility = Visibility.Collapsed
             };
             side.Children.Add(badge);
-            var mark = new TextBlock { Text = "●", FontSize = 10, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Visibility = Visibility.Collapsed };
+            var mark = new TextBlock { Text = "●", FontSize = 10, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, ToolTip = UiText.Get("ui.resetAll") };
             side.Children.Add(mark);
-            var reset = new Button
-            {
-                Content = "Reset",
-                FontSize = 11,
-                Foreground = Accent,
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(2, 0, 2, 0),
-                Cursor = Cursors.Hand,
-                Visibility = Visibility.Collapsed
-            };
-            reset.Click += (_, _) => Save(definition, definition.DefaultValue);
-            side.Children.Add(reset);
             Grid.SetColumn(side, 2);
             grid.Children.Add(side);
 
             row.Badge = badge;
             row.BadgeText = badgeText;
             row.ModifiedMark = mark;
-            row.Reset = reset;
             _settingRows.Add(row);
             return grid;
         }
 
+        private static JToken Token(SettingDefinition definition, string text) => definition.Kind switch
+        {
+            SettingKind.Bool => new JValue(bool.Parse(text)),
+            SettingKind.Int => new JValue(int.Parse(text, CultureInfo.InvariantCulture)),
+            SettingKind.Long => new JValue(long.Parse(text, CultureInfo.InvariantCulture)),
+            SettingKind.StringList => text.Trim().Length == 0 ? JValue.CreateNull() : new JValue(text.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToArray()),
+            _ => new JValue(text)
+        };
+
         private void Save(SettingDefinition definition, string text)
         {
-            if (definition.IsSecret && text == SecretMask)
-                return;
             var snapshot = CliBridgeConfigLoader.Snapshots.Current;
             if (snapshot is null)
                 return;
@@ -385,51 +431,140 @@ namespace RevitCliBridge
             }
             catch (Exception)
             {
-                FooterError(definition.Kind == SettingKind.StringList || definition.Kind == SettingKind.Text
-                    ? $"{definition.Key}: not a valid value."
-                    : $"{definition.Key}: expected a whole number.");
-                Refresh();
-                return;
+                FooterError(string.Format(UiText.Get(definition.Kind is SettingKind.Int or SettingKind.Long ? "ui.errorNumber" : "ui.errorValue"), definition.Key));
             }
-
-            JToken token = definition.Kind switch
-            {
-                SettingKind.Bool => new JValue(bool.Parse(text)),
-                SettingKind.Int => new JValue(int.Parse(text, CultureInfo.InvariantCulture)),
-                SettingKind.Long => new JValue(long.Parse(text, CultureInfo.InvariantCulture)),
-                SettingKind.StringList => text.Trim().Length == 0 ? JValue.CreateNull() : new JValue(text.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).ToArray()),
-                _ => new JValue(text)
-            };
 
             try
             {
                 if (definition.CanBeOverriddenAtRuntime)
                     CliBridgeConfigLoader.ClearRuntimeOverride(definition.Key);
-                CliBridgeConfigLoader.WriteSetting(CliBridgeConfigLoader.ResolveConfigPath(), definition.Key, token);
+                CliBridgeConfigLoader.WriteSettings(CliBridgeConfigLoader.ResolveConfigPath(),
+                    new Dictionary<string, JToken?> { [definition.Key] = Token(definition, text) });
                 CliLogger.Info("config_ui_set", ("key", definition.Key));
             }
             catch (Exception ex)
             {
-                FooterError($"Could not save {definition.Key}: {ex.Message}");
+                FooterError(string.Format(UiText.Get("ui.errorSave"), definition.Key, ex.Message));
                 CliLogger.Warn("config_ui_write_failed", ("key", definition.Key), ("error", ex.Message));
                 Refresh();
                 return;
             }
 
-            _lastSaveMessage = definition.Scope switch
+            _footerMode = FooterMode.Saved;
+            _footer.Foreground = Muted;
+            _footer.Text = string.Format(UiText.Get(definition.Scope switch
             {
-                SettingScope.Live => $"Saved {definition.Key}. Applies within a second.",
-                SettingScope.BridgeRestart => $"Saved {definition.Key}. Applies when the bridge is next started.",
-                _ => $"Saved {definition.Key}. Applies when Revit is next started."
-            };
+                SettingScope.BridgeRestart => "ui.savedBridge",
+                SettingScope.RevitRestart => "ui.savedRevit",
+                _ => "ui.savedLive"
+            }), definition.Key);
+        }
+
+        private void OnResetAll(object sender, RoutedEventArgs e)
+        {
+            var snapshot = CliBridgeConfigLoader.Snapshots.Current;
+            if (snapshot is null)
+                return;
+
+            var changed = _settingRows
+                .Where(row => row.Definition.Read(Source(row.Definition, snapshot)) != row.Definition.DefaultValue)
+                .Select(row => row.Definition.Key)
+                .ToList();
+            if (changed.Count == 0)
+            {
+                FooterError(UiText.Get("ui.resetNone"));
+                Refresh();
+                return;
+            }
+
+            var confirm = string.Format(UiText.Get("ui.resetConfirm"), changed.Count, _settingRows.Count);
+            if (!Confirm(this, UiText.Get("ui.resetAll"), confirm))
+                return;
+
+            try
+            {
+                var values = new Dictionary<string, JToken?>();
+                foreach (var key in changed)
+                    values[key] = null;
+                foreach (var key in snapshot.RuntimeOverrides)
+                    CliBridgeConfigLoader.ClearRuntimeOverride(key);
+                CliBridgeConfigLoader.WriteSettings(CliBridgeConfigLoader.ResolveConfigPath(), values);
+                CliLogger.Info("config_ui_reset", ("keys", string.Join(",", changed)));
+                _footerMode = FooterMode.Saved;
+                _footer.Foreground = Muted;
+                _footer.Text = UiText.Get("ui.resetDone");
+            }
+            catch (Exception ex)
+            {
+                FooterError(string.Format(UiText.Get("ui.errorReset"), ex.Message));
+                CliLogger.Warn("config_ui_reset_failed", ("error", ex.Message));
+            }
+
             Refresh();
         }
 
         private void FooterError(string message)
         {
-            _lastSaveMessage = "";
+            _footerMode = FooterMode.Error;
             _footer.Text = message;
             _footer.Foreground = ErrorInk;
+        }
+
+        /// <summary>
+        /// A modal question with Yes and No in the window's language. The
+        /// native message box is not used because its button labels follow
+        /// the Windows UI language, not the chosen one.
+        /// </summary>
+        private static bool Confirm(Window owner, string title, string message)
+        {
+            var yes = new Button { Content = UiText.Get("ui.yes"), MinWidth = 84, MinHeight = 28, IsDefault = true };
+            var no = new Button { Content = UiText.Get("ui.no"), MinWidth = 84, MinHeight = 28, IsCancel = true, Margin = new Thickness(8, 0, 0, 0) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            buttons.Children.Add(yes);
+            buttons.Children.Add(no);
+
+            var dialog = new Window
+            {
+                Title = title,
+                Owner = owner,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                FontFamily = owner.FontFamily,
+                Foreground = Ink
+            };
+            var panel = new Grid { Margin = new Thickness(18) };
+            panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var icon = new Border
+            {
+                Width = 30,
+                Height = 30,
+                CornerRadius = new CornerRadius(15),
+                Background = Accent,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 0, 14, 0),
+                Child = new TextBlock { Text = "?", FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            };
+            panel.Children.Add(icon);
+            var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 440, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(text, 1);
+            panel.Children.Add(text);
+            var root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.Children.Add(panel);
+            var buttonHost = new Grid { Margin = new Thickness(18, 0, 18, 18) };
+            buttonHost.Children.Add(buttons);
+            Grid.SetRow(buttonHost, 1);
+            root.Children.Add(buttonHost);
+            dialog.Content = root;
+
+            var confirmed = false;
+            yes.Click += (_, _) => { confirmed = true; dialog.DialogResult = true; };
+            dialog.ShowDialog();
+            return confirmed;
         }
 
         private void OnToggleClick(object sender, RoutedEventArgs e)
@@ -471,64 +606,61 @@ namespace RevitCliBridge
             _statusDot.Fill = new SolidColorBrush(enabled
                 ? Color.FromRgb(0x2E, 0xA0, 0x43)
                 : Color.FromRgb(0x9E, 0x9E, 0x9E));
-            _statusText.Text = enabled ? "Enabled" : "Disabled";
+            _statusText.Text = UiText.Get(enabled ? "ui.enabled" : "ui.disabled");
             _detailText.Text = enabled
-                ? $"Revit {revitVersion}{(port > 0 ? $" · port {port}" : "")} · AI agents can communicate with Revit"
-                : "AI agents cannot communicate with Revit";
-            _toggleButton.Content = enabled ? "Disable AI Mode" : "Enable AI Mode";
+                ? string.Format(UiText.Get("ui.detailOn"), revitVersion, port)
+                : UiText.Get("ui.detailOff");
+            _toggleButton.Content = UiText.Get(enabled ? "ui.disable" : "ui.enable");
             _toggleButton.IsEnabled = true;
 
-            RefreshSettings();
+            RefreshSettings(enabled);
         }
 
-        private void RefreshSettings()
+        private static CliBridgeConfig Source(SettingDefinition definition, ConfigSnapshot snapshot) =>
+            definition.Scope == SettingScope.Live ? snapshot.Config : snapshot.FileConfig ?? snapshot.Config;
+
+        private void RefreshSettings(bool enabled = true)
         {
             var snapshot = CliBridgeConfigLoader.Snapshots.Current;
             if (snapshot is null)
                 return;
 
             var filter = _search.Text.Trim();
-            var waitingForRestart = 0;
+            var waitingForRevit = 0;
             foreach (var row in _settingRows)
             {
                 var definition = row.Definition;
-                var source = definition.Scope == SettingScope.Live ? snapshot.Config : snapshot.FileConfig ?? snapshot.Config;
-                var value = definition.Read(source);
+                var value = definition.Read(Source(definition, snapshot));
                 var overridden = snapshot.RuntimeOverrides.Contains(definition.Key);
-                var waitingForRevit = definition.Scope == SettingScope.RevitRestart && snapshot.FileConfig is not null
-                    && value != definition.Read(snapshot.Config);
 
                 row.KeyLabel.Visibility = filter.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
                 row.Element.Visibility = filter.Length == 0 || Matches(definition, filter) ? Visibility.Visible : Visibility.Collapsed;
 
-                var display = definition.IsSecret && value.Length > 0 ? SecretMask : value;
-                if (!row.Control.IsKeyboardFocusWithin && display != row.Shown)
-                    Show(row, display);
+                if (!row.Control.IsKeyboardFocusWithin && value != row.Shown)
+                    Show(row, value);
 
-                var modified = value != definition.DefaultValue;
-                row.ModifiedMark.Visibility = modified ? Visibility.Visible : Visibility.Collapsed;
-                row.Reset.Visibility = modified ? Visibility.Visible : Visibility.Collapsed;
+                row.ModifiedMark.Visibility = value != definition.DefaultValue ? Visibility.Visible : Visibility.Collapsed;
 
+                row.Badge.Background = BadgeBackground;
+                row.BadgeText.Foreground = Ink;
                 if (overridden)
                 {
                     row.Badge.Visibility = Visibility.Visible;
-                    row.BadgeText.Text = "runtime override";
+                    row.BadgeText.Text = UiText.Get("ui.badgeOverride");
                     row.Badge.Background = WarnBackground;
                     row.BadgeText.Foreground = WarnInk;
                 }
                 else
                 {
-                    row.Badge.Background = BadgeBackground;
-                    row.BadgeText.Foreground = Ink;
                     switch (definition.Scope)
                     {
                         case SettingScope.BridgeRestart:
                             row.Badge.Visibility = Visibility.Visible;
-                            row.BadgeText.Text = "restart bridge";
+                            row.BadgeText.Text = UiText.Get("ui.badgeBridge");
                             break;
                         case SettingScope.RevitRestart:
                             row.Badge.Visibility = Visibility.Visible;
-                            row.BadgeText.Text = "restart Revit";
+                            row.BadgeText.Text = UiText.Get("ui.badgeRevit");
                             break;
                         default:
                             row.Badge.Visibility = Visibility.Collapsed;
@@ -536,22 +668,24 @@ namespace RevitCliBridge
                     }
                 }
 
-                if (waitingForRevit)
-                    waitingForRestart++;
+                if (definition.Scope == SettingScope.RevitRestart && snapshot.FileConfig is not null
+                    && value != definition.Read(snapshot.Config))
+                    waitingForRevit++;
             }
 
-            if (_lastSaveMessage.Length > 0 || _footer.Foreground == ErrorInk)
+            if (_footerMode != FooterMode.Default)
                 return;
 
             var file = System.IO.Path.GetFileName(CliBridgeConfigLoader.ResolveConfigPath());
             _footer.Foreground = Muted;
-            _footer.Text = waitingForRestart == 0
-                ? $"Changes are written to {file} and applied within a second. Reset returns a key to its default."
-                : $"{waitingForRestart} change{(waitingForRestart == 1 ? "" : "s")} written to {file} waiting for a restart.";
+            var text = string.Format(UiText.Get(enabled ? "ui.footer" : "ui.footerOff"), file);
+            if (waitingForRevit > 0)
+                text += " " + string.Format(UiText.Get("ui.footerWaiting"), waitingForRevit);
+            _footer.Text = text;
         }
 
         private static bool Matches(SettingDefinition definition, string filter) =>
-            Has(definition.Title, filter) || Has(definition.Key, filter) || Has(definition.Description, filter);
+            Has(UiText.Title(definition), filter) || Has(definition.Key, filter) || Has(UiText.Description(definition), filter);
 
         private static bool Has(string text, string filter) =>
             text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;

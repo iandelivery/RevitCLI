@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Threading;
@@ -410,15 +411,22 @@ namespace RevitCliBridge.Models
             PersistJson(JObject.FromObject(config), configPath);
 
         /// <summary>
-        /// Writes one key into the file, keeping every other key as the file
-        /// has it, atomically (temp file + rename). The reload coordinator
+        /// Writes keys into the file in one step, keeping every other key as
+        /// the file has it, atomically (temp file + replace). A null value
+        /// removes its key, so the default applies. The reload coordinator
         /// picks the change up like any editor's save. A file that is not
         /// valid JSON throws, so the caller can say so instead of wiping it.
         /// </summary>
-        public static void WriteSetting(string configPath, string key, JToken value)
+        public static void WriteSettings(string configPath, IReadOnlyDictionary<string, JToken?> values)
         {
             var json = File.Exists(configPath) ? ReadJson(ReadShared(configPath)) : new JObject();
-            json[key] = value;
+            foreach (var pair in values)
+            {
+                if (pair.Value is null)
+                    json.Remove(pair.Key);
+                else
+                    json[pair.Key] = pair.Value;
+            }
             PersistJson(json, configPath);
         }
 

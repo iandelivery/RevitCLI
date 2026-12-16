@@ -39,6 +39,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\Hosting\InstanceRegistry.cs" Link="Linked\InstanceRegistry.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs" Link="Linked\CliBridgeConfig.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Models\SettingDefinition.cs" Link="Linked\SettingDefinition.cs" />
+    <Compile Include="..\RevitCliBridge\UI\UiText.cs" Link="Linked\UiText.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Models\ConfigSnapshot.cs" Link="Linked\ConfigSnapshot.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Models\ConfigSnapshotStore.cs" Link="Linked\ConfigSnapshotStore.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Hosting\ConfigReload\IConfigChangeDetector.cs" Link="Linked\IConfigChangeDetector.cs" />
