@@ -206,6 +206,10 @@ namespace RevitCliBridge.Transport
                     var taskId = path.Substring("/api/task/".Length);
                     await HandleCliTaskStatusRequestAsync(taskId, request, response);
                 }
+                else if (path == "/api/failures" && request.HttpMethod == "GET")
+                {
+                    await HandleFailuresRequestAsync(request, response);
+                }
                 else if (path == "/api/status" && request.HttpMethod == "GET")
                 {
                     await HandleStatusRequestAsync(response);
@@ -565,6 +569,27 @@ namespace RevitCliBridge.Transport
                 .ToList();
 
             await HttpIo.WriteJsonResponseAsync(response, new { tasks = tasks, count = tasks.Count });
+        }
+
+        /// <summary>
+        /// GET /api/failures — the journaled commands, newest first, as
+        /// <c>{"failures": [...], "count": N}</c>. Filters: <c>since</c>, an
+        /// RFC 3339 timestamp with a UTC offset, inclusive; <c>command</c>,
+        /// exact; <c>outcome</c>; and <c>limit</c>, 1 to 500. An invalid
+        /// filter answers 400.
+        /// </summary>
+        private async Task HandleFailuresRequestAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var query = FailureQueryParser.Parse(request.QueryString, out string? error);
+            if (query is null)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new { error });
+                return;
+            }
+
+            var failures = FailureJournal.Default.Query(query);
+            await HttpIo.WriteJsonResponseAsync(response, new { failures, count = failures.Count });
         }
 
         private async Task HandleStatusRequestAsync(HttpListenerResponse response)

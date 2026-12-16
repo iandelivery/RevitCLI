@@ -11,6 +11,7 @@
 | POST | `/api/execute` | ✓ | Execute a command (sync, async, or SSE) |
 | GET  | `/api/task/{task_id}` | ✓ | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
 | GET  | `/api/task` | ✓ | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
+| GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
 | GET  | `/api/health` | — | Health check (public) |
@@ -59,6 +60,46 @@ indicates each handler's version.
 A command counts under `total_errors` and `by_command.<name>.errors`
 when its response has `status: "error"`. That is the rule that marks a task
 `failed`, so an envelope error such as `limit=999999` is an error in both.
+
+## Failure Journal — `GET /api/failures`
+
+Every command that produced Revit warnings, resolved failures, a policy
+rollback or an exception leaves one record in a local journal, kept for 30
+days. The endpoint returns the records newest first.
+
+| Filter | Meaning |
+|------|------|
+| `since` | RFC 3339 timestamp **with** a UTC offset (`Z` or `±hh:mm`), inclusive. Percent-encode `+` as `%2B` |
+| `command` | Exact command name |
+| `outcome` | `committed`, `rolled_back`, `dry_run` or `failed` |
+| `limit` | 1 to 500, default 50 |
+
+```json
+{
+  "failures": [
+    {
+      "version": "1",
+      "timestamp": "2026-12-16T22:21:47.950+08:00",
+      "seq": 4,
+      "outcome": "failed",
+      "task_id": "e6b7412e-7888-48e9-ac23-1e8e678b8fb4",
+      "request_id": "5b2f8d41",
+      "command": "get_parameters",
+      "policy": "suppress",
+      "document_title": "rac_basic_sample_project.rvt",
+      "error": "System.FormatException: Input string was not in a correct format.",
+      "warnings": [],
+      "resolved_failures": []
+    }
+  ],
+  "count": 1
+}
+```
+
+`error` appears only when `outcome` is `failed`; `request_id` is omitted
+when the command has none. Each text is sanitized and cut to 500 characters,
+with at most 20 texts per list. An invalid filter answers 400 with
+`{"error": "..."}`.
 
 ## Task Status — `GET /api/task/{task_id}` and `GET /api/task?request_id=<id>`
 

@@ -151,6 +151,7 @@ The CLI client uses these registry files to discover and connect to specific ins
 | POST | `/api/execute` | Execute a command (sync, async, or SSE mode) |
 | GET | `/api/task` | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
 | GET | `/api/task/{task_id}` | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
+| GET | `/api/failures` | Journaled commands that warned, rolled back, ran dry or failed (newest first). Filters: `since`, `command`, `outcome`, `limit` |
 | GET | `/api/status` | Server status |
 | GET | `/api/health` | Health check |
 | GET | `/api/identity` | Instance identity (version, PID, port) |
