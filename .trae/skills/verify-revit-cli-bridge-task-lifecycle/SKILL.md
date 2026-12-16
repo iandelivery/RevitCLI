@@ -5,7 +5,19 @@ description: Model-check the RevitCliBridge task lifecycle promise — TaskState
 
 # Verify the bridge task lifecycle (formal)
 
-**Sync commit:** `b9df176` (main, 2026-12-15, PR #315's docs commit; the covered
+**Sync commit:** `7830e51` (main, 2026-12-16). Maintained there on
+2026-12-16: the covered code is unchanged since the previous sync —
+`Tasks\*.cs`, `SseExecuteHandler.cs` and `CliHttpServer.cs` have no diff
+from `b9df176`; PR #317 only added seven `Compile Include` links to
+`RevitCliBridge.Tests.csproj` (the ConfigReload and UI files) and
+removed none, so the replay still compiles the real state machine. Both
+halves re-run green on `7830e51`: the four replay tests pass and TLC
+reports 144 states / 288 steps with all three rules holding. Both breaks
+were re-proven the same day: deleting the terminal check in
+`TaskInfo.TrySetStatus` fails all four replay tests (20000/20000 and
+10003/20000 torn `status=Timeout tcs=completed wire=[completed,failed]`,
+sequential first), while the shipped model passes.
+Previous sync: `b9df176` (main, 2026-12-15, PR #315's docs commit; the covered
 code last changed at `660bc2e`, PR #314). The model and the replay were
 confirmed to describe the bridge code at `b9df176` on 2026-12-15: TLC 144
 states / 288 steps with all three rules holding, and four replay tests green
