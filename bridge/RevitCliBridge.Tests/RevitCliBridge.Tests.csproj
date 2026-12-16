@@ -30,6 +30,11 @@
   <ItemGroup>
     <Compile Include="..\RevitCliBridge\CliBridge\CliLogger.cs" Link="Linked\CliLogger.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\WarningCapture.cs" Link="Linked\WarningCapture.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\CliDataDirectory.cs" Link="Linked\CliDataDirectory.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\FailureOutcome.cs" Link="Linked\FailureOutcome.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\FailureRecord.cs" Link="Linked\FailureRecord.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\FailureQuery.cs" Link="Linked\FailureQuery.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\FailureJournal.cs" Link="Linked\FailureJournal.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Transport\HttpPrefixes.cs" Link="Linked\HttpPrefixes.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetBoundsCalculator.cs" Link="Linked\SheetBoundsCalculator.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetPlacementParser.cs" Link="Linked\SheetPlacementParser.cs" />
@@ -52,5 +57,9 @@
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
