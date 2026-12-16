@@ -90,7 +90,7 @@ namespace RevitCliBridge
                 "Revit {0} · 連接埠 {1} · AI 代理程式可與 Revit 通訊",
                 "Revit {0} · ポート {1} · AIエージェントはRevitとの通信が可能です。"),
             ["ui.detailOff"] = E("AI agents cannot communicate with Revit",
-                "AI 代理无法与 Revit 通信", "AI 代理程式無法與 Revit 通訊", "AIエージェントはRevitと通信できません。"),
+                "AI 代理无法与 Revit 通信", "AI 代理程式無法與 Revit 通訊", "AIエージェントはRevitとの通信はできません。"),
             ["ui.disable"] = E("Disable AI Mode", "禁用 AI 模式", "停用 AI 模式", "AIモードを無効化"),
             ["ui.enable"] = E("Enable AI Mode", "启用 AI 模式", "啟用 AI 模式", "AIモードを有効にする"),
             ["ui.search"] = E("Search settings", "搜索设置", "搜尋設定", "設定を検索..."),
@@ -119,7 +119,7 @@ namespace RevitCliBridge
 
             ["category.commands"] = E("Commands", "命令", "命令", "コマンド"),
             ["category.limits"] = E("Limits", "限制", "限制", "制限"),
-            ["category.safety"] = E("Safety", "安全", "安全", "セキュリティ"),
+            ["category.safety"] = E("Security", "安全", "安全", "セキュリティ"),
             ["category.connection"] = E("Connection", "连接", "連線", "接続"),
             ["category.plugins"] = E("Plugins", "插件", "外掛程式", "プラグイン"),
 
@@ -152,7 +152,7 @@ namespace RevitCliBridge
                 "Rows are dropped from the end of a page heavier than this and the response says more rows follow. Unit: bytes (4194304 is 4 MiB). Zero or less means the default.",
                 "分页超过此大小时从末尾丢弃行，并在响应中标示还有更多行。单位：字节（4194304 即 4 MiB）。0 或负数表示默认值。",
                 "頁面超過此大小時，會從結尾捨棄資料列，並在回應中標示還有更多資料列。單位：位元組（4194304 即 4 MiB）。0 或負數表示預設值。",
-                "このサイズを超えるページは末尾の行が切り捨てられ、レスポンスの has_more が true に設定されます。単位：バイト（4,194,304バイト＝4 MiB）。0以下の場合は既定値が使用されます。"),
+                "このサイズを超えるページは末尾の行が切り捨てられ、レスポンスに続きの行があることが示されます。単位：バイト（4,194,304バイト＝4 MiB）。0以下の場合は既定値が使用されます。"),
             ["setting.warning_policy.title"] = E("Warning policy", "警告策略", "警告原則", "警告の処理方法"),
             ["setting.warning_policy.desc"] = E(
                 "What a transaction does when Revit posts a warning: suppress the warnings and commit, or roll back.",
