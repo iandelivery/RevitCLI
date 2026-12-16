@@ -12,8 +12,9 @@ releases before v1.12.0 live on the
 ### Failure journal
 
 - **The failure journal** records every command that warned, resolved a
-  failure, rolled back or threw. One JSON record per line goes to a day
-  file under the revit-cli data directory, kept for 30 days. (#285)
+  failure, rolled back, threw or answered with an error. One JSON record
+  per line goes to a day file under the revit-cli data directory, kept for
+  30 days. (#285)
 - **`GET /api/failures`** lists the journal newest first, with `since`,
   `command`, `outcome` and `limit` filters. (#285)
 - The client gains `revit-cli failures` with the same filters and a

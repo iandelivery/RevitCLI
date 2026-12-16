@@ -64,8 +64,8 @@ when its response has `status: "error"`. That is the rule that marks a task
 ## Failure Journal — `GET /api/failures`
 
 Every command that produced Revit warnings, resolved failures, a policy
-rollback or an exception leaves one record in a local journal, kept for 30
-days. The endpoint returns the records newest first.
+rollback, an exception or an error response leaves one record in a local
+journal, kept for 30 days. The endpoint returns the records newest first.
 
 | Filter | Meaning |
 |------|------|
@@ -113,17 +113,20 @@ outside 1 to 500 or an unknown `outcome` answers 400 with
 | `command` | The command name after name resolution, so `elements.create_wall` is stored as `create_wall` |
 | `policy` | The `warning_policy` in force: `suppress` or `rollback` |
 | `document_title` | Title of the active document, `null` when none was open |
-| `error` | Exception type and message, only when `outcome` is `failed` |
+| `error` | The exception type and message of a command that threw, or else the `message` the handler answered. Present only when `outcome` is `failed` |
 | `warnings` | Warning texts Revit posted. A `rolled_back` record holds the failures that rolled the transaction back, and a dry run adds the ones it recorded |
 | `resolved_failures` | Errors the failure preprocessor resolved. Empty unless `outcome` is `committed` or `failed` |
 
-The keys appear in this order. A command that threw is `failed` whatever
-else it did. A dry run that warned, resolved a failure or recorded a rollback
-is `dry_run`. A command whose transaction the `rollback` policy rolled back
-is `rolled_back`. Every other journaled command is `committed`. A refusal
-before the handler runs, such as a document mismatch, leaves no record.
-Neither does a command that returned without a warning, a resolved failure,
-a rollback or an exception.
+The keys appear in this order. The outcome is the first of these rules that
+holds. A command that threw is `failed`. A command that is not a dry run
+and whose transaction the `rollback` policy rolled back is `rolled_back`. A
+command whose handler answered with an error is `failed`, which is how a
+script that throws inside `execute_raw` is journaled. A dry run is
+`dry_run`. Every other journaled command is `committed`. A rollback
+therefore outranks a handler's own error, and an error outranks a dry run.
+A refusal before the handler runs, such as a document mismatch, and a
+command blocked in read-only mode leave no record. Neither does a command
+that produced no error, warning, resolved failure or rollback.
 
 The bridge appends each record as one line to
 `%LOCALAPPDATA%\revit-cli\failures\yyyy-MM-dd.jsonl`. The file name is the

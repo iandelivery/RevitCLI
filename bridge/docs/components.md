@@ -161,12 +161,17 @@ as it is, and the `command_executed` line gains
 preprocessor, so it rolls back as before.
 
 `CommandRouter` also appends one record per such command to the failure
-journal (`CliBridge/FailureJournal.cs`): the outcome (`committed`,
-`rolled_back`, `dry_run` or `failed`), the task and request ids, the command
-name, the policy in force, the document title, the exception type and
-message for a `failed` record, and the texts of the `WarningCapture` lists
-(`Warnings`, `RollbackFailures`, `ResolvedErrors`), each sanitized and cut to
-500 characters. The journal is one JSON Lines file per local day in the
+journal (`CliBridge/FailureJournal.cs`), and one per command whose handler
+answered with an error: the outcome (`committed`, `rolled_back`, `dry_run`
+or `failed`), the task and request ids, the command name, the policy in
+force, the document title, the error for a `failed` record (the exception
+type and message, or the `message` the handler answered), and the texts of
+the `WarningCapture` lists (`Warnings`, `RollbackFailures`,
+`ResolvedErrors`), each sanitized and cut to 500 characters.
+`FailureOutcomeExtensions.Classify` picks the outcome: a throw, then a
+policy rollback, then a handler's error, then a dry run, then a commit. A
+command blocked in read-only mode never reaches its handler and leaves no
+record. The journal is one JSON Lines file per local day in the
 `failures` folder of the revit-cli data directory
 (`%LOCALAPPDATA%\revit-cli\failures\` unless `REVIT_CLI_DATA_DIR` is set),
 appended under a named mutex and never rewritten, so a crash leaves at most a

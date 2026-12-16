@@ -16,8 +16,9 @@ import (
 
 // FailuresHandler lists the commands the bridge journaled because Revit
 // reported warnings or resolved failures, a policy rollback happened, or the
-// command threw. GET /api/failures returns the records newest first;
-// --since, --command and --outcome narrow them and --limit caps them at 500.
+// command threw or answered with an error. GET /api/failures returns the
+// records newest first; --since, --command and --outcome narrow them and
+// --limit caps them at 500.
 type FailuresHandler struct {
 	BaseURL string
 	Client  *http.Client

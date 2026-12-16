@@ -9,8 +9,8 @@ namespace RevitCliBridge
 {
     /// <summary>
     /// One line of a failure journal file: a command that produced warnings,
-    /// resolved failures, a policy rollback or an exception. The property order
-    /// is the wire order.
+    /// resolved failures, a policy rollback, an exception or an error response.
+    /// The property order is the wire order.
     /// </summary>
     public sealed class FailureRecord
     {

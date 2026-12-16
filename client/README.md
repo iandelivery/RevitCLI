@@ -162,7 +162,7 @@ Server-side config is read from `.config/cli_bridge_setting.json`. The client al
 | `status` | Show bridge server status |
 | `health` | Health check |
 | `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome. After the body, one stderr line explains `late_outcome` or `still_waiting` |
-| `failures [--since <rfc3339>] [--command <name>] [-c <name>] [--outcome <value>] [--limit <n>] [-l <n>] [--json] [-j]` | List journaled command failures, newest first. A record exists for each command that warned, resolved a failure, rolled back or threw. `--since` takes an RFC 3339 timestamp with a UTC offset, `--limit` is 1 to 500, `--json` prints the envelope |
+| `failures [--since <rfc3339>] [--command <name>] [-c <name>] [--outcome <value>] [--limit <n>] [-l <n>] [--json] [-j]` | List journaled command failures, newest first. A record exists for each command that warned, resolved a failure, rolled back, threw or answered with an error. `--since` takes an RFC 3339 timestamp with a UTC offset, `--limit` is 1 to 500, `--json` prints the envelope |
 | `commands [--refresh]` | List all commands (with local cache) |
 | `schema <name>` | Show command parameter details |
 | `raw -j <json>` | Send raw JSON command |

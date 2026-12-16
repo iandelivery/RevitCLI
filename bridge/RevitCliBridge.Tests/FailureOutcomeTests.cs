@@ -1,0 +1,30 @@
+using Xunit;
+
+namespace RevitCliBridge.Tests
+{
+    public class FailureOutcomeTests
+    {
+        [Theory]
+        [InlineData(false, false, false, false, FailureOutcome.Committed)]
+        [InlineData(false, false, false, true, FailureOutcome.DryRun)]
+        [InlineData(false, false, true, false, FailureOutcome.Failed)]
+        [InlineData(false, false, true, true, FailureOutcome.Failed)]
+        [InlineData(false, true, false, false, FailureOutcome.RolledBack)]
+        [InlineData(false, true, false, true, FailureOutcome.RolledBack)]
+        [InlineData(false, true, true, false, FailureOutcome.RolledBack)]
+        [InlineData(false, true, true, true, FailureOutcome.RolledBack)]
+        [InlineData(true, false, false, false, FailureOutcome.Failed)]
+        [InlineData(true, false, false, true, FailureOutcome.Failed)]
+        [InlineData(true, false, true, false, FailureOutcome.Failed)]
+        [InlineData(true, false, true, true, FailureOutcome.Failed)]
+        [InlineData(true, true, false, false, FailureOutcome.Failed)]
+        [InlineData(true, true, false, true, FailureOutcome.Failed)]
+        [InlineData(true, true, true, false, FailureOutcome.Failed)]
+        [InlineData(true, true, true, true, FailureOutcome.Failed)]
+        public void Classify_TakesTheFirstRuleThatHolds_ThrewThenRolledBackThenAnsweredErrorThenDryRun(
+            bool threw, bool rolledBack, bool answeredError, bool dryRun, FailureOutcome expected)
+        {
+            Assert.Equal(expected, FailureOutcomeExtensions.Classify(threw, rolledBack, answeredError, dryRun));
+        }
+    }
+}
