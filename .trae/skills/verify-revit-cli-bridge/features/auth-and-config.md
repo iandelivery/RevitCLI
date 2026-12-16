@@ -10,7 +10,7 @@
   file (how the client auto-discovers it) and to
   `<addins>\<year>\RevitCliBridge\.config\cli_bridge_setting.json`
   (atomic write); when that persistence FAILS the key is still used for
-  the session only, with a WARN (`CliBridgeConfig.cs:308-312`). A wrong
+  the session only, with a WARN (`CliBridgeConfig.cs:373`). A wrong
   key → 401 + `WWW-Authenticate: Bearer`; the
   client prints key-sync guidance (`configure setup`) and exits 2 on
   execute paths; `status` and `task` answer the 401 with exit 1, while
@@ -34,10 +34,11 @@
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
   restricts to known subjects when set.
 - Config keys — 16 keys at this head
-  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:33-166`),
-  with defaults: `schema_version` (string, null; declared at lines 33-34 and
+  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:35-169`),
+  with defaults: `schema_version` (string, null; declared at lines 35-36 and
   never read), `enabled` true, `port` 5000, `auto_port` true,
-  `timeout_seconds` 180 (overridable per request as `timeout_seconds`),
+  `default_timeout_seconds` 180 (`CliBridgeConfig.cs:53-56`; a request may
+  still override it per command with its `timeout_seconds` field),
   `max_command_queue_size` 100 (→ 429), `task_retention_seconds` 900
   (completed tasks only; failed/timeout retention is fixed 3600 s),
   `allow_raw_execution` true, `read_only` false,
@@ -53,14 +54,38 @@
   base port is `5000+(year-2018)*10+1`
   (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:125-132`,
   formula at `PortAllocator.cs:25-28`, range scan
-  `PortAllocator.cs:37-56`). The config is a singleton that loads once
-  per Revit process (`CliBridgeConfig.cs:190-221`): edits need a Revit
-  restart. No
+  `PortAllocator.cs:37-56`). The config HOT-RELOADS: a FileSystemWatcher
+  detector with a 250 ms trailing debounce
+  (`CliBridgeStateManager.cs:133-143`; `config_watch_started detector=fsw
+  debounce_ms=250`) re-reads the file into an immutable snapshot off the
+  Revit thread, so every live key takes effect without a restart — each
+  reload logs `config_reloaded generation=N thread=T revit_thread=False
+  changed=<keys> overrides=<keys>` (live 2026-12-16: generations 1-13 in
+  one session, every reload ~300 ms after the file write). Four
+  restart-only keys keep their startup values and log
+  `config_key_deferred key=<key> reason=restart_required`
+  (`ConfigReloadCoordinator.cs:248-251`): `schema_version`, `enabled`,
+  `api_key`, `allow_unsigned_plugins`. A parse failure logs
+  `config_reload_failed generation=N reason=parse_failed` and the last
+  good snapshot keeps answering — live 2026-12-16: `ping` exit 0 while
+  the file held broken JSON — and the failed attempt still consumes the
+  generation number. Deleting the file falls back to the defaults. The
+  legacy `timeout_seconds` key renames on load with a WARN
+  (`CliBridgeConfig.cs:271-282`; live `config_key_renamed key=timeout_seconds
+  use=default_timeout_seconds`). Runtime overrides (`read_only`,
+  `allow_raw_execution`) survive reloads — live 2026-12-16: the read-only
+  lock stayed on across a reload, visible as
+  `overrides=allow_raw_execution,read_only` on every reload line until
+  the settings window's Reset-to-default cleared the list. The instance
+  registry keeps the START-TIME `default_timeout_seconds`
+  (`CliBridgeStateManager.cs:213`): reloads do not republish it, so a
+  client started later still waits per the value from bridge start
+  (live 2026-12-16: registry stayed 180 across 100 and 150 reloads). No
   environment variable overrides any bridge key: the bridge reads only
   `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, all for the
   instances folder (`InstanceRegistry.cs:196-214`).
 - Config validation. Three keys are normalized at load
-  (`CliBridgeConfig.cs:227-266`, PRs #290 and #299), each with a WARN line
+  (`CliBridgeConfig.cs:306-335`, PRs #290 and #299), each with a WARN line
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
   `max_page_size_bytes` or `max_request_body_size_bytes` of 0 or less
   falls back to 4194304 or 10485760, and a `warning_policy` that is
@@ -90,19 +115,23 @@
   `timeout_seconds`). The key was added by hand before launch as 2400,
   and `schema get_views` then printed "Maximum number of results in one
   page. Default 500, maximum 5000. A page larger than 2400 bytes of JSON
-  is cut and answers has_more true." A change needs a restart (the
-  config loads once per Revit process, lines 144-170).
+  is cut and answers has_more true." The key hot-reloads like every live
+  key (live 2026-12-16: writing 2400 into the deployed file reloaded
+  within ~300 ms, `schema get_views` printed the 2400 text immediately —
+  the schema cache is invalidated on every reload — and `get_views
+  --limit 100` answered 24 of 43 rows with has_more true; removing the
+  key restored the full page, 43 of 43).
 - Deploy key preservation — `build.ps1 -Deploy` (and `configure setup`)
   read the deployed `api_key` before overwriting the config and re-add
   it; **every other key resets to the template**. The template a build
   deploys is the per-version file `build.ps1` generates into `dist` —
   SIX keys (`enabled`, `port` = the base port, `auto_port`,
-  `timeout_seconds`, `max_command_queue_size`, `allow_raw_execution`;
-  `build.ps1:246-253`) with no `schema_version`; the repo copy under
-  `bridge\RevitCliBridge\.config\` (ten keys incl. `schema_version`,
-  `require_expected_document` and `warning_policy`) is
-  overwritten in `dist` by it. So a
-  verification deploy loses custom `timeout_seconds`/`allow_raw_execution`
+  `default_timeout_seconds`, `max_command_queue_size`,
+  `allow_raw_execution`; `build.ps1:246-253`) with no `schema_version`;
+  the repo copy under `bridge\RevitCliBridge\.config\` (ten keys incl.
+  `schema_version`, `require_expected_document` and `warning_policy`)
+  is overwritten in `dist` by it. So a
+  verification deploy loses custom `default_timeout_seconds`/`allow_raw_execution`
   edits and also drops `max_page_size_bytes`, `read_only`,
   `task_retention_seconds`, `allow_unsigned_plugins`,
   `trusted_publishers`, `require_expected_document` and `warning_policy`
@@ -149,15 +178,20 @@
   blocked." / "Read-only mode disabled. Write commands are now allowed.");
   `/api/health` carries `read_only`; every CommandDef publishes
   `read_only` (schema). Client: `read-only [--enable | --disable]`
-  (builtin, GET when bare). The status window has a second toggle button
-  (`Read-only: on/off`, UI\BridgeStatusWindow.cs — the SetReadOnly path
-  is sync config, no ExternalEvent). The lock is advisory: any client
+  (builtin, GET when bare). The settings window (the VS Code-style panel
+  the ribbon `Setting` button toggles, `BridgeStatusWindow.cs`) exposes
+  read-only as a checkbox row — the SetReadOnly path is sync config, no
+  ExternalEvent — and the runtime override survives config reloads
+  (sticky; live 2026-12-16). The lock is advisory: any client
   that can run commands can POST it off; it stops a drifting read-only
   agent, not content-driven instruction (live 2026-12-12: enable →
   ping/get_levels exit 0, execute_raw exit 4 blocked, health
   read_only:true, batch exit 4 blocked; disable → execute_raw exit 0).
-- Write gates and the warning policy (PRs #289 and #299; both config
-  keys need a restart, neither has a runtime setter) —
+- Write gates and the warning policy (PRs #289 and #299; neither key
+  has a runtime setter, and both RELOAD LIVE — they are in the reload
+  diff, `ConfigReloadCoordinator.cs:306-307`; source-read, the live
+  reload journey covered `default_timeout_seconds`/`max_page_size_bytes`
+  instead) —
   `require_expected_document: true` refuses, BEFORE any handler, every
   command whose handler is neither `IReadOnlyCommand` nor
   `IDocumentEstablishingCommand` (only `doc_open` carries the latter)
@@ -218,9 +252,13 @@
   for the tier comment, `:197-225` for `DataDir`) agrees on tiers 1-3
   and ends at `<exe dir>\.revit-cli` (portable mode) instead of
   `%APPDATA%`.
-- Client timeout — the Go client always sends `timeout_seconds`
-  (default 120; `client\internal\client\sseclient.go:33,97`), so the
-  config's 180 only reaches raw HTTP callers.
+- Client timeout — the Go client sends no `timeout_seconds` field unless
+  `--timeout` is passed (`client\internal\client\sseclient.go:48,109`) and
+  otherwise waits for the registry's `default_timeout_seconds`, falling
+  back to 120 s when the field is absent (`InstanceRegistry.cs:55`,
+  fallback `sseclient.go:34`; old bridges publish no such field). The
+  registry value is the START-TIME one — a config reload never
+  republishes it.
 
 ## How to get to it (user POV)
 
@@ -307,6 +345,43 @@ Invoke-RestMethod "$B/api/raw-mode" -Method Post -Headers $hdr -ContentType appl
 '{}' | Set-Content "$env:TEMP\rm0.json" -NoNewline
 & curl.exe -s -w " -> %{http_code}`n" -X POST -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary "@$env:TEMP\rm0.json" "$B/api/raw-mode"
 # {"error":"Request body must contain 'enabled' field."} -> 400   ('{"enabled":"maybe"}' -> 400 boolean message)
+
+# config hot reload (live 2026-12-16): edit the deployed file, poll the daily log.
+# Back the file up first and restore it AFTER stopping Revit (the restore itself
+# is a reload trigger while the watcher runs).
+$cfgPath = "$env:APPDATA\Autodesk\Revit\Addins\<YEAR>\RevitCliBridge\.config\cli_bridge_setting.json"
+$log = "$env:LOCALAPPDATA\RevitCliBridge\Logs\cli_bridge_$(Get-Date -Format yyyy-MM-dd).log"
+$cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
+$cfg.timeout_seconds = 100                                   # the LEGACY name still renames on load
+$cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
+# within ~300 ms: "config_reloaded generation=N thread=T revit_thread=False changed=default_timeout_seconds overrides=..."
+#   the instance registry does NOT change — it keeps the start-time value.
+$cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json; $cfg.enabled = $false
+$cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
+# "config_key_deferred key=enabled reason=restart_required" and the bridge keeps serving (health ok).
+'{"broken json"' | Set-Content $cfgPath -NoNewline
+# "config_reload_failed generation=N reason=parse_failed ..." and commands still answer
+# from the last good snapshot (ping exit 0); the failed attempt consumed generation N.
+# A live value journey: write max_page_size_bytes 2400 -> schema get_views prints the
+# 2400 text and get_views --limit 100 answers a cut page (24 of 43, has_more true);
+# removing the key restores 43 of 43.
+# Sticky override: POST /api/read-only {"enabled":true}, then edit any other key ->
+#   the reload line lists overrides=read_only and GET /api/read-only still answers true.
+
+# settings window (PR #317; live 2026-12-16): the ribbon "Setting" button toggles ONE
+# window. From the shell, drive the same static ShowWindow through execute_raw reflection:
+& $cli @($U + @('execute_raw','--code','var t = Type.GetType("RevitCliBridge.BridgeStatusWindow, RevitCliBridge"); var m = t.GetMethod("ShowWindow"); m.Invoke(null, new object[]{IntPtr.Zero}); return "toggled";'))
+# open -> close (UIA: zero "Revit CLI Bridge*" top windows) -> open again = the SAME hwnd.
+# Rows carry AutomationIds setting:<key> (setting:language, setting:default_timeout_seconds,
+# setting:search). Typing into a value box and moving focus commits and hot-reloads the
+# config (config_reloaded changed=default_timeout_seconds, file value updated).
+# Reset-to-default: invoke the localized button (ja "既定値に戻す"), the own WPF confirm
+# pops as a ControlType.Window child of the OWNER (not of the root) named like the button,
+# click the localized Yes ("はい"), and the bridge answers
+# "config_ui_reset keys=..." + config_reloaded with overrides cleared; api_key stays.
+# The language dropdown is NOT UIA-drivable headless (no ExpandCollapse pattern; items live
+# in a popup subtree UIA cannot reach) — pre-set %LOCALAPPDATA%\RevitCliBridge\ui.json
+# {"language":"ja"} BEFORE launch instead; the window reads it at startup.
 ```
 
 ## Gotchas
@@ -325,8 +400,13 @@ Invoke-RestMethod "$B/api/raw-mode" -Method Post -Headers $hdr -ContentType appl
 - Toggling raw-mode mutates session state — every drive that disables it
   must re-enable (or accept the reset on Revit restart).
 - Editing the deployed `cli_bridge_setting.json` touches the user's
-  install — back it up and restore in cleanup, and prefer `raw-mode`
-  over config edits for toggle journeys.
+  install — back it up and restore in cleanup. With the hot reload the
+  edit itself is the trigger now: every write reloads within ~300 ms,
+  so restore the backup AFTER stopping our Revit, or the restore fires
+  one more reload (harmless on a stopped bridge, but it re-logs the
+  legacy-key rename on the next start). Config edits remain the only
+  way to reach the reload path — `raw-mode`/`read-only` toggles do not
+  write the file.
 - The stored client key file can resist overwrite ("Access denied"
   until deleted first) — rotate by deleting the file and re-running
   `configure setup`.
