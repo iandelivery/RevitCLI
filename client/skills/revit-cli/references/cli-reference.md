@@ -109,7 +109,7 @@ Server-side config is read from `.config/cli_bridge_setting.json`:
 |-----|---------|---------|
 | `port` | 5000 | Fallback port |
 | `auto_port` | true | Dynamically allocate port based on Revit version |
-| `timeout_seconds` | 180 | Command timeout in seconds. A timed-out command reports `timeout` and keeps running until it returns |
+| `default_timeout_seconds` | 180 | Command timeout in seconds. A timed-out command reports `timeout` and keeps running until it returns |
 | `max_command_queue_size` | 100 | Command queue limit |
 | `enabled` | true | AI Mode auto-start on Revit launch |
 | `allow_raw_execution` | true | Persistent default for raw mode |

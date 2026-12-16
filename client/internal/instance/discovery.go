@@ -27,26 +27,50 @@ type InstanceInfo struct {
 	Hostname      string `json:"hostname"`
 	CommandsCount int    `json:"commands_count"`
 	ApiKey        string `json:"api_key,omitempty"`
+	// DefaultTimeoutSeconds is the bridge's default_timeout_seconds as it
+	// was when the bridge started. Bridges that predate the field carry 0.
+	DefaultTimeoutSeconds int `json:"default_timeout_seconds,omitempty"`
 }
 
 // APIKeyFor returns the API key carried by a discovered instance whose port
 // matches the port in baseURL. Registry files written by bridges without
 // api_key support, and mocks, carry no key and yield "".
 func APIKeyFor(baseURL string) string {
-	parsed, err := url.Parse(baseURL)
-	if err != nil {
-		return ""
-	}
-	port := parsed.Port()
-	if port == "" {
-		return ""
-	}
-	for _, inst := range Discover() {
-		if inst.Port > 0 && strconv.Itoa(inst.Port) == port && inst.ApiKey != "" {
+	for _, inst := range instancesAtPort(baseURL) {
+		if inst.ApiKey != "" {
 			return inst.ApiKey
 		}
 	}
 	return ""
+}
+
+// DefaultTimeoutFor returns the default_timeout_seconds a discovered
+// instance whose port matches baseURL published, or 0 when none did.
+func DefaultTimeoutFor(baseURL string) int {
+	for _, inst := range instancesAtPort(baseURL) {
+		if inst.DefaultTimeoutSeconds > 0 {
+			return inst.DefaultTimeoutSeconds
+		}
+	}
+	return 0
+}
+
+func instancesAtPort(baseURL string) []InstanceInfo {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return nil
+	}
+	port := parsed.Port()
+	if port == "" {
+		return nil
+	}
+	var matches []InstanceInfo
+	for _, inst := range Discover() {
+		if inst.Port > 0 && strconv.Itoa(inst.Port) == port {
+			matches = append(matches, inst)
+		}
+	}
+	return matches
 }
 
 // InstancesDir returns the path to the instances registry directory.

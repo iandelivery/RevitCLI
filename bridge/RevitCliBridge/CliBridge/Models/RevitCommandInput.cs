@@ -29,7 +29,7 @@ namespace RevitCliBridge.Models
 
         /// <summary>
         /// Timeout override in seconds for one request. A null value uses
-        /// the config `timeout_seconds`. Enforced on the task itself, so it
+        /// the config `default_timeout_seconds`. Enforced on the task itself, so it
         /// applies to `async` submissions too: a timed-out task reports
         /// status `timeout` and any late Revit outcome arrives as
         /// `late_outcome`.

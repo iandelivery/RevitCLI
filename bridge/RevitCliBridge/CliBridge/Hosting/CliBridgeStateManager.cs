@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
+using RevitCliBridge.Discovery;
 
 namespace RevitCliBridge.Hosting
 {
@@ -25,6 +26,7 @@ namespace RevitCliBridge.Hosting
         private static int _revitVersion;
         private static int _actualPort;
         private static UIApplication? _uiApp;
+        private static ConfigReloadCoordinator? _configReload;
 
         /// <summary>
         /// Get if CLI Bridge is enabled.
@@ -53,6 +55,11 @@ namespace RevitCliBridge.Hosting
         public static UIApplication? UIApplication => _uiApp;
 
         /// <summary>
+        /// The reload coordinator, or null before Initialize and after Cleanup.
+        /// </summary>
+        public static ConfigReloadCoordinator? ConfigReload => _configReload;
+
+        /// <summary>
         /// Store the UIApplication reference for use by endpoints that need
         /// access to the active document (e.g. /api/llms.txt).
         /// Called by CliCommandHandler.Execute on each wake-up.
@@ -79,6 +86,7 @@ namespace RevitCliBridge.Hosting
 
                 _revitVersion = revitVersion;
                 var config = CliBridgeConfigLoader.Config;
+                StartConfigReload();
 
                 if (!config.Enabled)
                 {
@@ -115,6 +123,26 @@ namespace RevitCliBridge.Hosting
                 }
                 return _isEnabled;
             }
+        }
+
+        /// <summary>
+        /// Starts the config file watcher. Every later change to the file is
+        /// reloaded on the coordinator's own thread; nothing reloads on the
+        /// Revit thread.
+        /// </summary>
+        private static void StartConfigReload()
+        {
+            if (_configReload is not null)
+                return;
+            var path = CliBridgeConfigLoader.ResolveConfigPath();
+            _configReload = new ConfigReloadCoordinator(
+                path,
+                CliBridgeConfigLoader.Snapshots,
+                CliBridgeConfigLoader.CreateFileLoader(),
+                new FileSystemWatcherDetector(path),
+                ConfigReloadCoordinator.DefaultDebounce);
+            _configReload.Subscribe((_, _) => CommandSchemaCache.Invalidate());
+            _configReload.Start();
         }
 
         /// <summary>
@@ -181,7 +209,8 @@ namespace RevitCliBridge.Hosting
                     StartedAt = DateTime.UtcNow,
                     Hostname = "localhost",
                     CommandsCount = CommandRouter.GetAllHandlers().Count(),
-                    ApiKey = CliBridgeConfigLoader.Config.ApiKey
+                    ApiKey = CliBridgeConfigLoader.Config.ApiKey,
+                    DefaultTimeoutSeconds = CliBridgeConfigLoader.Config.TimeoutSeconds
                 });
 
                 CliLogger.Info($"CLI Bridge enabled on port {_actualPort} (Revit {_revitVersion}, PID {pid}).");
@@ -253,6 +282,8 @@ namespace RevitCliBridge.Hosting
             lock (_lock)
             {
                 _ = Stop();
+                _configReload?.Dispose();
+                _configReload = null;
             }
             CliLogger.Shutdown();
         }

@@ -1,5 +1,7 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Threading;
@@ -46,9 +48,11 @@ namespace RevitCliBridge.Models
         public int Port { get; set; }
 
         /// <summary>
-        /// Timeout in seconds for operations.
+        /// <summary>
+        /// Timeout in seconds for a command whose request names none.
+        /// The request field <c>timeout_seconds</c> overrides it per command.
         /// </summary>
-        [JsonProperty("timeout_seconds")]
+        [JsonProperty("default_timeout_seconds")]
         public int TimeoutSeconds { get; set; }
 
         /// <summary>
@@ -180,6 +184,12 @@ namespace RevitCliBridge.Models
             MaxRequestBodySizeBytes = DefaultMaxRequestBodySizeBytes;
             MaxPageSizeBytes = DefaultMaxPageSizeBytes;
         }
+
+        /// <summary>
+        /// A field-by-field copy. Snapshots are never mutated after
+        /// publication, so a change always starts from a copy.
+        /// </summary>
+        public CliBridgeConfig Clone() => (CliBridgeConfig)MemberwiseClone();
     }
 
     /// <summary>
@@ -187,37 +197,103 @@ namespace RevitCliBridge.Models
     /// </summary>
     public static class CliBridgeConfigLoader
     {
-        private static CliBridgeConfig? _config;
+        /// <summary>Override key of <see cref="CliBridgeConfig.ReadOnly"/>.</summary>
+        public const string ReadOnlyKey = "read_only";
+
+        /// <summary>Override key of <see cref="CliBridgeConfig.AllowRawExecution"/>.</summary>
+        public const string AllowRawExecutionKey = "allow_raw_execution";
+
+        private static readonly ConfigSnapshotStore Store = new();
         private static readonly object _lock = new();
 
-        public static CliBridgeConfig Config
+        /// <summary>
+        /// The store every <see cref="Config"/> read goes through. The reload
+        /// coordinator and the runtime setters publish into it.
+        /// </summary>
+        public static ConfigSnapshotStore Snapshots => Store;
+
+        public static CliBridgeConfig Config => (Store.Current ?? Bootstrap()).Config;
+
+        private static ConfigSnapshot Bootstrap()
         {
-            get
+            lock (_lock)
             {
-                if (_config is not null)
-                    return _config;
+                var current = Store.Current;
+                if (current is not null)
+                    return current;
 
-                lock (_lock)
-                {
-                    if (_config is not null)
-                        return _config;
-
-                    var configPath = ResolveConfigPath();
-                    if (!File.Exists(configPath))
-                    {
-                        _config = new CliBridgeConfig();
-                        EnsureApiKey(_config, configPath);
-                        return _config;
-                    }
-
-                    var loadedConfig = JsonConvert.DeserializeObject<CliBridgeConfig>(File.ReadAllText(configPath));
-                    _config = loadedConfig ?? new CliBridgeConfig();
-                    ValidateSizeLimits(_config);
-                    ValidateWarningPolicy(_config);
-                    EnsureApiKey(_config, configPath);
-                    return _config;
-                }
+                var configPath = ResolveConfigPath();
+                var config = File.Exists(configPath)
+                    ? LoadFromFile(configPath, null)
+                    : new CliBridgeConfig();
+                EnsureApiKey(config, configPath);
+                var snapshot = new ConfigSnapshot(config);
+                Store.Publish(snapshot);
+                return snapshot;
             }
+        }
+
+        /// <summary>
+        /// Reads, deserializes and normalizes the file at <paramref name="path"/>.
+        /// Both the first load and every reload go through here, so the three
+        /// normalization rules apply to both. An empty <c>api_key</c> takes
+        /// <paramref name="previousApiKey"/> when there is one, so a reload
+        /// never rotates the key a client already holds and never writes the
+        /// file; only the first load generates and persists one.
+        /// </summary>
+        public static CliBridgeConfig LoadFromFile(string path, string? previousApiKey)
+        {
+            var config = ReadJson(ReadShared(path)).ToObject<CliBridgeConfig>()
+                ?? new CliBridgeConfig();
+            ValidateSizeLimits(config);
+            ValidateWarningPolicy(config);
+            if (string.IsNullOrEmpty(config.ApiKey) && !string.IsNullOrEmpty(previousApiKey))
+            {
+                CliLogger.Info("config_api_key_carried_over");
+                config.ApiKey = previousApiKey;
+            }
+            return config;
+        }
+
+        /// <summary>
+        /// Reads the file while allowing an editor to hold it open for
+        /// writing or to replace it; a sharing violation is not a parse
+        /// failure. A half-written file is still rejected by the parser.
+        /// </summary>
+        private static string ReadShared(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(stream))
+                return reader.ReadToEnd();
+        }
+
+        /// <summary>
+        /// Parses the file and maps the key <c>timeout_seconds</c>, the name
+        /// <c>default_timeout_seconds</c> carried before the request field
+        /// of the same name existed, onto the current key. A file that
+        /// carries both keeps <c>default_timeout_seconds</c>.
+        /// </summary>
+        private static JObject ReadJson(string text)
+        {
+            var json = JObject.Parse(text);
+            var legacy = json.Property("timeout_seconds");
+            if (legacy is null || json.Property("default_timeout_seconds") is not null)
+                return json;
+            CliLogger.Warn("config_key_renamed", ("key", "timeout_seconds"), ("use", "default_timeout_seconds"));
+            legacy.AddBeforeSelf(new JProperty("default_timeout_seconds", legacy.Value));
+            legacy.Remove();
+            return json;
+        }
+
+        /// <summary>
+        /// A loader bound to the resolved config path, for the reload
+        /// coordinator. Each call reads the file and carries the published
+        /// API key over when the file has none.
+        /// </summary>
+        public static Func<CliBridgeConfig> CreateFileLoader()
+        {
+            var path = ResolveConfigPath();
+            return () => LoadFromFile(path, Store.Current?.Config.ApiKey);
         }
 
         /// <summary>
@@ -331,42 +407,78 @@ namespace RevitCliBridge.Models
         /// <summary>
         /// Persists the config back to disk atomically (temp file + rename).
         /// </summary>
-        private static void PersistConfig(CliBridgeConfig config, string configPath)
+        private static void PersistConfig(CliBridgeConfig config, string configPath) =>
+            PersistJson(JObject.FromObject(config), configPath);
+
+        /// <summary>
+        /// Writes keys into the file in one step, keeping every other key as
+        /// the file has it, atomically (temp file + replace). A null value
+        /// removes its key, so the default applies. The reload coordinator
+        /// picks the change up like any editor's save. A file that is not
+        /// valid JSON throws, so the caller can say so instead of wiping it.
+        /// </summary>
+        public static void WriteSettings(string configPath, IReadOnlyDictionary<string, JToken?> values)
+        {
+            var json = File.Exists(configPath) ? ReadJson(ReadShared(configPath)) : new JObject();
+            foreach (var pair in values)
+            {
+                if (pair.Value is null)
+                    json.Remove(pair.Key);
+                else
+                    json[pair.Key] = pair.Value;
+            }
+            PersistJson(json, configPath);
+        }
+
+        private static void PersistJson(JObject json, string configPath)
         {
             var dir = Path.GetDirectoryName(configPath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            var json = JsonConvert.SerializeObject(config, Formatting.Indented);
             var tmpPath = configPath + ".tmp";
-            File.WriteAllText(tmpPath, json);
+            File.WriteAllText(tmpPath, json.ToString(Formatting.Indented));
             if (File.Exists(configPath))
-                File.Delete(configPath);
-            File.Move(tmpPath, configPath);
+                File.Replace(tmpPath, configPath, null);
+            else
+                File.Move(tmpPath, configPath);
+        }
+
+        /// <summary>
+        /// Drops a runtime override so the next file reload (or an edit made
+        /// through the settings window) governs the key again. The values
+        /// stay as they are until that reload publishes.
+        /// </summary>
+        public static void ClearRuntimeOverride(string key)
+        {
+            _ = Config;
+            Store.Apply(previous => previous.WithoutRuntimeOverride(key));
         }
 
         /// <summary>
         /// Enable or disable raw execution at runtime without restarting the bridge.
-        /// Thread-safe: uses the same lock as Config for safe publication.
+        /// Publishes a copy of the current snapshot with the key marked as a
+        /// runtime override; the next file reload keeps the override until the
+        /// file itself changes this key.
         /// </summary>
         public static void SetAllowRawExecution(bool enabled)
         {
-            lock (_lock)
-            {
-                Config.AllowRawExecution = enabled;
-            }
+            _ = Config;
+            Store.Apply(previous => previous.WithRuntimeOverride(AllowRawExecutionKey,
+                config => config.AllowRawExecution = enabled));
         }
 
         /// <summary>
         /// Turn the read-only lock on or off at runtime without restarting the bridge.
-        /// Thread-safe: uses the same lock as Config for safe publication.
+        /// Publishes a copy of the current snapshot with the key marked as a
+        /// runtime override; the next file reload keeps the override until the
+        /// file itself changes this key.
         /// </summary>
         public static void SetReadOnly(bool enabled)
         {
-            lock (_lock)
-            {
-                Config.ReadOnly = enabled;
-            }
+            _ = Config;
+            Store.Apply(previous => previous.WithRuntimeOverride(ReadOnlyKey,
+                config => config.ReadOnly = enabled));
         }
 
         /// <summary>

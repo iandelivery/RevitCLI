@@ -45,6 +45,14 @@ namespace RevitCliBridge.Hosting
 
             [JsonProperty("api_key", NullValueHandling = NullValueHandling.Ignore)]
             public string? ApiKey { get; set; }
+
+            /// <summary>
+            /// The bridge's <c>default_timeout_seconds</c> as it was when the
+            /// bridge started, so a client that sends no timeout waits as
+            /// long as the bridge will run the command.
+            /// </summary>
+            [JsonProperty("default_timeout_seconds", NullValueHandling = NullValueHandling.Ignore)]
+            public int DefaultTimeoutSeconds { get; set; }
         }
 
         /// <summary>

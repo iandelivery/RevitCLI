@@ -270,7 +270,7 @@ no instances         → error: start Revit and enable the bridge
 | `enabled` | `bool` | `true` | — |
 | `port` | `int` | `5000` | 1–65535 |
 | `auto_port` | `bool` | `true` | — |
-| `timeout_seconds` | `int` | `180` | >= 1 |
+| `default_timeout_seconds` | `int` | `180` | >= 1 |
 | `max_command_queue_size` | `int` | `100` | >= 1 |
 | `allow_raw_execution` | `bool` | `false` | — |
 

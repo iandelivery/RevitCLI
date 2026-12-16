@@ -141,7 +141,7 @@ If only one Revit instance is running, it is auto-selected. If multiple instance
 | `--url <url>` | auto-discover | Revit CLI server address |
 | `--pid <pid>` | — | Connect to a specific Revit instance by process ID |
 | `--revit <version>` | — | Connect to a specific Revit version (e.g. 2022) |
-| `--timeout <seconds>` | 120 | Per-command budget sent as `timeout_seconds`. Reports `timeout`; cannot stop the command |
+| `--timeout <seconds>` | bridge default | Per-command budget sent as `timeout_seconds`. Without the flag nothing is sent and the bridge applies its `default_timeout_seconds` (180 unless configured; the client then waits that long, or 120 s for a bridge that publishes none). Reports `timeout`; cannot stop the command |
 | `--no-wait` | off | Submit, print `task_id`, exit 0; poll later with `task -ti <id> --wait 30` |
 | `--request-id <id>` | random | Stable retry key; the bridge returns the existing task on a repeat |
 | `--units <kind=unit \| project>` | canonical | Request units for the invocation, repeatable (`--units length=ft`); see [Units](#units) |
