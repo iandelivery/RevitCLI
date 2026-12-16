@@ -222,12 +222,6 @@ namespace RevitCliBridge
             return CommandResponse.WithResolvedFailures(resultJson, capture.ResolvedErrors);
         }
 
-        /// <summary>
-        /// Writes the failure journal record of a command that threw, or that
-        /// produced a warning, a resolved error or a rollback failure. An
-        /// exception outranks a dry run, which outranks a rollback, which
-        /// outranks a commit. Nothing here can reach the command result.
-        /// </summary>
         private static void JournalFailure(Exception? failure, QueuedCommand queuedCommand, string? documentTitle,
             WarningCapture.Scope capture)
         {

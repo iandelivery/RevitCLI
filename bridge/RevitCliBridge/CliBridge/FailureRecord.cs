@@ -14,9 +14,6 @@ namespace RevitCliBridge
     /// </summary>
     public sealed class FailureRecord
     {
-        /// <summary>
-        /// Format of <see cref="Timestamp"/>: milliseconds plus the UTC offset.
-        /// </summary>
         public const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fffzzz";
 
         /// <summary>Longest text kept in <see cref="Error"/>, <see cref="Warnings"/> and <see cref="ResolvedFailures"/>.</summary>

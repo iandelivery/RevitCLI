@@ -5,10 +5,6 @@ using Xunit;
 
 namespace RevitCliBridge.Tests
 {
-    /// <summary>
-    /// The query string of GET /api/failures, parsed into a
-    /// <see cref="FailureQuery"/> or rejected with the reason.
-    /// </summary>
     public class FailureQueryParserTests
     {
         private const string InvalidSince =

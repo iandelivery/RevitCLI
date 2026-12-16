@@ -106,7 +106,7 @@ namespace RevitCliBridge
             var records = new List<FailureRecord>();
             foreach (var file in files)
             {
-                foreach (var record in ReadLinesLastToFirst(file))
+                foreach (var record in ReadCompleteLinesLastToFirst(file))
                 {
                     if (since is not null && ParseTimestamp(record.Timestamp) < since.Value) continue;
                     if (query.Command is not null && record.Command != query.Command) continue;
@@ -157,10 +157,6 @@ namespace RevitCliBridge
         private static DateTimeOffset ParseTimestamp(string timestamp) =>
             DateTimeOffset.Parse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.None);
 
-        /// <summary>
-        /// The last <see cref="TailBytes"/> of the file as text, or null for
-        /// an empty file.
-        /// </summary>
         private static string? ReadTail(FileStream stream)
         {
             long length = stream.Length;
@@ -179,10 +175,6 @@ namespace RevitCliBridge
             return Utf8.GetString(tail, 0, read);
         }
 
-        /// <summary>
-        /// The seq of the last complete line in <paramref name="tail"/>, or 0
-        /// when there is none.
-        /// </summary>
         private static long LastSeq(string? tail)
         {
             if (tail is null) return 0;
@@ -192,12 +184,7 @@ namespace RevitCliBridge
             return TryParse(tail.Substring(lineStart, lineEnd - lineStart))?.Seq ?? 0;
         }
 
-        /// <summary>
-        /// The complete lines of <paramref name="file"/> from the last to the
-        /// first. A trailing line without a line break is a write in progress
-        /// or a torn one and is left out.
-        /// </summary>
-        private static IEnumerable<FailureRecord> ReadLinesLastToFirst(string file)
+        private static IEnumerable<FailureRecord> ReadCompleteLinesLastToFirst(string file)
         {
             string text;
             using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
@@ -217,10 +204,6 @@ namespace RevitCliBridge
             }
         }
 
-        /// <summary>
-        /// The record a line holds, or null when the line is not a record
-        /// with a readable timestamp.
-        /// </summary>
         private static FailureRecord? TryParse(string line)
         {
             try

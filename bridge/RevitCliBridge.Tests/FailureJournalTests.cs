@@ -10,11 +10,6 @@ using Xunit;
 
 namespace RevitCliBridge.Tests
 {
-    /// <summary>
-    /// The failure journal, driven through its public interface against a
-    /// temporary folder. The record format is pinned by the sample file:
-    /// appending its five inputs must reproduce it byte for byte.
-    /// </summary>
     public sealed class FailureJournalTests : IDisposable
     {
         private static readonly DateTimeOffset First = new DateTimeOffset(

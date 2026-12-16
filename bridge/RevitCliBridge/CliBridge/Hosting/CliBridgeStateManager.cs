@@ -224,10 +224,6 @@ namespace RevitCliBridge.Hosting
             }
         }
 
-        /// <summary>
-        /// Deletes the failure journal's expired day files. A failure is
-        /// logged and the bridge starts all the same.
-        /// </summary>
         private static void PurgeFailureJournal()
         {
             try
