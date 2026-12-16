@@ -156,12 +156,6 @@ flowchart LR
     D --> E["Autodesk Revit"]
     C -->|"SSE Progress Events"| B
     B -->|"JSON Results"| A
-
-    style A fill:#2563eb,color:#fff,stroke:#2563eb
-    style B fill:#0f766e,color:#fff,stroke:#0f766e
-    style C fill:#7c3aed,color:#fff,stroke:#7c3aed
-    style D fill:#475569,color:#fff,stroke:#475569
-    style E fill:#475569,color:#fff,stroke:#475569
 ```
 
 ### Multi-instance architecture
@@ -209,12 +203,6 @@ flowchart TB
     REG <--> C
 
     CLI -.->|"Target by version or PID"| REG
-
-    style CLI fill:#2563eb,color:#fff,stroke:#1d4ed8
-    style REG fill:#7c3aed,color:#fff,stroke:#6d28d9
-    style A fill:#0f766e,color:#fff,stroke:#115e59
-    style B fill:#0f766e,color:#fff,stroke:#115e59
-    style C fill:#0f766e,color:#fff,stroke:#115e59
 ```
 
 Each instance has its own HTTP endpoint and can be independently discovered and targeted.
@@ -517,11 +505,8 @@ Revit CLI is built using Go and C#.
 
 |Dependency|Version|
 |---|---|
-|Windows|10 or newer|
-|PowerShell|5.1+ (7+ recommended)|
 |.NET SDK|6.0.x and 7.0.x|
-|Go|1.21+|
-|Git|Recent version|
+|Go|1.26.11+|
 
 ### Build everything
 
