@@ -141,6 +141,8 @@ revit-cli.exe configure setup
 
 ---
 
+## アーキテクチャ
+
 Revit CLI は、次の 2 つの主要コンポーネントで構成されています。
 
 |コンポーネント|技術|責務|
