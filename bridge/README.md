@@ -160,6 +160,10 @@ The CLI client uses these registry files to discover and connect to specific ins
 | GET | `/api/catalog` | Lightweight command index (name, category, summary) |
 | GET | `/api/llms.txt` | Revit API reference for AI agents |
 
+### /api/failures
+
+Returns the journaled commands, newest first. The bridge journals a command when Revit posts warnings, the failure preprocessor resolves errors, the `rollback` policy rolls the transaction back, or the command throws. The journal is one JSON Lines file per local day under `%LOCALAPPDATA%\revit-cli\failures\`; `REVIT_CLI_DATA_DIR` moves the root, and the bridge deletes day files older than 30 days each time it starts. The filters are `since`, `command`, `outcome` and `limit`. See [docs/api-reference.md](docs/api-reference.md#failure-journal--get-apifailures) for the record keys and the 400 cases.
+
 ### /api/identity
 
 Returns identity information about the bridge instance, enabling the CLI client to verify which Revit instance it's connected to:

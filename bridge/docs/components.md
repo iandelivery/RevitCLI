@@ -160,6 +160,24 @@ as it is, and the `command_executed` line gains
 `rollback_failures=N rollback_texts=…`. A dry run never reaches the
 preprocessor, so it rolls back as before.
 
+`CommandRouter` also appends one record per such command to the failure
+journal (`CliBridge/FailureJournal.cs`): the outcome (`committed`,
+`rolled_back`, `dry_run` or `failed`), the task and request ids, the command
+name, the policy in force, the document title, the exception type and
+message for a `failed` record, and the texts of the `WarningCapture` lists
+(`Warnings`, `RollbackFailures`, `ResolvedErrors`), each sanitized and cut to
+500 characters. The journal is one JSON Lines file per local day in the
+`failures` folder of the revit-cli data directory
+(`%LOCALAPPDATA%\revit-cli\failures\` unless `REVIT_CLI_DATA_DIR` is set),
+appended under a named mutex and never rewritten, so a crash leaves at most a
+torn last line that readers skip. `CliBridgeStateManager` deletes the day
+files older than 30 days when the bridge starts, and `GET /api/failures`
+reads the journal through `FailureJournal.Query`, newest first. A journal
+write that fails is logged as `failure_journal_write_failed` and never
+reaches the command's result. See
+[api-reference.md](api-reference.md#failure-journal--get-apifailures) for the
+record keys.
+
 ## DryRunTransaction — Auto-Rollback
 
 **File**: `CliBridge/Handlers/DryRunTransaction.cs`

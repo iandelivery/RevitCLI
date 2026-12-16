@@ -7,6 +7,18 @@ commits — feat/fix only). Do not edit released sections. Historical
 releases before v1.12.0 live on the
 [GitHub Releases page](https://github.com/iandelivery/RevitCLI/releases).
 
+## Unreleased
+
+### Failure journal
+
+- **The failure journal** records every command that warned, resolved a
+  failure, rolled back or threw. One JSON record per line goes to a day
+  file under the revit-cli data directory, kept for 30 days. (#285)
+- **`GET /api/failures`** lists the journal newest first, with `since`,
+  `command`, `outcome` and `limit` filters. (#285)
+- The client gains `revit-cli failures` with the same filters and a
+  `--json` flag. (#285)
+
 ## v3.1.0 (2026-12-16)
 
 ### Configuration and the settings window

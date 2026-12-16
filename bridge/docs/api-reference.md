@@ -98,8 +98,39 @@ days. The endpoint returns the records newest first.
 
 `error` appears only when `outcome` is `failed`; `request_id` is omitted
 when the command has none. Each text is sanitized and cut to 500 characters,
-with at most 20 texts per list. An invalid filter answers 400 with
+with at most 20 texts per list. A `since` without a UTC offset, a `limit`
+outside 1 to 500 or an unknown `outcome` answers 400 with
 `{"error": "..."}`.
+
+| Key | Meaning |
+|------|------|
+| `version` | `"1"`, the record format version |
+| `timestamp` | RFC 3339 with milliseconds and the local UTC offset |
+| `seq` | Position of the record in its day file, from 1 |
+| `outcome` | `committed`, `rolled_back`, `dry_run` or `failed` |
+| `task_id` | The task the command ran under |
+| `request_id` | The `X-Request-Id` the execute request carried |
+| `command` | The command name after name resolution, so `elements.create_wall` is stored as `create_wall` |
+| `policy` | The `warning_policy` in force: `suppress` or `rollback` |
+| `document_title` | Title of the active document, `null` when none was open |
+| `error` | Exception type and message, only when `outcome` is `failed` |
+| `warnings` | Warning texts Revit posted. A `rolled_back` record holds the failures that rolled the transaction back, and a dry run adds the ones it recorded |
+| `resolved_failures` | Errors the failure preprocessor resolved. Empty unless `outcome` is `committed` or `failed` |
+
+The keys appear in this order. A command that threw is `failed` whatever
+else it did. A dry run that warned, resolved a failure or recorded a rollback
+is `dry_run`. A command whose transaction the `rollback` policy rolled back
+is `rolled_back`. Every other journaled command is `committed`. A refusal
+before the handler runs, such as a document mismatch, leaves no record.
+Neither does a command that returned without a warning, a resolved failure,
+a rollback or an exception.
+
+The bridge appends each record as one line to
+`%LOCALAPPDATA%\revit-cli\failures\yyyy-MM-dd.jsonl`. The file name is the
+local date, and the encoding is UTF-8 without a BOM. `REVIT_CLI_DATA_DIR`
+moves the `revit-cli` root. Each time the bridge starts, it deletes the day
+files older than 30 days. A journal write that fails is logged as
+`failure_journal_write_failed` and changes nothing in the command's result.
 
 ## Task Status — `GET /api/task/{task_id}` and `GET /api/task?request_id=<id>`
 
