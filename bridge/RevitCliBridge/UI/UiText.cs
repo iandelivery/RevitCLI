@@ -88,7 +88,7 @@ namespace RevitCliBridge
             ["ui.detailOn"] = E("Revit {0} · port {1} · AI agents can communicate with Revit",
                 "Revit {0} · 端口 {1} · AI 代理可以与 Revit 通信",
                 "Revit {0} · 連接埠 {1} · AI 代理程式可與 Revit 通訊",
-                "Revit {0} · ポート {1} · AIエージェントはRevitと通信できます。"),
+                "Revit {0} · ポート {1} · AIエージェントはRevitとの通信が可能です。"),
             ["ui.detailOff"] = E("AI agents cannot communicate with Revit",
                 "AI 代理无法与 Revit 通信", "AI 代理程式無法與 Revit 通訊", "AIエージェントはRevitと通信できません。"),
             ["ui.disable"] = E("Disable AI Mode", "禁用 AI 模式", "停用 AI 模式", "AIモードを無効化"),
