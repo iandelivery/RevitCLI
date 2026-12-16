@@ -431,8 +431,9 @@ namespace RevitCliBridge.Models
             var tmpPath = configPath + ".tmp";
             File.WriteAllText(tmpPath, json.ToString(Formatting.Indented));
             if (File.Exists(configPath))
-                File.Delete(configPath);
-            File.Move(tmpPath, configPath);
+                File.Replace(tmpPath, configPath, null);
+            else
+                File.Move(tmpPath, configPath);
         }
 
         /// <summary>
