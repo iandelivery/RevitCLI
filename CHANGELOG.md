@@ -7,6 +7,98 @@ commits — feat/fix only). Do not edit released sections. Historical
 releases before v1.12.0 live on the
 [GitHub Releases page](https://github.com/iandelivery/RevitCLI/releases).
 
+## v3.1.0 (unreleased)
+
+### Configuration and the settings window
+
+- **The config file hot-reloads** — a watcher with a 250 ms trailing
+  debounce picks up edits to every live key without restarting Revit. Four
+  restart-only keys (`enabled`, `api_key`, `schema_version`,
+  `allow_unsigned_plugins`) keep their startup values and say so in the
+  log; runtime overrides (`read_only`, `allow_raw_execution`) survive a
+  reload. The legacy `timeout_seconds` key is renamed to
+  `default_timeout_seconds` on load. (#317)
+- **The status dialog became a settings window** — a searchable panel in
+  the language of the window itself (English, 简体中文, 繁體中文,
+  日本語) with editable values, checkboxes instead of JSON keys, and one
+  confirmed **Reset to default**. The ribbon button is now **Setting**
+  and toggles the same window instead of stacking copies. (#317)
+
+### Safety gates
+
+- **`warning_policy: "rollback"`** — a write that Revit warns about rolls
+  back instead of committing, and the command answers with the warning
+  texts. A success whose commit resolved a Revit error reports
+  `resolved_failures`. A misspelled policy resolves to `rollback`.
+  (#293, #299, #303)
+- **`require_expected_document: true`** refuses every write that names no
+  `expected_document`, and the client's `--expect-document` flag pins a
+  write to the active document's title or full path. (#229, #230, #289)
+- **Read-only mode is visible and reachable everywhere** — every command
+  definition publishes `read_only`, the client gains a
+  `read-only [--enable | --disable]` command, and the settings window
+  carries the toggle. (#233, #234, #235)
+- **Local paths are redacted from error text** — `CommandResponse.Error`
+  collapses paths to their basename, and the ViewRejected and transport
+  error bodies are sanitized. (#226, #288)
+
+### Tasks and timeouts
+
+- **`timeout_seconds` is enforced on the task itself**, so `async` and
+  `--no-wait` submissions time out too: a task-owned deadline watcher ends
+  the task when no HTTP thread is waiting, and a task Revit finishes after
+  the timeout keeps the real outcome in `late_outcome` instead of losing
+  it. (#227, #314)
+- **`GET /api/task?wait=N`** holds the response up to N seconds for a
+  terminal or late state, and `?request_id=` looks one task up by its
+  retry key. The client gains `task --wait` and `task --request-id` plus
+  guidance to read `late_outcome` before resending. (#291, #292)
+- The command queue cap is checked before the task is created on the JSON
+  execute path as well as the SSE path, so a queue-full refusal leaves no
+  task and stores no request id. (#218, #245)
+
+### Paging
+
+- **Every list command pages** — `count` is the page size and the envelope
+  carries `total_count`, `offset`, `limit` and `has_more` on 23 commands,
+  with rows ordered by a stable key. Default page 500, maximum 5000; a
+  `limit` or `offset` outside its range is refused instead of clamped.
+  (#231, #254, #255, #256, #260)
+- **A page heavier than `max_page_size_bytes` is cut** — rows are dropped
+  from the end of the page after the last row that fits (at least one row
+  stays), the response answers `has_more: true`, and the client prints the
+  continuation offset on stderr. (#252, #257)
+- `check_sheet_bounds` answers an unmeasured label as `null` with
+  `label_error` and `unmeasured_label_count`, `select_elements` reports
+  `data.mode`, the `check_*` messages name the page, and the paged
+  envelope is built in one place with every paged command declaring its
+  sort key. (#259, #294, #296, #297)
+
+### Commands
+
+- **`offset_viewport`** moves viewports by a relative `dx`/`dy` and the
+  single-object `moves` trap is fixed — a non-array token now answers the
+  clean usage error. (#275)
+- **`execute_raw --dry-run` compiles the code without executing it** — a
+  compile failure is an ordinary failed task, and a misplaced or
+  misspelled `dry_run` request key is refused. The client forwards the
+  typed flag. (#269, #270, #271)
+- `create_sheet` fails before the transaction when an explicit
+  `titleblock_id` does not resolve, `export_view` refuses an ambiguous
+  view name and switches the active view outside its transaction, and
+  `create_view` / `duplicate_view` fail on an unresolved `template_id`.
+  (#205, #208, #187, #243)
+- `doc_sync` wires `save_local_after` and declares `wait_for_lock`,
+  boolean flags in the document handlers are read by value, `batch` passes
+  the request units to every sub-command, `tag_rooms` reports tag-type
+  misses and its view scope honestly, and only printable view types are
+  published for `AnyPrintableView`. (#242, #207, #206, #209, #215)
+- `create_dimensions` catches its Revit exception, and a Revit exception
+  while measuring a viewport label no longer breaks the sheet reads.
+  (#244, #217)
+- `/api/metrics` books envelope errors as errors, and the config loader
+  falls back to the default size limits. (#290)
+
 ## v3.0.0 (2026-12-08)
 
 - **`--dry-run` works on every command that declares it** — 28 handlers
