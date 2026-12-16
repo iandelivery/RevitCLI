@@ -7,7 +7,7 @@ commits — feat/fix only). Do not edit released sections. Historical
 releases before v1.12.0 live on the
 [GitHub Releases page](https://github.com/iandelivery/RevitCLI/releases).
 
-## v3.1.0 (unreleased)
+## v3.1.0 (2026-12-16)
 
 ### Configuration and the settings window
 
