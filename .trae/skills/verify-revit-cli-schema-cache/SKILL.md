@@ -5,9 +5,22 @@ description: Model-check the revit-cli Go client's on-disk schema cache protocol
 
 # Verify the revit-cli schema cache (formal)
 
-**Sync commit:** `4211d29` (main, 2026-11-25; merge of #117 `fix(client): save the schema cache
+**Sync commit:** `7830e51` (main, 2026-12-16). Maintained there on 2026-12-16:
+every commit from `4211d29` to `7830e51` that touches a covered file was
+classified against the action table — `fetcher.go`, `cache.go` and
+`internal/client/builtin/commands.go` are byte-identical; `main.go` grew flag
+plumbing (`--expect-document`, the registry-based default timeout in
+`makeSend`), pre-dispatch usage rejections (`--dry-run` placement), and a
+`SuggestCommands` callback over the already-fetched list, with
+`dispatchDynamic` moving to `main.go:279` — no new path reaches the disk
+pair; `models/schema.go` gained `eligible_view_types`, which the model reads
+as part of the opaque list. Both halves re-run green on `7830e51` (replay
+PASS; TLC 172 states, all four rules hold), and the drill was re-proven the
+same day: the scratch stamp-first edit fails
+`TestVerify_NotModifiedNeverServesOldList` with `served "old"`.
+Previous sync: `4211d29` (main, 2026-11-25; merge of #117 `fix(client): save the schema cache
 list before its ETag`). The model and the replay were confirmed to describe the client code at
-that commit. Previous sync: `24f817a` (2026-11-24, before the fix).
+that commit. Before that: `24f817a` (2026-11-24, before the fix).
 
 ## What is verified
 
@@ -136,7 +149,7 @@ Fairness (`Fair`, strong fairness): the user keeps running commands, windows kee
 the bridge keeps answering real 200/304 responses when asked (unreachable answers may
 interleave), and every run ends. `CatchesUpAfterUpgrade` is checked under these assumptions.
 
-Callers that reach the covered code: `cmd/revit-cli/main.go:284` (`dispatchDynamic`: alias
+Callers that reach the covered code: `cmd/revit-cli/main.go:279` (`dispatchDynamic`: alias
 resolution and the fallback when `/api/commands/{name}` is unavailable),
 `internal/client/builtin/commands.go:34` (`commands [--refresh]`), `commands.go:83`
 (`schema <name>` fallback). `FetchCommand` (`fetcher.go:53-97`) bypasses the disk cache and is
