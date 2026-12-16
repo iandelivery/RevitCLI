@@ -141,6 +141,8 @@ revit-cli.exe configure setup
 
 ---
 
+## 架构
+
 Revit CLI 由两个主要组件组成：
 
 |组件|技术|职责|

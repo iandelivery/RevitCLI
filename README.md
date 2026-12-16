@@ -6,7 +6,7 @@
 
 <p align="center"> Control Revit, automate BIM workflows, and execute Revit API operations<br/> directly from your terminal, scripts, or AI coding agents. Supports Revit 2019, 2020, 2021, 2022, 2023, and 2024</p>
 
-<p align="center"> <a href="#-features">Features</a> • <a href="#-architecture">Architecture</a> • <a href="#-quick-start">Quick Start</a> • <a href="#-examples">Examples</a> • <a href="#-ai-agent-integration">AI Agents</a> • <a href="#-uninstall">Uninstall</a> • <a href="#-documentation">Documentation</a> </p>
+<p align="center"> <a href="#features">Features</a> • <a href="#architecture">Architecture</a> • <a href="#quick-start">Quick Start</a> • <a href="#examples">Examples</a> • <a href="#ai-agent-integration">AI Agents</a> • <a href="#uninstall">Uninstall</a> • <a href="#documentation">Documentation</a> </p>
 
 ---
 
@@ -140,6 +140,8 @@ revit-cli.exe configure setup
 The installer detects available Revit versions and deploys the corresponding bridge components automatically.
 
 ---
+
+## Architecture
 
 Revit CLI consists of two main components:
 
