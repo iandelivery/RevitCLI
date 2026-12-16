@@ -4,38 +4,38 @@
 
 <p align="center"> <strong>讓 Autodesk Revit 進入 AI Agent 與自動化的世界。</strong> </p>
 
-<p align="center"> 從終端機、腳本或 AI 編程 Agent 直接控制 Revit、自動化 BIM 工作流程並執行 Revit API 操作。<br/>支援 Revit 2019、2020、2021、2022、2023 和 2024</p>
+<p align="center"> 直接從終端機、腳本或 AI 寫程式 Agent 控制 Revit、自動化 BIM 工作流程並執行 Revit API 操作。<br/>支援 Revit 2019、2020、2021、2022、2023 和 2024</p>
 
-<p align="center"> <a href="#功能特性">功能特性</a> • <a href="#架構">架構</a> • <a href="#快速開始">快速開始</a> • <a href="#範例">範例</a> • <a href="#ai-agent-整合">AI Agent</a> • <a href="#解除安裝">解除安裝</a> • <a href="#文件">文件</a> </p>
+<p align="center"> <a href="#功能特色">功能特色</a> • <a href="#架構">架構</a> • <a href="#快速開始">快速開始</a> • <a href="#範例">範例</a> • <a href="#ai-agent-整合">AI Agent</a> • <a href="#解除安裝">解除安裝</a> • <a href="#文件">文件</a> </p>
 
 ---
 
 ## 什麼是 Revit CLI
 
-**Revit CLI 是一個透過命令列介面和 HTTP 服務暴露 Autodesk Revit API 的自動化橋接。**
+**Revit CLI 是一座透過命令列介面與 HTTP 服務介接 Autodesk Revit API 的自動化橋接器。**
 
-它將外部應用程式、自動化腳本和 AI Agent 直接連接到執行中的 Revit 工作階段。
+它把外部應用程式、自動化腳本和 AI Agent 直接連上執行中的 Revit 工作階段。
 
-無需手動操作 Revit 介面，你可以程式化地：
+不用手動點選 Revit 介面，你就能透過程式：
 
-- 建立和修改 BIM 元素。
+- 建立與修改 BIM 元素。
 - 查詢模型資料並檢查元素屬性。
-- 建置建築和 MEP 系統。
-- 管理文件、視圖和參數。
-- 對 Revit API 執行自訂 C# 程式碼。
-- 使用 AI Agent 自動化複雜工作流程。
+- 建立建築與 MEP 系統。
+- 管理圖面／文件、視圖與參數。
+- 針對 Revit API 執行自訂 C# 程式碼。
+- 搭配 AI Agent 自動化複雜的工作流程。
 
-Revit CLI 基於 **Go 和 C#** 建置，組合了輕量級命令列用戶端與原生 Revit 外掛程式。
+Revit CLI 以 **Go 與 C#** 打造，結合了輕量級命令列用戶端與原生 Revit 外掛程式。
 
-**你的 Revit 模型變得可程式化。你的 AI Agent 成為 BIM 操作員。**
+**讓你的 Revit 模型變得可程式化，也讓 AI Agent 成為你的 BIM 操作員。**
 
-## 功能特性
+## 功能特色
 
 ### AI 原生 BIM 自動化
 
-使用內建的 Open Skill 相容 `SKILL.md`，將 Revit 連接到現代 AI 編程 Agent。
+透過內建且相容 Open Skill 的 `SKILL.md`，把 Revit 接進現代 AI 寫程式 Agent。
 
-支援的整合包括：
+支援整合的 Agent 包括：
 
 - Claude Code
 - Cursor
@@ -45,108 +45,110 @@ Revit CLI 基於 **Go 和 C#** 建置，組合了輕量級命令列用戶端與�
 - WorkBuddy
 - Kimi
 
-讓你的 AI Agent 探索可用命令、理解 Revit API，並透過自然語言指令執行模型操作。
+讓你的 AI Agent 自行探索可用指令、理解 Revit API，並用自然語言指令操作模型。
 
-### 112 個內建命令
+### 112 個內建指令
 
-涵蓋日常 Revit 操作和進階 BIM 自動化的完整命令庫。
+涵蓋日常 Revit 操作到進階 BIM 自動化的完整指令集。
 
 |類別|能力|
 |---|---|
-|元素|查詢、檢查、建立和修改元素|
+|元素|查詢、檢查、建立與修改元素|
 |建築|牆、門、窗、房間等|
-|機電|風管、管道、電纜線架、配件和連接|
-|參數|讀取和修改元素參數|
+|機電|風管、水管、電纜線架、配件與連接|
+|參數|讀取與修改元素參數|
 |視圖|匯出視圖並管理視覺化設定|
-|文件|檢查和管理作用中文件|
-|幾何|包圍盒、剖面框和空間操作|
-|API|對 Revit API 執行自訂 C#|
+|文件|檢查與管理作用中文件|
+|幾何|包圍盒、剖面框與空間操作|
+|API|針對 Revit API 執行自訂 C#|
 
 ### 直接存取 Revit API
 
-超越預定義命令。
+不只限於預設指令。
 
 使用 `execute_raw` 直接對 Revit API 執行自訂 C# 程式碼。
 
-- 從檔案、標準輸入或命令列引數執行指令碼。
-- 存取內建命令未涵蓋的 Revit API 功能。
-- 在執行期啟用或停用 raw 執行。
-- 無需修改橋接器本身即可擴充自動化。
+- 從檔案、標準輸入或命令列參數執行腳本。
+- 呼叫內建指令尚未涵蓋的 Revit API 功能。
+- 在執行階段啟用或停用 raw 執行。
+- 不用改動橋接器本身就能擴充自動化能力。
 
 ### 即時串流傳輸
 
-長時間執行的 Revit 操作不再是黑盒。
+耗時的 Revit 操作不再是黑箱。
 
-Revit CLI 支援伺服器傳送事件（SSE），提供即時執行更新：
+Revit CLI 支援 Server-Sent Events（SSE），提供即時執行狀態：
 
 - 請求已接受
 - 操作進度
 - 操作完成
 - 執行錯誤
 
-建置回應式自動化工作流程，在操作發生時監控它們。
+打造具即時回饋的自動化流程，在操作進行時隨時掌握狀況。
 
 ### 多實例支援
 
-同時處理多個 Revit 工作階段。
+同時操作多個 Revit 工作階段。
 
-- 支援不同 Revit 版本並行執行。
+- 支援不同 Revit 版本平行執行。
 - 為每個實例自動分配連接埠。
-- 使用 `revit-cli list` 探索執行中的實例。
-- 定位特定的 Revit 版本或處理程序 ID。
-- 維護獨立的實例登錄。
+- 使用 `revit-cli list` 尋找執行中的實例。
+- 指定特定的 Revit 版本或行程 ID。
+- 維護各自獨立的實例登錄。
 
 ### 智慧單位契約
 
-永遠不讓你的 AI Agent 猜測 Revit 的內部單位。
+別讓你的 AI Agent 盲猜 Revit 的內部單位。
 
 Revit CLI 提供一致的單位契約：
 
-- 使用 `--units` 按次指定單位。
-- 使用 `--units project` 跟隨專案顯示單位。
-- 查詢作用中專案的單位組態。
-- 自動轉換單位輸入和輸出。
-- 在每個回應中回顯有效單位。
+- 使用 `--units` 針對單次呼叫指定單位。
+- 使用 `--units project` 沿用專案顯示單位。
+- 查詢作用中專案的單位設定。
+- 自動轉換輸入與輸出的單位。
+- 在每次回應中回傳實際生效的單位。
 
-支援的單位類型包括長度、面積、體積和角度。
+支援的單位類型包含長度、面積、體積與角度。
 
 ### 更安全的自動化
 
-內建能力讓自動化操作更加可預測：
+內建多項機制，讓自動化操作更穩健、可預期：
 
-- **試執行模式：** 在執行前預覽受支援的操作。
-- **文件驗證：** 使用 `--expect-document` 確保目標文件處於作用中狀態。
+- **試執行模式：** 實際執行前先預覽支援的操作。
+- **文件驗證：** 使用 `--expect-document` 確認目標文件處於作用中狀態。
 - **請求 ID：** 重試請求時避免重複執行。
-- **逾時控制：** 組態執行預算。
-- **結構化輸出：** 機器可讀的 JSON 結果。
-- **實例定位：** 明確選擇目標 Revit 處理程序。
+- **逾時控制：** 設定執行時間上限。
+- **結構化輸出：** 方便程式解析的 JSON 結果。
+- **實例指定：** 明確鎖定目標 Revit 行程。
 
-### 可擴充的外掛程式系統
+### 可擴充的外掛架構
 
-建置你自己的 Revit CLI 命令。
+打造屬於你自己的 Revit CLI 指令。
 
-橋接器提供 `IBridgeCommand` 介面，用於實作第三方命令處理器。
+橋接器提供 `IBridgeCommand` 介面，方便實作第三方指令處理器。
 
-基於 NuGet 的抽象 SDK 讓你無需修改橋接器核心即可擴充命令庫。
+基於 NuGet 的抽象 SDK ，不用修改橋接器核心，就能擴充指令集。
 
 ### 自動化安裝
 
-無需手動複製外掛程式檔案即可開始使用。
+不用手動複製外掛檔案就能快速上手。
 
 ```powershell
 revit-cli.exe configure setup
 ```
 
-安裝程式偵測可用的 Revit 版本，並自動部署對應的橋接組件。
+安裝程式會自動偵測可用的 Revit 版本，並部署對應的橋接器元件。
 
 ---
 
-Revit CLI 由兩個主要組件組成：
+## 架構
 
-|組件|技術|職責|
+Revit CLI 由兩個主要元件組成：
+
+|元件|技術|職責|
 |---|---|---|
-|CLI 用戶端|Go|命令執行、HTTP 通訊和 SSE 串流傳輸|
-|Revit 橋接器|C# / .NET|HTTP 伺服器和 Revit API 執行|
+|CLI 用戶端|Go|指令執行、HTTP 通訊與 SSE 串流傳輸|
+|Revit 橋接器|C# / .NET|HTTP 伺服器與 Revit API 執行|
 
 ### 運作方式
 
@@ -162,7 +164,7 @@ flowchart LR
 
 ### 多實例架構
 
-每個執行中的 Revit 實例都會向橋接器探索系統註冊自身。
+每個執行中的 Revit 實例都會向橋接器探索機制註冊自己。
 
 ```mermaid
 flowchart TB
@@ -204,10 +206,10 @@ flowchart TB
     REG <--> B
     REG <--> C
 
-    CLI -.->|"按版本或 PID 定位"| REG
+    CLI -.->|"依版本或 PID 定位"| REG
 ```
 
-每個實例都有自己的 HTTP 端點，可以獨立探索和定位。
+每個實例都有各自的 HTTP 端點，可以獨立被探索與指定。
 
 ---
 
@@ -217,9 +219,9 @@ flowchart TB
 
 下載最新版本：
 
-[**⬇️ 下載 Revit CLI**](https://github.com/iandelivery/RevitCLI/releases/latest)
+[**下載 Revit CLI**](https://github.com/iandelivery/RevitCLI/releases/latest)
 
-將發行壓縮包解壓縮到你選擇的位置：
+將下載的壓縮檔解壓縮到你指定的資料夾：
 
 ```powershell
 revit-cli-release\
@@ -236,19 +238,19 @@ revit-cli-release\
 
 ### 2. 安裝 Revit 橋接器
 
-在解壓縮目錄中開啟 PowerShell：
+在解壓縮後的目錄開啟 PowerShell：
 
 ```powershell
 .\revit-cli.exe configure setup
 ```
 
-安裝程式自動偵測已安裝的 Revit 版本，並部署對應的橋接器。
+安裝程式會自動偵測已安裝的 Revit 版本，並部署對應的橋接器。
 
 ### 3. 啟動 Revit
 
 啟動 Autodesk Revit。
 
-橋接器在組態中啟用時以 AI 模式自動啟動。需要關閉橋接器時，點擊 **Revit CLI Bridge** 功能區索引標籤中的 **Setting** 按鈕開啟設定對話框。
+當設定中已啟用時，橋接器會以 AI 模式自動啟動。若要關閉橋接器，請點選 **Revit CLI Bridge** 功能區頁籤上的 **Setting** 按鈕開啟設定視窗。
 
 ### 4. 驗證連線
 
@@ -256,23 +258,23 @@ revit-cli-release\
 .\revit-cli.exe ping
 ```
 
-列出可用的 Revit 實例：
+列出目前可用的 Revit 實例：
 
 ```powershell
 .\revit-cli.exe list
 ```
 
-### 5. 執行第一個命令
+### 5. 執行第一個指令
 
 ```powershell
 .\revit-cli.exe commands
 ```
 
-恭喜！你的 Revit 環境現在可以透過命令列存取了。
+恭喜！現在你可以直接從命令列操作 Revit 環境了。
 
 ## 範例
 
-以下是一些你可以用 Revit CLI 做的事情。
+以下提供幾個常見的 Revit CLI 使用情境。
 
 ### 探索執行中的 Revit 實例
 
@@ -285,10 +287,10 @@ revit-cli.exe --revit 2022 ping
 ### 查詢模型元素
 
 ```
-# 尋找所有牆
+# 找出所有牆
 revit-cli.exe elements -c OST_Walls
 
-# 檢查專案單位
+# 查詢專案單位
 revit-cli.exe get_units
 ```
 
@@ -319,7 +321,7 @@ revit-cli.exe create_cable_tray `
 ```
 
 ```
-# 建立一段管道
+# 建立一段水管
 revit-cli.exe create_pipe `
   --start-x 0 `
   --start-y 0 `
@@ -348,22 +350,22 @@ revit-cli.exe toggle_section_box `
 ### 控制單位
 
 ```
-# 使用英呎作為長度單位
+# 以英呎作為長度單位
 revit-cli.exe --units length=ft get_element_boxes --element-ids 12345
 
-# 跟隨作用中專案的單位
+# 沿用作用中專案的單位
 revit-cli.exe --units project get_rooms
 ```
 
 ## AI Agent 整合
 
-Revit CLI 專為 AI 編程 Agent 設計。
+Revit CLI 專為 AI 寫程式 Agent 而設計。
 
-每個發行版本都包含一個 `SKILL.md` 檔案，教導相容的 Agent 如何透過 CLI 與 Revit 互動。
+每個發行版本都會附上 `SKILL.md`，引導相容的 Agent 透過 CLI 與 Revit 互動。
 
 ### 支援的 Agent
 
-|Agent|整合|
+|Agent|整合狀態|
 |---|---|
 |Claude Code|支援|
 |Cursor|支援|
@@ -374,67 +376,67 @@ Revit CLI 專為 AI 編程 Agent 設計。
 |WorkBuddy|支援|
 |Kimi|支援|
 
-### 安裝 Agent skill
+### 安裝 Agent Skill
 
-為 Claude Code 和 CodeBuddy 安裝 skill：
+幫 Claude Code 與 CodeBuddy 安裝 skill：
 
 ```powershell
 .\revit-cli.exe skill install --agent claude,codebuddy
 ```
 
-為所有偵測到的 Agent 安裝：
+幫所有偵測到的 Agent 安裝：
 
 ```powershell
 .\revit-cli.exe skill install --all
 ```
 
-安裝到目前儲存庫而不是使用者目錄：
+安裝到目前的專案儲存庫，而不是使用者目錄：
 
 ```powershell
 .\revit-cli.exe skill install --agent claude --project
 ```
 
-該命令會把 `SKILL.md` 和用戶端二進位檔案複製到 Agent 的 skill 目錄，對所有支援的 Agent 做法一致。升級 Revit CLI 後重新執行一次即可重新整理已安裝的副本。
+這組指令會把 `SKILL.md` 與用戶端執行檔複製到各 Agent 的 skill 目錄，所有支援的 Agent 行為一致。升級 Revit CLI 後只要再跑一次，就能更新已安裝的副本。
 
-### 管理 Agent skill
+### 管理 Agent Skill
 
 ```powershell
-# 顯示每個偵測到的 Agent 以及 skill 是否已安裝
+# 顯示偵測到的 Agent 與各自的 skill 安裝狀態
 .\revit-cli.exe skill show
 
-# 升級後重新整理已安裝的副本
+# 升級後更新已安裝的副本
 .\revit-cli.exe skill update
 
-# 從指定 Agent 移除 skill
+# 從指定的 Agent 移除 skill
 .\revit-cli.exe skill uninstall --agent cursor
 
-# 從所有已安裝位置移除
+# 從所有已安裝的位置移除
 .\revit-cli.exe skill uninstall --all
 ```
 
 ### AI Agent 能做什麼？
 
-連線之後，你可以讓 AI Agent 執行以下任務：
+連線完成後，你可以交辦 AI Agent 處理這些任務：
 
-- 建立牆、門、窗和其他建築元素。
-- 檢查現有 BIM 模型並擷取元素資訊。
-- 建置和修改 MEP 系統。
+- 建立牆、門、窗等建築元素。
+- 檢查既有 BIM 模型並擷取元素資訊。
+- 建立與修改 MEP 系統。
 - 分析參數和模型屬性。
-- 產生自訂 Revit API 指令碼。
-- 自動化重複性的建模操作。
-- 當內建命令不夠用時，探索可用的 Revit API 功能。
+- 產生自訂 Revit API 腳本。
+- 自動化重複性的建模工作。
+- 在內建指令不夠用時，探索可用的 Revit API 功能。
 
-Agent 使用可用的命令 schema 和 API 參考來決定如何與 Revit 互動。
+Agent 會依據可用的指令 schema 與 API 參考文件，決定如何與 Revit 互動。
 
-**從自然語言到實際的 BIM 操作。**
+**從自然語言直接轉化為實際的 BIM 操作。**
 
-### 探索可能性
+### 探索各種可能
 
-只需描述你想要的。你的 AI Agent 會弄清楚如何與 Revit 互動。
+只要說出你的需求，AI Agent 就會想辦法跟 Revit 協作。
 
 **建築設計**
 
-`設計一棟現代雙層別墅，帶挑高客廳、落地玻璃、懸浮樓梯和開放式廚房。直接在 Revit 中建立建築元素。`
+`設計一棟現代雙層別墅，包含挑高客廳、落地玻璃、懸浮樓梯與開放式廚房，並直接在 Revit 中建立建築元素。`
 
 **模型檢查**
 
@@ -442,7 +444,7 @@ Agent 使用可用的命令 schema 和 API 參考來決定如何與 Revit 互動
 
 **機電自動化**
 
-`沿主走廊在 3 米高程建立一條電纜線架路由。`
+`沿著主走廊在 3 公尺高程建立一條電纜線架路線。`
 
 **視圖管理**
 
@@ -454,19 +456,19 @@ Agent 使用可用的命令 schema 和 API 參考來決定如何與 Revit 互動
 
 **自訂 API**
 
-`撰寫並執行一個 C# 指令碼，找出所有基準面偏移大於 200 mm 的牆。`
+`撰寫並執行一段 C# 腳本，找出所有基準面偏移大於 200 mm 的牆。`
 
 **多實例**
 
-`比較我執行中的 Revit 2022 和 2024 專案的房間面積和牆數量。`
+`比較目前執行中的 Revit 2022 與 2024 專案的房間面積與牆數量。`
 
 ---
 
 ## 解除安裝
 
-### 1. 移除 Agent skill
+### 1. 移除 Agent Skill
 
-如果你把 `SKILL.md` 安裝到了 AI 編程 Agent，先移除它：
+如果你曾把 `SKILL.md` 安裝到了 AI 寫程式 Agent，請先移除：
 
 ```powershell
 .\revit-cli.exe skill uninstall --all
@@ -474,54 +476,54 @@ Agent 使用可用的命令 schema 和 API 參考來決定如何與 Revit 互動
 
 ### 2. 移除橋接器外掛程式
 
-關閉所有執行中的 Revit 實例，然後：
+先關閉所有執行中的 Revit 實例，接著執行：
 
 ```powershell
 .\revit-cli.exe configure teardown
 ```
 
-解除安裝程式掃描每個偵測到的 Revit 版本，並從各 `Addins` 資料夾移除橋接器外掛程式檔案。下次啟動 Revit 時將不再載入任何橋接器程式碼。
+解除安裝程式會掃描每個偵測到的 Revit 版本，並從各自的 `Addins` 資料夾移除橋接器外掛檔案。下次啟動 Revit 時就不會再載入橋接器程式碼。
 
-### 3. 移除用戶端資料（可選）
+### 3. 移除用戶端資料（選用）
 
-上面的解除安裝不會觸碰用戶端側狀態。刪除以下資料夾即可移除：
+上述解除安裝步驟不會動到用戶端端的狀態資料。若要一併清除，可刪除以下資料夾：
 
 |資料夾|內容|
 |---|---|
 |`%LOCALAPPDATA%\revit-cli\`|實例登錄、schema 快取、API key 檔案|
-|`%LOCALAPPDATA%\RevitCliBridge\`|橋接器記錄檔和設定視窗狀態|
+|`%LOCALAPPDATA%\RevitCliBridge\`|橋接器日誌檔與設定視窗狀態|
 
-### 檢查剩餘內容
+### 檢查剩餘狀態
 
 ```powershell
 .\revit-cli.exe configure check
 ```
 
-報告執行中的實例、每個 Revit 版本已安裝的外掛程式，以及用戶端資料路徑。
+這會列出目前執行中的實例、各 Revit 版本已安裝的外掛，以及用戶端資料路徑。
 
 ---
 
 ## 從原始碼建置
 
-Revit CLI 使用 Go 和 C# 建置。
+Revit CLI 是用 Go 和 C# 建置而成的。
 
-### 前置條件
+### 前置需求
 
 |依賴|版本|
 |---|---|
 |.NET SDK|6.0.x 和 7.0.x|
-|Go|1.26.11+（固定於 `client/go.mod` 和 CI）|
+|Go|1.26.11+（固定於 `client/go.mod` 與 CI）|
 
-### 建置全部
+### 建置完整專案
 
-複製儲存庫：
+先複製儲存庫：
 
 ```powershell
 git clone https://github.com/iandelivery/RevitCLI.git
 cd RevitCLI
 ```
 
-執行統一建置腳本：
+接著執行整合建置腳本：
 
 ```powershell
 .\build.ps1
@@ -529,14 +531,14 @@ cd RevitCLI
 
 建置腳本會：
 
-1. 為受支援的 Revit 版本建置 Revit 橋接器。
+1. 為支援的 Revit 版本建置 Revit 橋接器。
 2. 編譯 Go CLI 用戶端。
 3. 產生 API 文件。
-4. 封裝可直接發行的發行包和 NuGet SDK 產物。
+4. 打包可直接發佈的發行包和 NuGet SDK 產物。
 
 建置輸出產生在 `dist/` 目錄。
 
-### 建置單一組件
+### 建置單一元件
 
 ```powershell
 # 建置橋接器
@@ -554,15 +556,15 @@ cd ..\client
 
 更多詳細資訊請瀏覽專案文件：
 
-|資源|描述|
+|資源|說明|
 |---|---|
-|[Releases](https://github.com/iandelivery/RevitCLI/releases)|下載最新二進位檔案|
+|[Releases](https://github.com/iandelivery/RevitCLI/releases)|下載最新執行檔／發行包|
 |[Bridge](https://github.com/iandelivery/RevitCLI/tree/main/bridge)|Revit 外掛程式原始碼與文件|
 |[Client](https://github.com/iandelivery/RevitCLI/tree/main/client)|Go CLI 用戶端原始碼與文件|
-|[Changelog](https://github.com/iandelivery/RevitCLI/blob/main/CHANGELOG.md)|版本歷史與變更|
+|[Changelog](https://github.com/iandelivery/RevitCLI/blob/main/CHANGELOG.md)|版本紀錄與變更說明|
 
 ---
 
 ## 授權條款
 
-MIT — 見 [LICENSE](LICENSE)
+MIT — 詳見 [LICENSE](LICENSE)

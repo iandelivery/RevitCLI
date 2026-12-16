@@ -217,7 +217,7 @@ flowchart TB
 
 下载最新版本：
 
-[**⬇️ 下载 Revit CLI**](https://github.com/iandelivery/RevitCLI/releases/latest)
+[**下载 Revit CLI**](https://github.com/iandelivery/RevitCLI/releases/latest)
 
 将发布压缩包解压到你选择的位置：
 
