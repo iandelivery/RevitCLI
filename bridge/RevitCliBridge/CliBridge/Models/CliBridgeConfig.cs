@@ -218,7 +218,7 @@ namespace RevitCliBridge.Models
         {
             lock (_lock)
             {
-                var current = Store.Peek;
+                var current = Store.Current;
                 if (current is not null)
                     return current;
 

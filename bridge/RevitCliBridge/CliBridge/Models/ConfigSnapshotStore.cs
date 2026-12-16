@@ -13,31 +13,10 @@ namespace RevitCliBridge.Models
     public sealed class ConfigSnapshotStore
     {
         private ConfigSnapshot? _snapshot;
-        private Action? _readHook;
         private readonly object _gate = new();
 
-        /// <summary>
-        /// The published snapshot, after the read hook ran, or null before
-        /// the first publication.
-        /// </summary>
-        public ConfigSnapshot? Current
-        {
-            get
-            {
-                Volatile.Read(ref _readHook)?.Invoke();
-                return Volatile.Read(ref _snapshot);
-            }
-        }
-
-        /// <summary>The published snapshot without running the read hook.</summary>
-        public ConfigSnapshot? Peek => Volatile.Read(ref _snapshot);
-
-        /// <summary>
-        /// Installs a hook that runs on every <see cref="Current"/> read. A
-        /// detector that checks the file lazily uses it; the hook must not
-        /// block.
-        /// </summary>
-        public void SetReadHook(Action? hook) => Volatile.Write(ref _readHook, hook);
+        /// <summary>The published snapshot, or null before the first publication.</summary>
+        public ConfigSnapshot? Current => Volatile.Read(ref _snapshot);
 
         /// <summary>First publication, before any reader or writer exists.</summary>
         public void Publish(ConfigSnapshot snapshot) => Volatile.Write(ref _snapshot, snapshot);
