@@ -68,7 +68,6 @@ namespace RevitCliBridge
             public SettingDefinition Definition = null!;
             public FrameworkElement Element = null!;
             public Control Control = null!;
-            public TextBlock KeyLabel = null!;
             public Border Badge = null!;
             public TextBlock BadgeText = null!;
             public string Shown = "";
@@ -316,23 +315,11 @@ namespace RevitCliBridge
             var text = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
             text.Children.Add(new TextBlock { Text = UiText.Title(definition), FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             text.Children.Add(new TextBlock { Text = UiText.Description(definition), FontSize = 11.5, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
-            var keyLabel = new TextBlock
-            {
-                Text = definition.Key,
-                FontFamily = new FontFamily("Consolas"),
-                FontSize = 10.5,
-                Foreground = Faint,
-                Margin = new Thickness(0, 3, 0, 0),
-                Visibility = Visibility.Collapsed
-            };
-            text.Children.Add(keyLabel);
-
             Control control;
             var row = new SettingRow
             {
                 Definition = definition,
-                Element = grid,
-                KeyLabel = keyLabel
+                Element = grid
             };
             if (definition.Kind == SettingKind.Bool)
             {
@@ -629,7 +616,7 @@ namespace RevitCliBridge
                 var value = definition.Read(Source(definition, snapshot));
                 var overridden = snapshot.RuntimeOverrides.Contains(definition.Key);
 
-                row.KeyLabel.Visibility = filter.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
                 row.Element.Visibility = filter.Length == 0 || Matches(definition, filter) ? Visibility.Visible : Visibility.Collapsed;
 
                 if (!row.Control.IsKeyboardFocusWithin && value != row.Shown)
