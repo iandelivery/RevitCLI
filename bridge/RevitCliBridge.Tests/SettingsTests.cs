@@ -165,6 +165,130 @@ namespace RevitCliBridge.Tests
             Assert.Equal("no.such.key", UiText.Get("no.such.key", 2));
         }
 
+        /// <summary>
+        /// Characters that exist only in the simplified set. A Traditional
+        /// Chinese string that carries one is a missed conversion.
+        /// </summary>
+        [Fact]
+        public void TraditionalChinese_HasNoSimplifiedOnlyCharacters()
+        {
+            const string simplifiedOnly = "设默认认连网档数据执续读写软启复时页丢务删选户单对话块码储闭开车门间问题请确让与为过还进运发现实际总标记准长优级别类态样围处错误滚签证书题颁号输无预将项锁盖败询个则绝须临仅于载没体击录团队关动驱";
+            var offenders = new List<string>();
+            foreach (var key in UiText.Keys)
+            {
+                var text = UiText.Get(key, 2);
+                foreach (var c in text.Where(c => simplifiedOnly.Contains(c)).Distinct())
+                    offenders.Add($"{key}: {c}");
+            }
+            Assert.Empty(offenders);
+        }
+
+        /// <summary>
+        /// The term base: every Traditional Chinese and Japanese term the
+        /// window uses for a concept, taken from the VS Code language packs
+        /// (microsoft/vscode-loc, 31,973 keys each) and, for words VS Code
+        /// does not have, from Microsoft terminology. A changed term must be
+        /// changed here on purpose.
+        /// </summary>
+        [Theory]
+        [InlineData("ui.resetAll", 2, "重設為預設值")]
+        [InlineData("ui.resetAll", 3, "既定値にリセット")]
+        [InlineData("ui.search", 2, "設定")]
+        [InlineData("ui.search", 3, "設定")]
+        [InlineData("ui.enabled", 2, "已啟用")]
+        [InlineData("ui.enabled", 3, "有効")]
+        [InlineData("ui.disabled", 2, "已停用")]
+        [InlineData("ui.disabled", 3, "無効")]
+        [InlineData("ui.disable", 2, "停用")]
+        [InlineData("ui.disable", 3, "無効にする")]
+        [InlineData("ui.badgeOverride", 2, "覆寫")]
+        [InlineData("ui.badgeOverride", 3, "オーバーライド")]
+        [InlineData("ui.badgeBridge", 2, "重新啟動")]
+        [InlineData("ui.badgeBridge", 3, "再起動")]
+        [InlineData("ui.savedLive", 2, "已儲存")]
+        [InlineData("ui.savedLive", 2, "套用")]
+        [InlineData("ui.savedLive", 3, "保存")]
+        [InlineData("ui.badgeOverride", 3, "実行時")]
+        [InlineData("ui.detailOn", 2, "連接埠")]
+        [InlineData("ui.detailOn", 2, "代理程式")]
+        [InlineData("ui.detailOn", 2, "通訊")]
+        [InlineData("ui.detailOn", 3, "ポート")]
+        [InlineData("ui.detailOn", 3, "エージェント")]
+        [InlineData("category.plugins", 2, "外掛程式")]
+        [InlineData("category.plugins", 3, "プラグイン")]
+        [InlineData("category.limits", 3, "制限")]
+        [InlineData("setting.default_timeout_seconds.title", 2, "逾時")]
+        [InlineData("setting.default_timeout_seconds.title", 3, "タイムアウト")]
+        [InlineData("setting.max_command_queue_size.desc", 2, "佇列")]
+        [InlineData("setting.max_command_queue_size.desc", 2, "傳回 429")]
+        [InlineData("setting.max_command_queue_size.desc", 3, "キュー")]
+        [InlineData("setting.max_command_queue_size.desc", 3, "要求")]
+        [InlineData("setting.max_request_body_size_bytes.title", 2, "要求本文")]
+        [InlineData("setting.max_request_body_size_bytes.title", 3, "要求本文")]
+        [InlineData("setting.max_request_body_size_bytes.desc", 2, "位元組")]
+        [InlineData("setting.max_request_body_size_bytes.desc", 3, "バイト")]
+        [InlineData("setting.max_page_size_bytes.title", 2, "頁面")]
+        [InlineData("setting.max_page_size_bytes.desc", 2, "資料列")]
+        [InlineData("setting.max_page_size_bytes.desc", 2, "回應")]
+        [InlineData("setting.max_page_size_bytes.desc", 3, "レスポンス")]
+        [InlineData("setting.warning_policy.title", 2, "原則")]
+        [InlineData("setting.warning_policy.desc", 2, "交易")]
+        [InlineData("setting.warning_policy.desc", 2, "抑制")]
+        [InlineData("setting.warning_policy.desc", 2, "認可")]
+        [InlineData("setting.warning_policy.desc", 2, "復原")]
+        [InlineData("setting.warning_policy.desc", 3, "トランザクション")]
+        [InlineData("setting.warning_policy.desc", 3, "抑制")]
+        [InlineData("setting.warning_policy.desc", 3, "コミット")]
+        [InlineData("setting.warning_policy.desc", 3, "ロールバック")]
+        [InlineData("setting.read_only.title", 2, "唯讀")]
+        [InlineData("setting.read_only.desc", 2, "標示")]
+        [InlineData("setting.read_only.title", 3, "読み取り専用")]
+        [InlineData("setting.require_expected_document.desc", 2, "作用中的文件")]
+        [InlineData("setting.require_expected_document.desc", 3, "アクティブなドキュメント")]
+        [InlineData("setting.allow_raw_execution.desc", 2, "臨機操作")]
+        [InlineData("setting.allow_raw_execution.desc", 2, "程式碼")]
+        [InlineData("setting.allow_raw_execution.desc", 3, "アドホック")]
+        [InlineData("setting.port.desc", 2, "後備")]
+        [InlineData("setting.port.desc", 2, "連接埠號")]
+        [InlineData("setting.port.desc", 3, "フォールバック")]
+        [InlineData("setting.auto_port.title", 2, "配置")]
+        [InlineData("setting.auto_port.title", 3, "割り当て")]
+        [InlineData("setting.trusted_publishers.title", 2, "發行者")]
+        [InlineData("setting.trusted_publishers.title", 3, "発行元")]
+        [InlineData("setting.trusted_publishers.desc", 2, "憑證")]
+        [InlineData("setting.trusted_publishers.desc", 2, "簽章")]
+        [InlineData("setting.trusted_publishers.desc", 3, "証明書")]
+        [InlineData("setting.trusted_publishers.desc", 3, "署名")]
+        [InlineData("setting.allow_unsigned_plugins.title", 2, "未簽署")]
+        [InlineData("setting.allow_unsigned_plugins.title", 3, "署名なし")]
+        [InlineData("setting.task_retention_seconds.title", 2, "工作")]
+        [InlineData("setting.task_retention_seconds.title", 3, "タスク")]
+        [InlineData("setting.task_retention_seconds.desc", 2, "查詢")]
+        [InlineData("setting.task_retention_seconds.desc", 3, "照会")]
+        public void TermBase_EveryConceptUsesTheChosenTerm(string key, int language, string term)
+        {
+            Assert.Contains(term, UiText.Get(key, language));
+        }
+
+        /// <summary>
+        /// Words the People's Republic uses where Taiwan and Hong Kong use
+        /// another word. The Traditional Chinese column must not carry them.
+        /// </summary>
+        [Fact]
+        public void TraditionalChinese_HasNoMainlandVocabulary()
+        {
+            string[] mainland = { "设置", "默认", "端口", "连接", "网络", "数据", "文档", "软件", "插件", "运行", "重启", "通信", "字节", "支持", "禁用", "对话框", "程序", "代码", "信息", "登录", "保存", "搜索", "选择", "用户", "打开", "关闭", "点击", "服务器", "客户端", "回滚", "分页", "代理 " };
+            var offenders = new List<string>();
+            foreach (var key in UiText.Keys)
+            {
+                var text = UiText.Get(key, 2);
+                foreach (var word in mainland)
+                    if (text.Contains(word))
+                        offenders.Add($"{key}: {word}");
+            }
+            Assert.Empty(offenders);
+        }
+
         [Fact]
         public void Language_FallsBackToEnglish_UnlessAStoredChoiceIsValid()
         {
