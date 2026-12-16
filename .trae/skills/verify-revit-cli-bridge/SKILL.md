@@ -204,7 +204,33 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > `get_views --is_template` schema text says "include view templates"
 > while the filter returns templates only, and the pre-existing gaps
 > (bare toggle_section_box, isolate self-inclusion, no-wait timeout
-> never enforced, tag_rooms tag-type) all still reproduce).
+> never enforced, tag_rooms tag-type) all still reproduce);
+> maintained 2026-12-16 against main `ff1851f` (PR #317, the config
+> hot reload and the settings window: all 8 features re-read from
+> source and re-driven live on a disposable Revit 2019.3.0.0 against
+> the deployed build whose DLL hash matched a fresh main build, 731
+> unit + 11 arch tests green. Doc fixes in auth-and-config — the key
+> is `default_timeout_seconds` with the legacy `timeout_seconds`
+> renamed on load; the "singleton, edits need a Revit restart" story
+> replaced by the FileSystemWatcher + 250 ms trailing debounce hot
+> reload (live generations 1-13 in one session, each ~300 ms after the
+> file write) with the four restart-only keys and their
+> `config_key_deferred`, the parse-failure last-good whose failed
+> attempt still consumes the generation number, the sticky runtime
+> overrides on the reload line's `overrides=` field, and the registry
+> keeping the START-TIME `default_timeout_seconds` — reloads never
+> republish it; the client sends no `timeout_seconds` without
+> `--timeout`; `max_page_size_bytes` cuts live now (2400 → 24 of 43
+> rows with the schema text refreshed) instead of needing a restart;
+> `require_expected_document`/`warning_policy` reload live too
+> (source-read); the stale status-window read-only button row replaced
+> by the settings-window journey — VS Code panel, ribbon `Setting`
+> toggle proven same-hwnd open/close/reopen, a UI edit driving the
+> reload, the localized WPF reset confirm, language via ui.json
+> pre-set because the dropdown is not UIA-drivable headless. The new
+> harness recipe lives in auth-and-config.md. Not re-driven this
+> pass: the 429 stress (stands from 2026-12-12) and the golden_nugget
+> rollback journey (stands from 2026-12-15)).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -519,3 +545,23 @@ Never run `configure teardown`; the deployed DLL stays installed.
   `remaining dialogs: 0`; re-run it whenever a drive command times out.
 - The Go client binary (`client\skills\revit-cli\revit-cli.exe`) is the
   driving harness — build it with `client\build.ps1` first.
+- The settings window (PR #317) is driven from the shell via
+  `helpers\settings-window.ps1 -Target <pid> -Action hwnd|edit|reset|yes`
+  plus the `ShowWindow` reflection toggle through `execute_raw` —
+  `Type.GetType("RevitCliBridge.BridgeStatusWindow, RevitCliBridge")
+  .GetMethod("ShowWindow").Invoke(null, new object[]{IntPtr.Zero})`.
+  A close leaves zero "Revit CLI Bridge*" UIA top windows and a reopen
+  reuses the SAME hwnd (live 2026-12-16). `-Action hwnd` prints the
+  hwnd, title and selected language; `-Action edit -Key
+  default_timeout_seconds -Value 2` types into the row and commits by
+  focusing the search box, which hot-reloads the config; `-Action
+  reset -ButtonName <localized>` invokes the reset row and prints the
+  own WPF confirm's hwnd (a ControlType.Window descendant of the OWNER,
+  not a root child); `-Action yes -DialogHwnd <hwnd> -YesName はい`
+  confirms it. Screenshots need `helpers\capture-window.ps1` — this
+  shell has no input desktop, so `CopyFromScreen` fails; PrintWindow
+  works, but size the window first (the edit action resizes to
+  700x1000). The language dropdown has no UIA `ExpandCollapsePattern`
+  and its items live in a popup subtree headless UIA cannot reach —
+  pre-set `%LOCALAPPDATA%\RevitCliBridge\ui.json` to
+  `{"language":"ja"}` BEFORE launch; the window reads it at startup.
