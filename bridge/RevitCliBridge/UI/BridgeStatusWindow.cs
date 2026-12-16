@@ -191,6 +191,7 @@ namespace RevitCliBridge
             _languageBox.Height = 28;
             _languageBox.Margin = new Thickness(10, 0, 0, 0);
             _languageBox.VerticalContentAlignment = VerticalAlignment.Center;
+            _languageBox.HorizontalContentAlignment = HorizontalAlignment.Right;
             System.Windows.Automation.AutomationProperties.SetAutomationId(_languageBox, "setting:language");
             _languageBox.SelectionChanged += (_, _) =>
             {
