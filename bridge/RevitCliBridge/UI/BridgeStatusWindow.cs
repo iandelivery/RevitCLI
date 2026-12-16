@@ -71,7 +71,6 @@ namespace RevitCliBridge
             public TextBlock KeyLabel = null!;
             public Border Badge = null!;
             public TextBlock BadgeText = null!;
-            public TextBlock ModifiedMark = null!;
             public string Shown = "";
         }
 
@@ -102,6 +101,7 @@ namespace RevitCliBridge
 
             var window = new BridgeStatusWindow();
             var helper = new System.Windows.Interop.WindowInteropHelper(window) { Owner = ownerHandle };
+            _current = window;
             window.Show();
         }
 
@@ -392,19 +392,15 @@ namespace RevitCliBridge
                 Background = BadgeBackground,
                 CornerRadius = new CornerRadius(3),
                 Padding = new Thickness(7, 2, 7, 2),
-                Margin = new Thickness(0, 0, 8, 0),
                 Child = badgeText,
                 Visibility = Visibility.Collapsed
             };
             side.Children.Add(badge);
-            var mark = new TextBlock { Text = "●", FontSize = 10, Foreground = Accent, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, ToolTip = UiText.Get("ui.resetAll") };
-            side.Children.Add(mark);
             Grid.SetColumn(side, 2);
             grid.Children.Add(side);
 
             row.Badge = badge;
             row.BadgeText = badgeText;
-            row.ModifiedMark = mark;
             _settingRows.Add(row);
             return grid;
         }
@@ -613,13 +609,13 @@ namespace RevitCliBridge
             _toggleButton.Content = UiText.Get(enabled ? "ui.disable" : "ui.enable");
             _toggleButton.IsEnabled = true;
 
-            RefreshSettings(enabled);
+            RefreshSettings();
         }
 
         private static CliBridgeConfig Source(SettingDefinition definition, ConfigSnapshot snapshot) =>
             definition.Scope == SettingScope.Live ? snapshot.Config : snapshot.FileConfig ?? snapshot.Config;
 
-        private void RefreshSettings(bool enabled = true)
+        private void RefreshSettings()
         {
             var snapshot = CliBridgeConfigLoader.Snapshots.Current;
             if (snapshot is null)
@@ -638,8 +634,6 @@ namespace RevitCliBridge
 
                 if (!row.Control.IsKeyboardFocusWithin && value != row.Shown)
                     Show(row, value);
-
-                row.ModifiedMark.Visibility = value != definition.DefaultValue ? Visibility.Visible : Visibility.Collapsed;
 
                 row.Badge.Background = BadgeBackground;
                 row.BadgeText.Foreground = Ink;
@@ -676,12 +670,10 @@ namespace RevitCliBridge
             if (_footerMode != FooterMode.Default)
                 return;
 
-            var file = System.IO.Path.GetFileName(CliBridgeConfigLoader.ResolveConfigPath());
             _footer.Foreground = Muted;
-            var text = string.Format(UiText.Get(enabled ? "ui.footer" : "ui.footerOff"), file);
-            if (waitingForRevit > 0)
-                text += " " + string.Format(UiText.Get("ui.footerWaiting"), waitingForRevit);
-            _footer.Text = text;
+            _footer.Text = waitingForRevit > 0
+                ? string.Format(UiText.Get("ui.footerWaiting"), waitingForRevit)
+                : "";
         }
 
         private static bool Matches(SettingDefinition definition, string filter) =>
