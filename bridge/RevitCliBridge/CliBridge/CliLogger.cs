@@ -11,9 +11,16 @@ namespace RevitCliBridge
     /// StreamWriter (flushed on Shutdown or daily rollover). Log lines use a
     /// key=value structured format so they can be grep-filtered by field.
     /// Multiple Revit processes share one daily file, so every append holds
-    /// a global named mutex and flushes immediately; without it, concurrent
-    /// bridges interleave buffered chunks and garble each other's lines
-    /// (observed 2026-11-12 with 2019 and 2022 bridges running side by side).
+    /// a global named mutex around the whole seek, write and flush sequence;
+    /// without it, concurrent bridges interleave buffered chunks and garble
+    /// each other's lines (observed 2026-11-12 with 2019 and 2022 bridges
+    /// running side by side). The seek inside the mutex is what makes the
+    /// shared file safe: an Append-mode FileStream positions its own handle
+    /// once at open and other processes' writes never move it, so writing
+    /// without seeking overwrites whatever was appended in between
+    /// (measured on .NET Framework 4.8.1 with four processes: the mutex
+    /// alone lost about three quarters of the lines, seek plus write plus
+    /// flush inside the mutex kept all 8000).
     /// </summary>
     public static class CliLogger
     {
@@ -72,6 +79,7 @@ namespace RevitCliBridge
                     {
                         _fileMutex ??= OpenFileMutex();
                         held = _fileMutex?.WaitOne(TimeSpan.FromSeconds(5)) ?? false;
+                        _writer?.BaseStream?.Seek(0, SeekOrigin.End);
                         _writer?.WriteLine(logLine);
                         _writer?.Flush();
                     }
