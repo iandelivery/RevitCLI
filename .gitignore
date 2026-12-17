@@ -38,6 +38,9 @@ x86/
 [Oo]bj/
 dist/
 
+# Decision trails and audit artifacts (never committed)
+.audit/
+
 # Auto-generated API docs (produced by build.ps1 via XMLDoc2Markdown)
 bridge/docs/api/
 
