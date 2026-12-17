@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text;
 using Xunit;
 
 namespace RevitCliBridge.Tests
@@ -216,6 +217,33 @@ namespace RevitCliBridge.Tests
             var content = File.ReadAllText(TodayLogFile());
             Assert.Contains("before shutdown", content);
             Assert.Contains("after shutdown", content);
+        }
+
+        [Fact]
+        public void Log_AfterAnotherWriterAppended_KeepsBothLinesIntact()
+        {
+            var foreignLine =
+                "foreign process appended this line and padded it so any stale-position "
+                + "overwrite would corrupt it xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+            CliLogger.Info("cli line one");
+
+            using (var foreign = new FileStream(TodayLogFile(), FileMode.Append,
+                FileAccess.Write, FileShare.ReadWrite))
+            {
+                var bytes = Encoding.UTF8.GetBytes(foreignLine + Environment.NewLine);
+                foreign.Write(bytes, 0, bytes.Length);
+                foreign.Flush();
+            }
+
+            CliLogger.Info("cli line two");
+            CliLogger.Shutdown();
+
+            var content = File.ReadAllText(TodayLogFile());
+            Assert.True(
+                content.IndexOf("cli line one") < content.IndexOf(foreignLine)
+                && content.IndexOf(foreignLine) < content.IndexOf("cli line two"),
+                "expected cli one, the foreign line and cli two in order; the foreign "
+                + "line was overwritten when the second cli write reused a stale position");
         }
 
         [Fact]
