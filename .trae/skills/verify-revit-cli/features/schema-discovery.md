@@ -16,12 +16,20 @@
   `Command '<n>' not found in schema.` When the bridge is down and no
   cache exists at all, the fallback `Fetch` returns nothing and the
   exit-1 text is instead `Cannot fetch command schema from bridge.`
-  (live 2026-12-15 against a 401 mock). The fallback's full-schema GET
+  (live 2026-12-15 against a 401 mock; on that path the text stays
+  generic even for a 401, `commands.go:82-87`, while dynamic dispatch
+  prints 401-specific guidance, `main.go:361-371`). The fallback's
+  full-schema GET
   is CONDITIONAL on the disk cache (fetcher.go returns the fresh cache
-  without a request): with a cold/expired cache the log shows two
-  requests (404 + full schema 200); with a warm cache only the 404
-  fires (live 2026-12-15: 1 vs 2 requests, same exit-1 text — a data
-  dir that already ran `commands` counts as warm).
+  without a request); keep the three cache states DISTINCT (live
+  2026-12-17; `cache.go:137-145`, `fetcher.go:121-127,140-146`):
+  COLD — no cache json and no ETag file → 404 + full schema 200
+  (2 requests); WARM — json mtime inside the 30-min TTL → only the 404
+  fires (1 request; a data dir that already ran `commands` counts as
+  warm); EXPIRED — json mtime past the TTL → 404 + 304 (2 requests):
+  revalidation triggers on the CACHE JSON's staleness, while the
+  If-None-Match gate is the ETag file's EXISTENCE, not its freshness.
+  (The earlier "cold/expired → 404 + 200" claim was wrong.)
   The
   process cache in `FetchCommand` serves dynamic
   dispatch only and never survives between CLI invocations.
@@ -71,9 +79,13 @@ Run "catalog-json" @("--url","http://127.0.0.1:$PORT","catalog","--json")
 
 Run "schema-wall" @("--url","http://127.0.0.1:$PORT","schema","create_wall")  # params incl. unit_kind; ONE GET
 Run "schema-404-warm" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: ONLY the 404 (the `commands` run above warmed this data dir)
-# genuinely cold cache = a FRESH REVIT_CLI_DATA_DIR (or an mtime older than the TTL):
+# the three cache states are DISTINCT (live 2026-12-17):
+# COLD cache = a FRESH REVIT_CLI_DATA_DIR (no cache json, no ETag file):
 $env:REVIT_CLI_DATA_DIR = "<fresh-dir>"
 Run "schema-404-cold" @("--url","http://127.0.0.1:$PORT","schema","definitely_not_a_command")  # exit 1; log: 404 + full schema 200 (2 requests)
+# EXPIRED cache = the json mtime backdated past the 30-min TTL: log: 404 + 304
+#   (revalidation fires on the CACHE JSON's staleness; the If-None-Match gate is
+#    the ETag file's EXISTENCE, not its freshness)
 
 Run "help-wall" @("--url","http://127.0.0.1:$PORT","create_wall","--help")
 # shows: --height <double> (default: 3000)  [unit kind: length]   (the MOCK schema; the live bridge no longer sets a default)

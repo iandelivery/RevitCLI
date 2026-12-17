@@ -13,7 +13,10 @@
   `raw -j` when the schema demands an object. Flat arrays coerce client-side:
   `int[]`/`string[]`/`double[]`/`bool[]` params comma-split (`delete_elements
   -ids 12345,12346` arrives as `[12345, 12346]`; live 2026-12-15,
-  `dynamic.go:296-334`).** Name
+  `dynamic.go:296-334`). A bool param binds a VALUE-LESS flag to true
+  (`dynamic.go:201-202`), and a comma-list segment that fails coercion
+  is skipped with a warning (`dynamic.go:303`; both source-read
+  2026-12-17).** Name
   rewriting (alias / domain path / underscore reversal) happens only on
   the bridge: as a typed command name, `wall_create` is "Unknown command"
   client-side (no handler declares it as a schema alias — the full-schema
@@ -51,7 +54,11 @@
   code purely by HTTP status, with stderr hints — `late_outcome`
   completed/failed → "Revit finished after the timeout. The response is
   in late_outcome.result.", bare timeout → "No outcome yet. Do not resend
-  until the model is read back. Run again with --wait 30." (`system.go:206-225`;
+  until the model is read back. Run again with --wait 30.", a `skipped`
+  late outcome → "Never started. The request can be sent again.", and a
+  `still_waiting` snapshot prints its own hint
+  (`system.go:206-225`, the last two at `:216-223`; source-read
+  2026-12-17;
   live 2026-12-15 on a real bridge: `task -ti <timed-out-id>` exits **0**
   with the wait hint, `--wait 15` held until the late outcome).
   `--wait` without an id and `--wait` out of range are client-side
@@ -74,7 +81,7 @@
   `\"` reaches the exe with literal backslashes.
 - `execute_raw --dry-run` (PR #269) — the builtin sets `params["dry_run"]=true`
   (`executeraw.go:90-92`) and the payload builder hoists it to a top-level
-  `dry_run` (`sseclient.go:103-109`); no `supports_dry_run` gate applies
+  `dry_run` (`sseclient.go:114-122`); no `supports_dry_run` gate applies
   because `execute_raw` never consults the schema. Live on a real bridge
   2026-12-15: exit 0, `dry_run:true` in the response, no code executed.
 
@@ -126,10 +133,12 @@ Run "raw-nested" @("--url","http://127.0.0.1:$PORT","raw","-j",
 Run "fail"   (against a --fail-command mock)  # exit 4 + exact failure message on stderr
 Run "timeout" (against a --slow-command mock) # exit 3 ("Revit API execution timed out.")
 #   plus the stderr hint line: Run 'revit-cli task -ti <id>' later to read
-#   the outcome Revit reports.  (sseclient.go:331-338; the polling
+#   the outcome Revit reports.  (sseclient.go:347; the polling
 #   fallback's timeout prints a DIFFERENT hint —
 #   Run 'revit-cli task -ti <id> --wait 30' to wait for the outcome Revit
-#   reports. — sseclient.go:447)
+#   reports. — sseclient.go:458)
+# the `failures` builtin (journaled-failure queries, validation, auth)
+# has its own map entry: features/failures-builtin.md
 
 Run "expect-doc" @("--url","http://127.0.0.1:$PORT","--expect-document","A.rvt","get_units")
 # exit 0 — proves the flag parses and the request goes out (injected by

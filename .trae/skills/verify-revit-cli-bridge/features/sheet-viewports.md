@@ -156,7 +156,10 @@
   sheet — anything else exits 4 `Element with ID N is not a title block
   on sheet <number>.` (`CheckSheetBoundsHandler.cs:195-206`) — and a
   sheet carrying SEVERAL title blocks refuses until one is passed,
-  listing the candidates (`:217-222`).
+  listing the candidates (`:217-222`). A negative `--margin*` exits 4
+  `margin must be nonnegative.` (`CheckSheetBoundsHandler.cs:161-162`,
+  live 2026-12-17), and a title block with a null bounding box exits 4
+  (`:168-171`, source-read).
 - Move — `move_viewport --moves '[{viewport_id, x, y}]'` (nested array,
   unit_kind length, x/y required) → `{count,moved[{viewport_id,x,y}]}`.
   Under `--dry-run` the move is rolled back AND the echoed `moved[]`
@@ -167,7 +170,10 @@
   schema description says the coordinates are absolute (`Sets each
   viewport's box center to absolute sheet coordinates. Not a relative
   offset.`, live 2026-12-13) — issue #272 called the old wording
-  ambiguous.
+  ambiguous. An unplaced `viewport_id` in `moves`/`offsets` exits 4
+  `Viewport N is not on a sheet.` (`ViewportMoveHandlerBase.cs:66-67`,
+  source-read 2026-12-17) — distinct from the filter guard's "is not on
+  this sheet." wording on the check commands.
 - Offset — `offset_viewport --offsets '[{viewport_id, dx, dy}]'` (since
   PR #275, alias `viewport_offset`; nested array, unit_kind length,
   dx/dy required) moves each viewport box center by a RELATIVE delta —
@@ -188,6 +194,8 @@
   `removed_count:0` and a result row WITHOUT `viewport_id`:
   `reason:"View N is not placed on sheet A102."`; an unknown view id
   gets the same exit-0 shape with `reason:"View with ID N not found."`.
+  Duplicate ids in `--view_ids` are deduped
+  (`RemoveViewFromSheetHandler.cs:49`, source-read 2026-12-17).
   None of these carry a `rejection` object — `place_on_sheet` guards
   itself via `Viewport.CanAddViewToSheet` with a plain error, and none
   of these commands implements `IViewPolicyCommand`.

@@ -17,6 +17,7 @@ Harness setup (Launch/Doctor/Evidence/Cleanup) is defined in
 | Schema discovery: commands / catalog / schema, cache, help | [schema-discovery.md](schema-discovery.md) | yes |
 | Dynamic command execution (flags, units, SSE, tasks, dedup) | [dynamic-commands.md](dynamic-commands.md) | yes |
 | Configure and skill management (read-only paths) | [configure-and-skill.md](configure-and-skill.md) | no |
+| failures builtin (journaled-failure queries, validation, auth) | [failures-builtin.md](failures-builtin.md) | yes (mock covers it) |
 
 Rule: a proof that drives one convenient entry point is incomplete when this
 map lists others — cover the mapped journeys, and record failures honestly in

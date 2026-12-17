@@ -26,12 +26,16 @@
   <url> rejected the request: no API key is available (401)." + the
   sync-keys hint (all exit 2). Schema fetch with a wrong key → "The
   bridge at <url> rejected the API key (401)." + the same hint, exit 2.
-- Timeout — `--timeout` (default 120, min 1) is sent as `timeout_seconds`
+- Timeout — `--timeout` (min 1; the DEFAULT is 0 = not sent, so the
+  bridge's `default_timeout_seconds` — 180 — governs, falling back to
+  120 s only when the registry field is absent — `main.go:194`,
+  `sseclient.go:34,72-80`) is sent as `timeout_seconds`
   and enforced only in the polling fallback (`Task <id> timed out after
   N seconds.`, exit 3). The bridge's own timeout arrives as a `failed`
   event with the exact message below. Separately, a live SSE stream that
   sees no frame for 30 s is aborted and the client polls the last
-  accepted task (`sseclient.go:238,247-254,363-369`) — that path can
+  accepted task
+  (`sseclient.go:249,258-266,374-380,457-459`) — that path can
   produce exit 3 (client-side timeout message) or exit 2 when no task_id
   was accepted.
 - `task` — `task [-ti <id> | --request-id <id>] [--wait <0-60>] [--json]`:
@@ -44,6 +48,11 @@
   and `--wait 15` held ~2 s until the late outcome and printed "Revit
   finished after the timeout. The response is in late_outcome.result.").
   connect failure or non-2xx → exit 1 (a 404 task prints the body).
+- `failures` — GET builtin (`main.go:446-454`, `failures.go:56`)
+  querying `/api/failures` with `--since`, `--command|-c`, `--outcome`,
+  `--limit|-l`, `--json|-j`; a 401 is exit 1 with the body printed and
+  no hint, like the other GET built-ins (full drives in
+  features/failures-builtin.md).
 - `--version` — banner + `revit-cli <git describe>` + `Author: Ian Chan`.
   Bare/`--help` prints the banner and the exit-code contract hint; the
   Flags list shows the six cobra flags; `--units` and `--expect-document`

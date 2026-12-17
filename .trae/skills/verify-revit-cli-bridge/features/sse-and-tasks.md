@@ -104,10 +104,13 @@
 - Timeout semantics — a command exceeding its budget terminates as
   `failed` with `"Revit API execution timed out."` (client exit 3).
   `--timeout` travels as `timeout_seconds` and is enforced by the
-  BRIDGE: its HTTP thread ends the task when the budget expires even
-  while the handler is still running on the Revit thread (a 6 s raw
-  sleep with `timeout_seconds:2` produced both `failed` frames inside
-  a 4 s capture window). The client's own polling limit is a backstop,
+  BRIDGE: the task-owned watcher ends it when the budget expires even
+  while the handler is still running on the Revit thread
+  (`TaskInfo.cs:149-159`; on the SSE path
+  `SseExecuteHandler.cs:170-178` races that watcher as a second
+  enforcer — a 6 s raw sleep with `timeout_seconds:2` produced both
+  `failed` frames inside a 4 s capture window). The client's own
+  polling limit is a backstop,
   not the enforcement point; on a failed command the client prints the
   whole result object (no `event:` lines) to stderr — `task_id:` line,
   then the result JSON — and exits by status. When the Revit thread
@@ -140,21 +143,27 @@
   warnings, deduplicated — see annotation-commands.md) and, since PR
   #293/#299, `resolved_errors=N resolved_error_texts=…` and
   `rollback_failures=N rollback_texts=…`.
-- `--no-wait` has no timeout (product gap, recorded and not fixed) —
-  a `--no-wait` request never enters `SseExecuteHandler`: the client
-  omits the SSE Accept header when NoWait (`sseclient.go:128-130`) and
-  sets `async:true`, so the bridge routes it to the JSON handler whose
-  async branch returns the receipt immediately, before any timeout wait
-  (`CliHttpServer.cs:374-383`) — the budget never applies on that path.
-  On the SSE path a client DISCONNECT is detected and transitions the
-  timeout-delay task to canceled, which the handler treats as budget
-  expiry: the still-running task is marked `timeout` ("Revit API
-  execution timed out."; `SseExecuteHandler.cs:118-119,158-167`).
-  Live 2026-12-14: a `--no-wait`
-  12 s `execute_raw` sleep sent with `--timeout 2` read `pending`
-  (queued behind another command), then `running` 3 s into its own
-  sleep, then `completed`; never `timeout`. Poll such a task with
-  `--wait`, never assume the budget applied.
+- `--no-wait` IS timed out (the map's earlier "never times out" gap
+  claim is replaced) — a `--no-wait` request never enters
+  `SseExecuteHandler`: the client omits the SSE Accept header when
+  NoWait (`sseclient.go:111-112,139-140`) and sets `async:true`, so
+  the bridge routes it to the JSON handler's async branch
+  (`CliHttpServer.cs:390-399`), which arms the SAME task deadline
+  (`CliHttpServer.cs:369`) before returning the receipt; the
+  task-owned watcher (`TaskInfo.cs:149-159`) ends the task at the
+  budget even with no waiter attached. On the SSE path a client
+  DISCONNECT is detected and transitions the timeout-delay task to
+  canceled, which the handler treats as budget expiry: the
+  still-running task is marked `timeout` ("Revit API execution timed
+  out."; `SseExecuteHandler.cs:118-119,158-167`).
+  Live 2026-12-17: a `--no-wait`
+  12 s `execute_raw` sleep sent with `--timeout 2` ended
+  `status:"timeout"` with `result.message` "Revit API execution timed
+  out.", and once Revit finished the real outcome was preserved under
+  `late_outcome.result` — the client printed the stderr hint "Revit
+  finished after the timeout. The response is in late_outcome.result."
+  Poll a `--no-wait` task with `--wait` and never assume it is still
+  running past the budget.
 
 ## How to get to it (user POV)
 
