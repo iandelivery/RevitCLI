@@ -14,12 +14,14 @@ import atexit
 import hashlib
 import json
 import os
+import re
 import socket
 import sys
 import threading
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 REVIT_VERSION_DEFAULT = 2022
 PORT_RANGE = range(25911, 25920)
@@ -214,6 +216,21 @@ def build_result(payload):
     return result
 
 
+FAILURES = [
+    {"version": "1", "timestamp": "2026-12-16T22:09:12.086+08:00", "seq": 2,
+     "outcome": "rolled_back", "task_id": "386de2f8-d49f-4907-9059-f378cebd04b0",
+     "request_id": "c41d0b52", "command": "execute_raw", "policy": "rollback",
+     "document_title": "rac_basic_sample_project.rvt",
+     "warnings": ["Room is not in a properly enclosed region"], "resolved_failures": []},
+    {"version": "1", "timestamp": "2026-12-16T21:46:38.109+08:00", "seq": 1,
+     "outcome": "committed", "task_id": "6eb6dc81-87f5-455c-961f-1ab8c868840b",
+     "request_id": "9f3e21a7", "command": "execute_raw", "policy": "suppress",
+     "document_title": "rac_basic_sample_project.rvt",
+     "warnings": ["Room is not in a properly enclosed region"], "resolved_failures": []},
+]
+OUTCOMES = {"committed", "rolled_back", "dry_run", "failed"}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -291,9 +308,54 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"allow_raw_execution": state["raw_enabled"]})
         elif path == "/api/read-only":
             self._json({"read_only": state["read_only"]})
+        elif path == "/api/failures":
+            self._failures()
         else:
             self._json({"error": f"not found: {path}"}, code=404)
         log(f"GET {path} rid={rid}")
+
+    def _failures(self):
+        rid = self._request_id()
+        auth = self.headers.get("Authorization", "")
+        if not auth.startswith("Bearer ") or not auth[7:].strip():
+            self._json({"error": "Unauthorized"}, code=401,
+                       headers={"WWW-Authenticate": "Bearer"})
+            log(f"GET /api/failures 401 rid={rid}")
+            return
+        query = parse_qs(urlparse(self.path).query)
+        since = (query.get("since") or [""])[0]
+        if since and not re.search(r"(Z|[+-]\d{2}:\d{2})$", since):
+            self._json({"error": "Invalid request: since must be an RFC 3339 timestamp "
+                                 "with a UTC offset, such as 2026-12-16T00:00:00+08:00."},
+                       code=400)
+            log(f"GET /api/failures 400 since rid={rid}")
+            return
+        limit = 50
+        if "limit" in query:
+            try:
+                limit = int((query.get("limit") or [""])[0])
+            except ValueError:
+                limit = 0
+            if limit < 1 or limit > 500:
+                self._json({"error": "Invalid request: limit must be an integer from 1 to 500."},
+                           code=400)
+                log(f"GET /api/failures 400 limit rid={rid}")
+                return
+        outcome = (query.get("outcome") or [""])[0]
+        if outcome and outcome not in OUTCOMES:
+            self._json({"error": "Invalid request: outcome must be one of committed, "
+                                 "rolled_back, dry_run, failed."}, code=400)
+            log(f"GET /api/failures 400 outcome rid={rid}")
+            return
+        command = (query.get("command") or [""])[0]
+        rows = list(FAILURES)
+        if command:
+            rows = [r for r in rows if r["command"] == command]
+        if outcome:
+            rows = [r for r in rows if r["outcome"] == outcome]
+        rows = rows[:limit]
+        self._json({"failures": rows, "count": len(rows)})
+        log(f"GET /api/failures 200 rid={rid}")
 
     def _schema(self):
         rid = self._request_id()
