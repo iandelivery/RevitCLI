@@ -250,7 +250,9 @@ any HTTP caller.
   (ETag = `"{bridgeVersion}:{count}:{sha256}"`, 304 revalidation);
   `/api/commands/{name}` (200/304/404); `/api/catalog`; `/api/llms.txt`;
   `/api/documents`; `/api/identity`; `/api/auth/status`; `/api/raw-mode`
-  (GET/POST). **Auth**: Bearer on everything except `/api/health`,
+  (GET/POST); `/api/failures` (Bearer; `since`/`command`/`outcome`/
+  `limit` filters — failures-journal.md). **Auth**: Bearer on everything
+  except `/api/health`,
   `/api/identity`, `/api/auth/status`; the key is auto-generated and
   persisted by `EnsureApiKey` whenever `api_key` is null — auth is
   effectively always on; the key also lands in the instance registry file
@@ -440,6 +442,11 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    apply_view_template, section box set/toggle, export_view,
    export_element_snapshot, hide/unhide/isolate/clear — happy paths on
    plan / sheet / 3D / schedule and every up-front guard message.
+9. `features/failures-journal.md` — the failure journal behind
+   `/api/failures`: right after the warned/rolled-back probes,
+   `failures --json` lists the journaled records newest first
+   (committed under suppress, rolled_back under rollback) and an
+   `--outcome` filter narrows to exactly one.
 
 Nested params. The client forwards a bound flag's token verbatim, and the
 bridge's units middleware parses a JSON STRING back into an array when the

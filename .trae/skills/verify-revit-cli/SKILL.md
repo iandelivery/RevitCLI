@@ -188,6 +188,9 @@ Cover the mapped features (one drive each minimum, see `features/`):
    `--no-wait` + `task -ti`, `--request-id` dedup, failure exit codes.
 5. `features/configure-and-skill.md` — the read-only paths only
    (`configure check/port`, `skill show`, `skill install --list`).
+6. `features/failures-builtin.md` — the `failures` builtin:
+   journaled-failure queries against the mock's `/api/failures`,
+   client-side validation, and the no-key 401 journey.
 
 Against a **real** bridge, the same drives work with `--pid`/`--revit`
 instead of `--url`; only run document-mutating commands with `--dry-run`
