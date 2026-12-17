@@ -16,7 +16,7 @@
   **Auth runs before routing**: an unknown `/api/*` path WITHOUT a key
   answers 401, not 404 (live 2026-11-26). Case note: the public trio
   matches case-insensitively (`AuthPolicy.cs:14-19`) while routes match
-  case-sensitively (`CliHttpServer.cs:217`), so `GET /API/health`
+  case-sensitively (`CliHttpServer.cs:221`), so `GET /API/health`
   without a key is 404 (live 2026-12-13).
 - Schema + ETag — `GET /api/commands` and `/api/catalog` share one ETag
   (`"{bridgeVersion}:{count}:{hash}"`, so a commands ETag 304s the
@@ -94,17 +94,25 @@
   `POST /api/raw-mode` `{"enabled":bool}` →
   `{allow_raw_execution,message}` ("Raw execution disabled. execute_raw
   command is now blocked." / "Raw execution enabled. execute_raw command
-  is now allowed."); missing body → 400 `Request body must contain
+  is now available."); missing body → 400 `Request body must contain
   'enabled' field.` and a non-bool → 400 `'enabled' must be a boolean
   (true/false).` — the identical two messages on both toggles (live
-  2026-12-15; source `CliHttpServer.cs:612-668,673-729`). Task surfaces:
+  2026-12-15; source `CliHttpServer.cs:641-697,702-758`). Task surfaces:
   `GET /api/task` lists the newest 50 and `GET /api/task?request_id=`
   looks one task up — both Bearer-gated (shapes in sse-and-tasks.md).
   The dedup lookup precedes the queue-full check on BOTH execute paths
-  (`CliHttpServer.cs:333/344`, `SseExecuteHandler.cs:67/76`), so a same
+  (`CliHttpServer.cs:345/357`, `SseExecuteHandler.cs:75/85`), so a same
   `X-Request-Id` retry during a queue-full window replays the original
   task instead of answering 429 (source-read 2026-12-15). See
   auth-and-config.md for the gate the lock drives.
+- Failure journal — `GET /api/failures[?since=<RFC 3339 with
+  offset>&command=<name>&outcome=<committed|rolled_back|dry_run|failed>
+  &limit=<1-500>]` → 200 `{"failures":[...],"count":N}`, newest first,
+  default limit 50. Three 400 cases, all `Invalid request: ...`: a
+  `since` without a UTC offset, a `limit` outside 1-500, and an
+  `outcome` outside the four names (`Transport\FailureQueryParser.cs`).
+  401 + `WWW-Authenticate: Bearer` without a valid key, like every
+  protected route (full map in failures-journal.md).
 
 ## How to get to it (user POV)
 

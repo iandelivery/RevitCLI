@@ -35,8 +35,11 @@
   restricts to known subjects when set.
 - Config keys — 16 keys at this head
   (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:35-169`),
-  with defaults: `schema_version` (string, null; declared at lines 35-36 and
-  never read), `enabled` true, `port` 5000, `auto_port` true,
+  with defaults: `schema_version` (string, null; declared at lines
+  35-36, unread by handlers — the reload coordinator READS and DIFFS
+  it, `ConfigReloadCoordinator.cs:248,313`, which is how it lands in
+  the restart-only set below), `enabled` true, `port` 5000, `auto_port`
+  true,
   `default_timeout_seconds` 180 (`CliBridgeConfig.cs:53-56`; a request may
   still override it per command with its `timeout_seconds` field),
   `max_command_queue_size` 100 (→ 429), `task_retention_seconds` 900
@@ -157,7 +160,11 @@
   raw-mode). While on, the router refuses EVERY command whose handler
   lacks the `IReadOnlyCommand` marker before any handler runs:
   `Command '<name>' is blocked: the bridge is in read-only mode.`
-  (client exit 4, logged as a failure). It is the THIRD gate, after
+  (client exit 4; the refusal journals NOTHING — `handlerRan` false
+  fails `answeredError`, so `JournalFailure` early-returns,
+  `CommandRouter.cs:223,236-239`; live 2026-12-17: the failures count
+  13→13 across the refusal and only the `command_executed`
+  `status=error` line is logged). It is the THIRD gate, after
   `document_mismatch` and `require_expected_document`'s
   `document_unconfirmed` (`CommandRouter.cs:148-181`): with both keys
   on, an unpinned write answers the expected_document refusal, and the

@@ -11,7 +11,7 @@
   `Running instances: none` when empty; a `Connectivity:` block only with
   live instances. Arguments are ignored (`check --json` prints text).
   Exit 0, but not side-effect-free: the registry scan inside check/port
-  deletes dead-PID files as usual (`discovery.go:87-90`).
+  deletes dead-PID files as usual (`discovery.go:111-114`).
   Read-only otherwise.
 - `configure port` — table (or `--json`) of supported versions **2019-2024**
   with base ports 5011/5021/5031/5041/5051/5061 and live port/PID from
@@ -32,7 +32,9 @@
   `skill_registry.go:232-242`); `--json` →
   `{version,scope,candidates}`; `--project` = cwd scope; a `--target
   <dir>` install pins the scope to `custom` regardless of `--project`
-  (`skill.go:244`). Prints
+  (`skill.go:244`); the printed `scope` field only ever says
+  `user`/`project` while a candidate can carry `custom`
+  (`skill.go:401,244`, source-read 2026-12-17). Prints
   candidates, writes nothing. Read-only. `skill show` always shows both
   scopes at once plus a `source` pseudo-agent when the exe dir carries a
   manifest (`skill.go:421-422`, `skill_registry.go:348-352`).
@@ -76,7 +78,9 @@ run.
   an auth header and never checks the status code — against a real
   authenticated bridge it prints `healthy`. That is the design, not drift.
 - All configure/skill state keys off `REVIT_CLI_DATA_DIR` — but only
-  `cache\`, `instances\`, `bin\` and `skill-installs.json` follow it.
+  `cache\`, `instances\`, `bin\`, the API-key store
+  (`servers\apikey_*.txt`, `auth\auth.go:30-33`) and
+  `skill-installs.json` follow it.
   Skill candidates live under `~\<agent>\skills\revit-cli` (or
   `.<agent>\skills` depending on the agent) and `configure setup/teardown`
   touch `%APPDATA%\Autodesk\Revit\Addins`; both are the user's real

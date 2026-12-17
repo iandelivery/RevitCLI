@@ -39,7 +39,12 @@
   documents (and skips linked ones — `DocCloseHandler.cs:61`; `--save`
   saves before closing) → `{closed_count,closed_documents[],failed_count,
   skipped_active:true}` ("No documents were closed." when the active one
-  is the only one). Bool flags read by value since PR #207
+  is the only one; `skipped_active` is `activeDoc is not null`,
+  `DocCloseHandler.cs:91`). With NO document open the command never
+  reaches the handler — the base refusal `No active document.` answers
+  (`BridgeCommandBase.cs:136-138`), so the handler's own branch is
+  reachable only with a document open (live 2026-12-17: `closed_count
+  0, skipped_active true`). Bool flags read by value since PR #207
   (`DocCloseHandler.cs:31-32`): `doc_close --all false --save false`
   answers the SAME "Cannot close the active document via API." refusal
   as a bare `doc_close` (pre-#207 an explicit false was read as true and
@@ -61,7 +66,8 @@
   `get_elements --category` (paginated:
   count/total_count/limit/offset/has_more, default limit 500, maximum
   5000; a limit outside 1 to 5000 or a negative offset is exit 4, not a
-  clamp, and a page over `max_page_size_bytes` is cut, PRs #254 and
+  clamp, and a page over `max_page_size_bytes` (4 MiB default,
+  `CliBridgeConfig.cs:24`) is cut, PRs #254 and
   #257; an unknown category silently returns every element),
   `get_selected_elements` (also PAGED — it derives from
   `PaginatedQueryHandler` like the list commands, so `--limit`/`--offset`
@@ -108,7 +114,9 @@
   back by warning_policy=rollback: 1 warning(s): Highlighted walls
   overlap. …` in 768 ms with no `element_id` and the wall count
   unchanged; a clean wall committed; the same wall with `--dry-run`
-  answered the dry-run success (the policy never reaches a dry run).
+  answered the dry-run success (rollback precedes warning posting —
+  `DryRunTransaction.cs:49-53` — an ordering fact, not a dry-run guard
+  in the response layer, `CommandResponse.cs:126-141`).
 - `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
   (batch in ONE transaction; `height` optional per entry, same rule as
   `create_wall` — live 2026-12-08: entry `height 2000` → `max_z 2000`,
@@ -259,7 +267,8 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   operator INCLUDING `contains "a"` — no element in the sample carries a
   Function value, so it is a data fact, not a matching failure; use
   `Structural` or a text parameter (`Comments`, `Mark`) for a positive
-  enum case.
+  enum case. Numeric-stored parameters match numerically
+  (`SearchElementsHandler.cs:114-125`, source-read 2026-12-17).
 - `steps_posted` counts accepted `PostCommand` calls, not completed undos;
   the handler returns before the Revit UI thread runs them. Sleep ~2 s
   before the element-level proof, and re-query once if it still says found.
@@ -282,3 +291,7 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   when our Revit exits; never call `doc_save`.
 - A Revit UI dialog (missing links, template warning) blocks the main
   thread and looks like a timeout — sweep dialogs first, then re-drive.
+- Reaching the ZERO-DOCUMENT state needs a UI close — `WM_CLOSE` to the
+  MDI child window of an unmodified document (live 2026-12-17);
+  `doc_close` cannot produce it itself, and only that state shows the
+  base `No active document.` refusal.

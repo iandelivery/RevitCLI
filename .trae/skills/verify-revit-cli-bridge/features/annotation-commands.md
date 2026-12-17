@@ -128,7 +128,9 @@ there was not driven.
   `--loops 0,0,0` AND a JSON string both reach the handler as a string →
   exit 4 `'loops' must be an array of loops.` (live 2026-12-06; unlike
   `views`/`moves`, `loops` declares no nested properties for the units
-  middleware to parse — sheet-viewports.md); use `raw -j`.
+  middleware to parse — sheet-viewports.md); use `raw -j`. The loop
+  refusal texts sit at `CreateFilledRegionHandler.cs:49,60,129`
+  (source-read 2026-12-17).
 - `create_spot_elevation --view_id --element_id [--x --y --leader
   --bend_x/y/z --end_x/y/z]` → `{spot_id,element_id,elevation,
   value_string,leader,view_id,x,y,z,dry_run}`; the point is the centre of
@@ -179,7 +181,10 @@ there was not driven.
   visible-room set answers `No rooms found to tag.` even with a bad
   `tag_type_id` (live 2026-12-11 and 2026-12-13:
   `tag_rooms --view_id 382617 --tag_type_id 1` — run the bad-type
-  check with an explicit plan `view_id`).
+  check with an explicit plan `view_id`). With neither `view_id` nor an
+  active UI document the command answers `No active UI document.`
+  (`TagRoomsHandler.cs:36-38`), and non-Room or zero-area ids in
+  `room_ids` are dropped SILENTLY (`:141-147`, source-read 2026-12-17).
 - `create_dimensions --element_ids <grid ids> [--view_id --offset
   --line_start_x/y --line_end_x/y]` (element_ids REQUIRED, grids only)
   → `{dimension_id,view_id,element_ids,line{start_x,start_y,end_x,
@@ -199,11 +204,20 @@ there was not driven.
   (live 2026-12-13), and real runs carry no field. Unknown
   ids in `element_ids` are dropped silently — one valid
   + one missing answers `Hidden 1 element(s)`, only-missing answers exit
-  4 `No valid elements found.` (live 2026-12-10). The target view itself in `element_ids` → `View 'X' (id) cannot
-  hide itself; remove it from element_ids.` See view-commands.md.
+  4 `No valid elements found.` (live 2026-12-10); an EMPTY `element_ids`
+  answers the same `No valid elements found.` error
+  (`HideElementsHandler.cs:60-62`, source-read 2026-12-17). The
+  target view itself in `element_ids` → `View 'X' (id) cannot hide
+  itself; remove it from element_ids.` — the text is per-action, so
+  unhide answers `cannot unhide itself` (`HideElementsHandler.cs:35-37`,
+  source-read 2026-12-17). See view-commands.md.
 - Re-guarded older commands — `isolate_elements --view_id <sheet>`
   works ("Isolated 1 element(s) in view 'Plans'."), a schedule is
-  refused with the generic `cannot carry this operation` text;
+  refused with the generic `cannot carry this operation` text
+  (`rejection` {kind:"Product",reason:"NotPrintable"}, re-driven live
+  2026-12-17); `isolate_elements` and `clear_temporary_isolate` carry
+  an explicit temporary-visibility guard (`IsolateElementsHandler.cs:39-41`,
+  `ClearTemporaryIsolateHandler.cs:32-34`, source-read 2026-12-17);
   `clear_temporary_isolate` rejects `--dry-run` client-side (exit 1
   "Error: command 'clear_temporary_isolate' does not support
   --dry-run", then "Usage: ..."; live 2026-12-13);

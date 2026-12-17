@@ -32,8 +32,8 @@
   (`--expect-document`, `CommandRouter.cs:147-154`), the
   `require_expected_document` refusal (`CommandRouter.cs:156-166`,
   PR #289), the read-only block
-  (`CommandRouter.cs:177-181`; both live 2026-12-14), the
-  `warning_policy=rollback` rewrite (`CommandRouter.cs:205`, PR #299:
+  (`CommandRouter.cs:179-183`; both live 2026-12-14), the
+  `warning_policy=rollback` rewrite (`CommandRouter.cs:209`, PR #299:
   live 2026-12-14, `--units length=ft` on a rolled-back `create_wall`
   answers exit 4 with no `units` key), and any exception
   thrown out of a handler (all built outside `UnitsContext.Finish`; the
@@ -54,6 +54,9 @@
   `overflow` follows `--units` too; `check_viewport_overlaps` declares
   min_x, min_y, max_x and max_y as length plus `overlap_area` as area,
   with no `x` or `y` (source-read).
+  Outside the paged family, the response-rewrite inventory also covers
+  `export_element_snapshot` (`ExportElementSnapshotHandler.cs:17-26`,
+  source-read 2026-12-17).
   Live 2026-12-13: the first A001 viewport reads box max_x 488.184 in mm
   and 1.602 under `--units length=ft`. `select_elements` rows carry no
   numbers.
@@ -161,7 +164,7 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
   vocabulary errors above.
 - A `--units` flag placed after `raw -j` replaces a `units` key inside
   the JSON (`main.go:260-264` appends it after the raw handler's own
-  extras and the later map wins, `sseclient.go:112-116`; live
+  extras and the later map wins, `sseclient.go:123-127`; live
   2026-12-13: the JSON said yard, the flag said mm, exit 0 with an mm
   echo). Bad-unit probes must not carry the flag.
 - The page byte budget (`max_page_size_bytes`, 4 MiB default) weighs

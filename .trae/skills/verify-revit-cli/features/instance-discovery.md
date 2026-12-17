@@ -4,14 +4,19 @@
 
 - Registry discovery — reads `revit-*.json` files from
   `<data-dir>\instances`; each carries `pid, version, port, document?,
-  started_at, hostname, commands_count, api_key?`.
+  started_at, hostname, commands_count, default_timeout_seconds?,
+  api_key?`.
 - Liveness + dead-PID cleanup — every discovered PID is checked via
   `tasklist`; a dead PID means the registry file is **deleted** and the
   entry dropped. A registry file that fails to PARSE is skipped but NOT
-  deleted. A parseable file whose pid is dead is deleted — **except pid 0**:
-  `tasklist` answers for the System Idle Process, so a `pid: 0` file
-  survives cleanup and shows as a `- (unreachable)` row (live 2026-12-15;
-  `discovery.go:87-90` + the `INFO:` check). If `tasklist` itself fails
+  deleted. A parseable file whose pid is dead is deleted — **except pid
+  0 on the CLIENT side**: the client preserves pid 0
+  (`discovery.go:111-116,216-227` — `tasklist` answers for the System
+  Idle Process), so a `pid: 0` file survives `list`'s cleanup and shows
+  as a `- (unreachable)` row (live 2026-12-15). The BRIDGE has no such
+  exception: its `CleanupStale` deletes dead-PID registry files at
+  STARTUP (`InstanceRegistry.cs:77-80,174-191`), so a pid-0 file only
+  survives until a bridge restarts. If `tasklist` itself fails
   the PID counts as alive. Sort: version desc, pid asc.
 - `list` enrichment — per instance, concurrent `GET /api/documents`
   (2 s timeout, auth header) merges `documents`, `active_path`,
@@ -34,7 +39,7 @@
   exit 1 "No running Revit N instance found." (live 2026-12-15);
   `--revit` outside 2019-2099
   or a non-positive `--pid` → exit 1 before discovery. `list` itself
-  ignores all three selectors (`needsURL=false`, `main.go:504`): a typed
+  ignores all three selectors (`needsURL=false`, `main.go:513`): a typed
   `list --pid N` still lists every instance rather than erroring.
 
 ## How to get to it (user POV)
@@ -90,7 +95,9 @@ mock itself and still exits 0 — the pre-documents bridge behavior.
 - Discovery happens inside the CLI process: isolation depends on
   `REVIT_CLI_DATA_DIR` being set in the exact shell that runs the exe.
   Without it the data dir cascades `%LOCALAPPDATA%\revit-cli` →
-  `%USERPROFILE%\.revit-cli` → exe dir (creating dirs as a side effect).
+  `%USERPROFILE%\.revit-cli` → exe dir (creating dirs as a side effect);
+  the bridge's cascade ends at `%APPDATA%\revit-cli` instead of the exe
+  dir (`cache.go:216-224` vs `CliDataDirectory.cs:53-55`).
 - `list --json` prints plain text (not JSON) when zero instances — guard
   the `ConvertFrom-Json`.
 - `client/internal/client/discovery/instances.go` holds an unused

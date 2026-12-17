@@ -124,7 +124,10 @@ schedules and browser rows fall to the generic refusal.
   {reason:"NotPrintable"} (exit 4, live 2026-12-13 with
   `--view_id 959491`) — because a schedule cannot be activated
   anyway (the Revit API answers "Cannot make a template view active" for
-  templates). Sheets and 3D are printable and activate.
+  templates). The raw `view_name` path (undeclared in the schema, so
+  `raw -j` only — see the Gotchas) matches NON-template views only: its
+  refusals exclude templates (`SetActiveViewHandler.cs:52-61`,
+  source-read 2026-12-17). Sheets and 3D are printable and activate.
 - `zoom_to_fit [--element_id | --element_ids]` → `{zoom_type:"all"}` or
   `{zoom_type:"elements",element_count,element_ids}`; acts on the ACTIVE
   view only in the typed client — the declared parameters are only
@@ -160,7 +163,10 @@ schedules and browser rows fall to the generic refusal.
   (`SetSectionBoxHandler.cs:187-188`, live 2026-12-06 on Kitchen 699851);
   a view TEMPLATE as the target answers the not-3D text, not a template
   wording — `set_section_box --view_id 9599` exits 4
-  `Element with ID 9599 is not a 3D view.` (live 2026-12-15);
+  `Element with ID 9599 is not a 3D view.` (live 2026-12-15); a
+  template whose family IS 3D passes that check and answers
+  `Cannot set a section box on a view template.`
+  (`SetSectionBoxHandler.cs:184-185`, source-read 2026-12-17);
   `min >= max` → `Invalid bounds: each min coordinate must be less than
   the corresponding max coordinate.` Both support `--dry-run` with no
   marker in the message. `-ids` (the schema's short flag) IS bound by
