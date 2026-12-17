@@ -151,6 +151,7 @@ The CLI client uses these registry files to discover and connect to specific ins
 | POST | `/api/execute` | Execute a command (sync, async, or SSE mode) |
 | GET | `/api/task` | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
 | GET | `/api/task/{task_id}` | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
+| GET | `/api/failures` | Journaled commands that warned, rolled back, ran dry or failed (newest first). Filters: `since`, `command`, `outcome`, `limit` |
 | GET | `/api/status` | Server status |
 | GET | `/api/health` | Health check |
 | GET | `/api/identity` | Instance identity (version, PID, port) |
@@ -158,6 +159,10 @@ The CLI client uses these registry files to discover and connect to specific ins
 | GET | `/api/commands/{name}` | Single command schema |
 | GET | `/api/catalog` | Lightweight command index (name, category, summary) |
 | GET | `/api/llms.txt` | Revit API reference for AI agents |
+
+### /api/failures
+
+Returns the journaled commands, newest first. The bridge journals a command when Revit posts warnings, the failure preprocessor resolves errors, the `rollback` policy rolls the transaction back, or the command throws or answers with an error. The journal is one JSON Lines file per local day under `%LOCALAPPDATA%\revit-cli\failures\`; `REVIT_CLI_DATA_DIR` moves the root, and the bridge deletes day files older than 30 days each time it starts. The filters are `since`, `command`, `outcome` and `limit`. See [docs/api-reference.md](docs/api-reference.md#failure-journal--get-apifailures) for the record keys and the 400 cases.
 
 ### /api/identity
 

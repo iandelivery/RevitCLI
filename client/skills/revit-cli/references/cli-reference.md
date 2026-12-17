@@ -24,6 +24,7 @@ Instance registry files are stored under `%AppData%\revit-cli\instances\`, one J
 | `status` | Show bridge server status |
 | `health` | Health check |
 | `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome |
+| `failures [--since <rfc3339>] [--command <name> \| -c <name>] [--outcome <value>] [--limit <n> \| -l <n>] [--json \| -j]` | List journaled command failures, newest first. A record exists for each command that warned, resolved a failure, rolled back, threw or answered with an error. `--since` takes an RFC 3339 timestamp with a UTC offset, `--outcome` is `committed`, `rolled_back`, `dry_run` or `failed`, `--limit` is 1 to 500. A bad `--limit` or an offset-less `--since` fails before any request. The default output is a table (TIME, OUTCOME, COMMAND, TASK_ID, TEXT). `--json` prints the envelope |
 | `commands [--refresh]` | List all commands (with local cache) |
 | `schema <name>` | Show command parameter details |
 | `raw -j <json>` | Send raw JSON command |

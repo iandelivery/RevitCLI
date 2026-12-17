@@ -190,48 +190,7 @@ namespace RevitCliBridge.Hosting
             }
         }
 
-        /// <summary>
-        /// Resolves the instances directory using a cascading strategy that
-        /// mirrors the Go client's DataDir() logic so both sides agree on
-        /// the same path:
-        ///   1. REVIT_CLI_DATA_DIR environment variable (explicit override)
-        ///   2. %LOCALAPPDATA%\revit-cli\instances (best Windows practice)
-        ///   3. %USERPROFILE%\.revit-cli\instances (CLI dot-folder fallback)
-        ///   4. %APPDATA%\revit-cli\instances (legacy fallback)
-        /// </summary>
-        private static string ResolveInstancesDir()
-        {
-            var envOverride = Environment.GetEnvironmentVariable("REVIT_CLI_DATA_DIR");
-            if (!string.IsNullOrEmpty(envOverride))
-                return Path.Combine(envOverride, "instances");
-
-            try
-            {
-                var localAppData = Environment.GetEnvironmentVariable("LOCALAPPDATA");
-                if (!string.IsNullOrEmpty(localAppData))
-                {
-                    var dir = Path.Combine(localAppData, "revit-cli", "instances");
-                    Directory.CreateDirectory(dir);
-                    return dir;
-                }
-            }
-            catch { }
-
-            try
-            {
-                var userProfile = Environment.GetEnvironmentVariable("USERPROFILE");
-                if (!string.IsNullOrEmpty(userProfile))
-                {
-                    var dir = Path.Combine(userProfile, ".revit-cli", "instances");
-                    Directory.CreateDirectory(dir);
-                    return dir;
-                }
-            }
-            catch { }
-
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "revit-cli", "instances");
-        }
+        private static string ResolveInstancesDir() =>
+            Path.Combine(CliDataDirectory.Resolve(), "instances");
     }
 }

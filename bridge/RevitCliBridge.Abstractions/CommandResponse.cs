@@ -197,6 +197,23 @@ namespace RevitCliBridge.Abstractions
         }
 
         /// <summary>
+        /// The top-level <c>message</c> of serialized response text, or null
+        /// when the text is not a JSON object, names no <c>message</c>, or
+        /// holds a JSON null there. Never throws.
+        /// </summary>
+        public static string? MessageOf(string json)
+        {
+            try
+            {
+                return (string?)JObject.Parse(json)?["message"];
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Marks a successful response as the result of a dry run by
         /// setting <c>data.dry_run</c> to true. A response without
         /// <c>data</c> gains <c>data</c> with that one key. An error

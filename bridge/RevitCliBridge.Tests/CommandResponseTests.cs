@@ -346,6 +346,44 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void MessageOf_ReturnsTheMessageOfEveryErrorFactory()
+        {
+            var rejection = new ViewRejectionInfo(ViewRejectionKind.Product, ViewRejection.Template,
+                ViewPolicy.AnyPrintableView, new[] { "FloorPlan" });
+
+            Assert.Equal("boom", CommandResponse.MessageOf(CommandResponse.Error("t", "boom").ToJson()));
+            Assert.Equal("refused", CommandResponse.MessageOf(CommandResponse.ViewRejected("t", "refused", rejection).ToJson()));
+            Assert.Equal("Document mismatch: expected 'A.rvt', but no document is open.",
+                CommandResponse.MessageOf(CommandResponse.DocumentMismatched("t", "A.rvt", null, null).ToJson()));
+        }
+
+        [Fact]
+        public void MessageOf_ReturnsTheTopLevelMessageOfASuccessWhateverDataHolds()
+        {
+            var json = CommandResponse.Success("t", new { message = "inner" }, "ok").ToJson();
+
+            Assert.Equal("ok", CommandResponse.MessageOf(json));
+        }
+
+        [Theory]
+        [InlineData(@"{""task_id"":""t"",""status"":""error""}")]
+        [InlineData(@"{""task_id"":""t"",""status"":""error"",""message"":null}")]
+        public void MessageOf_IsNullWhenTheResponseNamesNoMessage(string json)
+        {
+            Assert.Null(CommandResponse.MessageOf(json));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("not json")]
+        [InlineData("[{\"message\":\"boom\"}]")]
+        [InlineData("42")]
+        public void MessageOf_IsNullForTextThatIsNotAJsonObject(string json)
+        {
+            Assert.Null(CommandResponse.MessageOf(json));
+        }
+
+        [Fact]
         public void WithResolvedFailures_AddsTheFieldAndTheSuffixToASuccess()
         {
             var json = CommandResponse.Success("t", new { count = 2 }, "Created.").ToJson();

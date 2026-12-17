@@ -19,6 +19,7 @@ client/
 │   │   ├── builtin/               # Always-available commands (no server needed)
 │   │   │   ├── system.go          # ping, status, health, task, raw
 │   │   │   ├── executeraw.go      # execute_raw (forwards to bridge)
+│   │   │   ├── failures.go        # failures (lists the bridge failure journal)
 │   │   │   ├── rawmode.go         # raw-mode (query/toggle via /api/raw-mode)
 │   │   │   ├── configure.go       # configure setup|teardown|check|port
 │   │   │   ├── instances.go       # list (instance discovery)
@@ -246,6 +247,7 @@ no instances         → error: start Revit and enable the bridge
 | `status` | HTTP | GET `/api/status` | Server status |
 | `health` | HTTP | GET `/api/health` | Health check |
 | `task` | HTTP | GET `/api/task/{id}?wait=N` or `/api/task?request_id=<id>` | Task status query; `--wait` holds the request until the next outcome |
+| `failures` | HTTP | GET `/api/failures` | Failure journal query, newest first; `--since`, `--command` and `--outcome` filter, `--limit` caps at 500 |
 | `raw` | Bridge | SSE | Send raw JSON command |
 | `execute_raw` | Bridge | SSE | Execute C# code |
 | `raw-mode` | HTTP | GET/POST `/api/raw-mode` | Query/toggle raw execution |
@@ -257,7 +259,7 @@ no instances         → error: start Revit and enable the bridge
 
 **Command Categories**:
 - **Bridge commands** (`ping`, `raw`, `execute_raw`): Sent to bridge via `SendCommandFunc` (SSE)
-- **HTTP commands** (`status`, `health`, `task`, `raw-mode`, `commands`, `schema`, `llms`): Direct HTTP GET/POST
+- **HTTP commands** (`status`, `health`, `task`, `failures`, `raw-mode`, `commands`, `schema`, `llms`): Direct HTTP GET/POST
 - **Local commands** (`list`, `configure`): No server connection needed
 
 ### 8. Configuration — `internal/config/`

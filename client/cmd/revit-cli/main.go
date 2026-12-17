@@ -444,6 +444,16 @@ func registerBuiltinCmds(root *cobra.Command) {
 	))
 
 	root.AddCommand(newBuiltinCmd(
+		"failures [--since <rfc3339>] [--command <name>] [-c <name>] [--outcome <value>] [--limit <n>] [-l <n>] [--json] [-j]",
+		"List journaled command failures, newest first",
+		[]string{"revit-cli failures", "revit-cli failures --outcome rolled_back", "revit-cli failures --since 2026-12-16T00:00:00+08:00", "revit-cli failures --limit 10", "revit-cli failures --json"},
+		true,
+		func(baseURL string, httpClient *http.Client) abstractions.CliCommand {
+			return builtin.FailuresHandler{BaseURL: baseURL, Client: httpClient}
+		},
+	))
+
+	root.AddCommand(newBuiltinCmd(
 		"commands [--refresh]", "List all commands (with cache)",
 		[]string{"revit-cli commands", "revit-cli commands --refresh"},
 		true,
