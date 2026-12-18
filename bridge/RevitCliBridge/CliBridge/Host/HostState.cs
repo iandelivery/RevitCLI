@@ -84,6 +84,12 @@ namespace RevitCliBridge.Host
 
         private const int MissingTicksBeforeGone = 2;
 
+        /// <summary>
+        /// Ticks a dialog named by the event alone survives without a
+        /// window: three seconds at the probe's 250 ms tick.
+        /// </summary>
+        private const int EventGraceTicks = 12;
+
         private readonly Func<string, string, bool> _isExcluded;
         private DialogInfo? _dialog;
         private int _missingTicks;
@@ -121,10 +127,12 @@ namespace RevitCliBridge.Host
 
         /// <summary>
         /// The probe's sighting of one tick. <paramref name="candidates"/>
-        /// are the visible top-level windows of the Revit process other
-        /// than the main window, newest sighting first. The first one that
-        /// is not excluded is the dialog. An open dialog the probe no
-        /// longer sees is kept for one more tick, then cleared.
+        /// are the windows that may be the dialog, topmost first. The first
+        /// one that is not excluded is the dialog. An open dialog the probe
+        /// no longer sees is kept for one more tick, then cleared; a dialog
+        /// only the event has named, so without a window yet, is kept for
+        /// <see cref="EventGraceTicks"/> ticks, because the event fires
+        /// before the window exists.
         /// </summary>
         public DialogInfo? OnProbe(IEnumerable<WindowSighting> candidates, string? inCommand)
         {
@@ -137,7 +145,7 @@ namespace RevitCliBridge.Host
                 {
                     _dialog!.Hwnd = candidate.Hwnd;
                     _dialog.Title = candidate.Title;
-                    _dialog.Text = candidate.Text;
+                    if (!string.IsNullOrEmpty(candidate.Text)) _dialog.Text = candidate.Text;
                     _dialog.Buttons = candidate.Buttons;
                 }
                 else
@@ -160,7 +168,8 @@ namespace RevitCliBridge.Host
             if (!seen && _dialog is not null)
             {
                 _missingTicks++;
-                if (_missingTicks >= MissingTicksBeforeGone) _dialog = null;
+                int limit = _dialog.Hwnd == 0 ? EventGraceTicks : MissingTicksBeforeGone;
+                if (_missingTicks >= limit) _dialog = null;
             }
             return _dialog;
         }

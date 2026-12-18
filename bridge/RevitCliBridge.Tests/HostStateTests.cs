@@ -76,6 +76,30 @@ namespace RevitCliBridge.Tests
             Assert.Equal("Second", dialog.Title);
         }
 
+        [Fact]
+        public void OnProbe_AnEventOnlyDialogSurvivesElevenEmptyTicks_NotTwelve()
+        {
+            var tracker = new DialogTracker();
+            tracker.OnEvent("TaskDialog_1", "Overwrite?", null);
+
+            for (int i = 0; i < 11; i++)
+                Assert.NotNull(tracker.OnProbe(Array.Empty<WindowSighting>(), null));
+            Assert.Null(tracker.OnProbe(Array.Empty<WindowSighting>(), null));
+        }
+
+        [Fact]
+        public void OnProbe_TheProbeTextReplacesTheEventText_OnlyWhenItHasOne()
+        {
+            var tracker = new DialogTracker();
+            tracker.OnEvent("TaskDialog_1", "Overwrite?", null);
+
+            var dialog = tracker.OnProbe(new[] { new WindowSighting(9, "#32770", "Revit", "", Array.Empty<string>()) }, null);
+            Assert.Equal("Overwrite?", dialog!.Text);
+
+            dialog = tracker.OnProbe(new[] { new WindowSighting(9, "#32770", "Revit", "Read from the window", Array.Empty<string>()) }, null);
+            Assert.Equal("Read from the window", dialog!.Text);
+        }
+
         [Theory]
         [InlineData("Delete", true)]
         [InlineData("Yes, overwrite it", true)]
