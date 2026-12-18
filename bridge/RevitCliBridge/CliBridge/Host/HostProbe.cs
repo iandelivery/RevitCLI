@@ -29,6 +29,7 @@ namespace RevitCliBridge.Host
         private const int MinDialogWidth = 100;
         private const int MinDialogHeight = 60;
         private const int MaxTextChars = 2048;
+        private const int MinimizedWindowLeft = -30000;
 
         private readonly uint _processId;
         private long _mainWindow;
@@ -85,8 +86,8 @@ namespace RevitCliBridge.Host
 
         /// <summary>
         /// The largest visible top-level window of the process without an
-        /// owner, kept while the handle lives. A minimized window keeps
-        /// its place, because its rectangle shrinks to nothing.
+        /// owner, kept while the handle lives. A minimized window is
+        /// skipped, because its rectangle shrinks to nothing.
         /// </summary>
         private long ResolveMainWindow()
         {
@@ -98,10 +99,10 @@ namespace RevitCliBridge.Host
             long bestArea = 0;
             EnumWindows((hwnd, _) =>
             {
-                if (GetWindowThreadProcessId(hwnd, out uint owner) == 0 || owner != _processId) return true;
+                if (GetWindowThreadProcessId(hwnd, out uint pid) == 0 || pid != _processId) return true;
                 if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return true;
                 if (!GetWindowRect(hwnd, out RECT rect)) return true;
-                if (rect.Left <= -30000) return true;
+                if (rect.Left <= MinimizedWindowLeft) return true;
                 long area = (long)Math.Max(0, rect.Right - rect.Left) * Math.Max(0, rect.Bottom - rect.Top);
                 if (area > bestArea)
                 {

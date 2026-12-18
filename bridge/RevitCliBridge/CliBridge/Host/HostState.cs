@@ -174,6 +174,21 @@ namespace RevitCliBridge.Host
         }
 
         /// <summary>
+        /// The main window is disabled, so a modal dialog is up, but the
+        /// probe found no window for it. Keeps the dialog open, or opens
+        /// one without a window, so the state still says a person is needed.
+        /// </summary>
+        public DialogInfo OnUnreadable(string? inCommand)
+        {
+            if (_dialog is null)
+            {
+                _dialog = new DialogInfo { Source = "probe", InCommand = inCommand };
+            }
+            _missingTicks = 0;
+            return _dialog;
+        }
+
+        /// <summary>
         /// True when the button caption names a destructive answer.
         /// </summary>
         public static bool IsDestructive(string caption)
