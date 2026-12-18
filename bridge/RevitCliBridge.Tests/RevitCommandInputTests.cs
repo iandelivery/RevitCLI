@@ -24,5 +24,24 @@ namespace RevitCliBridge.Tests
             Assert.Equal(30, input.TimeoutSeconds);
             Assert.True(input.Async);
         }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData(1)]
+        [InlineData(180)]
+        public void TimeoutSecondsError_AbsentOrPositive_ReturnsNull(int? seconds)
+        {
+            Assert.Null(new RevitCommandInput { TimeoutSeconds = seconds }.TimeoutSecondsError());
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public void TimeoutSecondsError_ZeroOrNegative_NamesTheField(int? seconds)
+        {
+            var error = new RevitCommandInput { TimeoutSeconds = seconds }.TimeoutSecondsError();
+
+            Assert.Equal("Invalid request: 'timeout_seconds' must be greater than 0.", error);
+        }
     }
 }

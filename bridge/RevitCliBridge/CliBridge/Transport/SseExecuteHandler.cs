@@ -64,11 +64,11 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
-            if (input.TimeoutSeconds < 0)
+            if (input.TimeoutSecondsError() is string timeoutError)
             {
                 response.StatusCode = 400;
                 await HttpIo.WriteJsonResponseAsync(response,
-                    CommandResponse.Error(input.TaskId, "Invalid request: 'timeout_seconds' must be 0 or more."));
+                    CommandResponse.Error(input.TaskId, timeoutError));
                 return;
             }
 
