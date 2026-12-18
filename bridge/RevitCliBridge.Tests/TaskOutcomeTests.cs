@@ -157,5 +157,15 @@ namespace RevitCliBridge.Tests
             Assert.DoesNotContain("\"outcome\"", JsonConvert.SerializeObject(pending));
             Assert.Contains("\"outcome\":\"applied\"", JsonConvert.SerializeObject(completed));
         }
+
+        [Theory]
+        [InlineData("rolled_back", TaskOutcome.RolledBack)]
+        [InlineData("not_started", TaskOutcome.NotStarted)]
+        [InlineData(null, TaskOutcome.Unknown)]
+        [InlineData("something else", TaskOutcome.Unknown)]
+        public void ToTaskOutcome_MapsTheWireName_OrAnswersUnknown(string? wire, TaskOutcome expected)
+        {
+            Assert.Equal(expected, wire.ToTaskOutcome());
+        }
     }
 }

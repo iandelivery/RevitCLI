@@ -39,7 +39,8 @@ namespace RevitCliBridge.Tasks
                 {
                     resultJson = CommandRouter.Execute(app, queuedCommand);
                     if (CommandResponse.IsError(resultJson))
-                        TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson, TaskOutcome.Unknown);
+                        TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson,
+                            CommandResponse.OutcomeOf(resultJson).ToTaskOutcome());
                     else
                         TaskRegistry.SetCompleted(queuedCommand.TaskId, resultJson);
                 }

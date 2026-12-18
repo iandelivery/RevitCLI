@@ -26,6 +26,18 @@ namespace RevitCliBridge.Abstractions
         public string? ErrorDetails { get; set; }
 
         /// <summary>
+        /// What happened to the model for an error, in the task's naming:
+        /// <see cref="OutcomeRolledBack"/> when warning_policy=rollback rolled
+        /// the transaction back, <see cref="OutcomeNotStarted"/> when the bridge
+        /// refused before the handler ran. Absent when the bridge cannot tell.
+        /// </summary>
+        [JsonProperty("outcome", NullValueHandling = NullValueHandling.Ignore)]
+        public string? Outcome { get; set; }
+
+        public const string OutcomeRolledBack = "rolled_back";
+        public const string OutcomeNotStarted = "not_started";
+
+        /// <summary>
         /// Descriptions of the Revit errors the failure preprocessor
         /// resolved during the transaction. Serialized only when at least
         /// one error was resolved, so clean responses keep their shape.
@@ -112,8 +124,10 @@ namespace RevitCliBridge.Abstractions
         public static CommandResponse RolledBackByPolicy(string taskId, IReadOnlyList<string> failures)
         {
             var texts = failures.Distinct().ToList();
-            return Error(taskId,
+            var response = Error(taskId,
                 $"Rolled back by warning_policy=rollback: {texts.Count} warning(s): {string.Join(" | ", texts)}");
+            response.Outcome = OutcomeRolledBack;
+            return response;
         }
 
         /// <summary>
@@ -158,7 +172,8 @@ namespace RevitCliBridge.Abstractions
             {
                 TaskId = taskId, Status = "error",
                 Message = ErrorSanitizer.Sanitize(message),
-                Rejection = rejection
+                Rejection = rejection,
+                Outcome = OutcomeNotStarted
             };
 
         /// <summary>
@@ -175,6 +190,7 @@ namespace RevitCliBridge.Abstractions
                 Message = title is null
                     ? $"Document mismatch: expected '{expected}', but no document is open."
                     : $"Document mismatch: expected '{expected}', but the active document is '{title}' ({path}). Pass the title or path from document_info.",
+                Outcome = OutcomeNotStarted,
                 DocumentMismatch = new DocumentMismatchInfo(expected, title, path)
             };
 
@@ -206,6 +222,23 @@ namespace RevitCliBridge.Abstractions
             try
             {
                 return (string?)JObject.Parse(json)?["message"];
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The top-level <c>outcome</c> of serialized response text, or null
+        /// when the text is not a JSON object, names no <c>outcome</c>, or
+        /// holds a JSON null there. Never throws.
+        /// </summary>
+        public static string? OutcomeOf(string json)
+        {
+            try
+            {
+                return (string?)JObject.Parse(json)?["outcome"];
             }
             catch
             {

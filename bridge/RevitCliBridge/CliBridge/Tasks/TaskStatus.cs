@@ -50,5 +50,16 @@ namespace RevitCliBridge.Tasks
             TaskOutcome.NotStarted => "not_started",
             _ => outcome.ToString().ToLowerInvariant()
         };
+
+        /// <summary>
+        /// The task outcome a response's <c>outcome</c> names, or unknown
+        /// when the response names none or an unknown one.
+        /// </summary>
+        public static TaskOutcome ToTaskOutcome(this string? outcome) => outcome switch
+        {
+            Abstractions.CommandResponse.OutcomeRolledBack => TaskOutcome.RolledBack,
+            Abstractions.CommandResponse.OutcomeNotStarted => TaskOutcome.NotStarted,
+            _ => TaskOutcome.Unknown
+        };
     }
 }

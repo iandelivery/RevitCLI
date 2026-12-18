@@ -178,8 +178,10 @@ namespace RevitCliBridge
             {
                 if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
                 {
-                    resultJson = CommandResponse.Error(queuedCommand.TaskId,
-                        $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.").ToJson();
+                    var blocked = CommandResponse.Error(queuedCommand.TaskId,
+                        $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.");
+                    blocked.Outcome = CommandResponse.OutcomeNotStarted;
+                    resultJson = blocked.ToJson();
                 }
                 else
                 {

@@ -486,5 +486,37 @@ namespace RevitCliBridge.Tests
             Assert.Equal(json, CommandResponse.ApplyWarningPolicy(json, new List<string>()));
             Assert.Equal("not json", CommandResponse.ApplyWarningPolicy("not json", new List<string> { "Room Not Enclosed" }));
         }
+
+        [Fact]
+        public void RolledBackByPolicy_CarriesOutcomeRolledBack()
+        {
+            var response = CommandResponse.RolledBackByPolicy("t", new List<string> { "Room Not Enclosed" });
+
+            Assert.Equal(CommandResponse.OutcomeRolledBack, response.Outcome);
+            Assert.Equal(CommandResponse.OutcomeRolledBack, CommandResponse.OutcomeOf(response.ToJson()));
+        }
+
+        [Fact]
+        public void ApplyWarningPolicy_ResultCarriesOutcomeRolledBack()
+        {
+            var rewritten = CommandResponse.ApplyWarningPolicy(
+                "{\"task_id\":\"t\",\"status\":\"success\",\"message\":\"ok\"}", new List<string> { "Room Not Enclosed" });
+
+            Assert.Equal(CommandResponse.OutcomeRolledBack, CommandResponse.OutcomeOf(rewritten));
+        }
+
+        [Fact]
+        public void OutcomeOf_ReturnsNullWhenAbsentOrNotJson()
+        {
+            Assert.Null(CommandResponse.OutcomeOf("{\"task_id\":\"t\",\"status\":\"error\",\"message\":\"x\"}"));
+            Assert.Null(CommandResponse.OutcomeOf("not json"));
+        }
+
+        [Fact]
+        public void DocumentMismatched_CarriesOutcomeNotStarted()
+        {
+            Assert.Equal(CommandResponse.OutcomeNotStarted,
+                CommandResponse.DocumentMismatched("t", "rac_basic", "other", "p").Outcome);
+        }
     }
 }
