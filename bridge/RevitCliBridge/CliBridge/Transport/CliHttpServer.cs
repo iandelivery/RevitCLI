@@ -362,8 +362,18 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
-            var taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command);
-            taskInfo.RequestId = requestId;
+            TaskInfo taskInfo;
+            try
+            {
+                taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command, requestId, input.DryRun);
+            }
+            catch (TaskRegistry.LedgerWriteException)
+            {
+                response.StatusCode = 503;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, "The operation ledger could not record the task. Nothing was run. Try again."));
+                return;
+            }
 
             int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
             taskInfo.ArmDeadline(timeoutSeconds,

@@ -81,6 +81,26 @@ namespace RevitCliBridge
         }
 
         /// <summary>
+        /// Writes the line of a transition the task just accepted, before
+        /// the task reports it. Called on the thread that holds the task's
+        /// lock. The command already ran, so a failed write is logged and
+        /// the task still reports. Only the arrival line refuses the task.
+        /// </summary>
+        public void RecordTransition(TaskInfo task, CliTaskStatus status, TaskOutcome? outcome)
+        {
+            try
+            {
+                Append(OperationLine.Transition(task.TaskId, task.RequestId, task.Command,
+                    status, outcome, task.DryRun, task.DocumentTitle, task.Receipt));
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException)
+            {
+                CliLogger.Error("operation_ledger_write_failed",
+                    ("task_id", task.TaskId), ("status", status.ToWire()), ("error", ex.Message));
+            }
+        }
+
+        /// <summary>
         /// Every line that carries <paramref name="requestId"/>, newest
         /// first. Blank and unparsable lines are skipped, and so is a last
         /// line that has no line break yet.
@@ -91,6 +111,28 @@ namespace RevitCliBridge
             return ReadCompleteLinesLastToFirst()
                 .Where(line => line.RequestId == requestId)
                 .ToList();
+        }
+
+        /// <summary>
+        /// The task the newest line of <paramref name="requestId"/> describes,
+        /// for a registry that lost it to a restart, or null when the ledger
+        /// holds no line for the request. A task the ledger left open reads
+        /// as lost with outcome unknown and an error result that says so. A
+        /// task that ended keeps its recorded status and outcome, and no
+        /// late outcome, which the ledger does not record.
+        /// </summary>
+        public TaskInfo? RebuildTask(string requestId)
+        {
+            var lines = QueryByRequestId(requestId);
+            if (lines.Count == 0) return null;
+            var newest = lines[0];
+            var status = newest.StatusAfterRestart();
+            var outcome = newest.OutcomeAfterRestart();
+            var result = status == CliTaskStatus.Lost
+                ? Abstractions.CommandResponse.Error(newest.TaskId,
+                    "Revit restarted while the command was open. Its outcome is unknown.").ToJson()
+                : null;
+            return TaskInfo.FromLedger(newest, status, outcome, result);
         }
 
         /// <summary>

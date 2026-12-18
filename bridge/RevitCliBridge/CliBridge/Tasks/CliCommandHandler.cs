@@ -24,6 +24,10 @@ namespace RevitCliBridge.Tasks
                     continue;
                 }
 
+                var task = TaskRegistry.GetTask(queuedCommand.TaskId);
+                if (task != null)
+                    task.DocumentTitle = app.ActiveUIDocument?.Document?.Title;
+
                 if (!TaskRegistry.SetRunning(queuedCommand.TaskId))
                 {
                     CliLogger.Warn($"skipped_terminal_task",

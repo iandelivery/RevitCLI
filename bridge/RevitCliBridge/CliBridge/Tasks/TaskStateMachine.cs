@@ -112,7 +112,8 @@ namespace RevitCliBridge.Tasks
                     new { task_id = task.TaskId, status = "completed", result = SafeParseJson(resultJson) },
                     TaskOutcome.Applied))
             {
-                task.SetLateOutcome(LateJson("completed", resultJson, TaskOutcome.Applied));
+                task.SetLateOutcome(LateJson("completed", resultJson, TaskOutcome.Applied),
+                    CliTaskStatus.Completed, TaskOutcome.Applied);
                 return;
             }
 
@@ -134,7 +135,7 @@ namespace RevitCliBridge.Tasks
             if (!task.TrySetStatus(CliTaskStatus.Failed, "failed",
                     new { task_id = task.TaskId, status = "failed", result = SafeParseJson(errorJson) }, outcome))
             {
-                task.SetLateOutcome(LateJson("failed", errorJson, outcome));
+                task.SetLateOutcome(LateJson("failed", errorJson, outcome), CliTaskStatus.Failed, outcome);
                 return;
             }
 
@@ -194,7 +195,7 @@ namespace RevitCliBridge.Tasks
         {
             if (task is null) return;
             task.SetLateOutcome("{\"status\":\"skipped\",\"outcome\":\"not_started\",\"message\":\"skipped, never started\"}",
-                releaseRequestId: true);
+                null, null, releaseRequestId: true);
         }
 
         /// <summary>
