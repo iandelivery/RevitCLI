@@ -32,8 +32,8 @@
   (`--expect-document`, `CommandRouter.cs:147-154`), the
   `require_expected_document` refusal (`CommandRouter.cs:156-166`,
   PR #289), the read-only block
-  (`CommandRouter.cs:179-183`; both live 2026-12-14), the
-  `warning_policy=rollback` rewrite (`CommandRouter.cs:209`, PR #299:
+  (`CommandRouter.cs:179-185`; both live 2026-12-14), the
+  `warning_policy=rollback` rewrite (`CommandRouter.cs:211`, PR #299:
   live 2026-12-14, `--units length=ft` on a rolled-back `create_wall`
   answers exit 4 with no `units` key), and any exception
   thrown out of a handler (all built outside `UnitsContext.Finish`; the

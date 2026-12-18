@@ -54,7 +54,12 @@ a 2D view.`). The policies are:
 Every refusal in this table, and both resolution failures (unknown id,
 no active view), carries a `rejection` object next to `message` (issue
 #146): `{kind, reason, policy, view_type?, view_id?,
-eligible_view_types[]}`, enums as strings, exit code 4 for every kind.
+eligible_view_types[]}`, enums as strings, exit code 4 for every kind,
+and since PR #333 a top-level `outcome:"not_started"` beside them —
+`HandlerUtilities.ViewRejected` builds every one
+(`HandlerUtilities.cs:206-225`, `CommandResponse.cs:170-177`; live
+2026-12-18 for a 3D `create_text_note`: `Product/ThreeD` plus the
+outcome, the `units` echo intact).
 The resolver has only those two failures, `NotFound` and `NoActiveView`
 (`HandlerUtilities.cs:116-150`, the failures at 133 and 143, source-read).
 A template id is not a
@@ -129,8 +134,12 @@ there was not driven.
   exit 4 `'loops' must be an array of loops.` (live 2026-12-06; unlike
   `views`/`moves`, `loops` declares no nested properties for the units
   middleware to parse — sheet-viewports.md); use `raw -j`. The loop
-  refusal texts sit at `CreateFilledRegionHandler.cs:49,60,129`
-  (source-read 2026-12-17).
+  refusal texts sit in `TryParseLoops`,
+  `CreateFilledRegionHandler.cs:108-151` (`'loops' must be an array of
+  loops.`, `Loop N holds a point that is not an [x, y, z] array.`,
+  `Each loop needs at least three points. Loop N has K.`,
+  `'loops' must hold at least one loop.`; source-read 2026-12-18 —
+  `:49` and `:60` are the type errors).
 - `create_spot_elevation --view_id --element_id [--x --y --leader
   --bend_x/y/z --end_x/y/z]` → `{spot_id,element_id,elevation,
   value_string,leader,view_id,x,y,z,dry_run}`; the point is the centre of
@@ -204,13 +213,14 @@ there was not driven.
   (live 2026-12-13), and real runs carry no field. Unknown
   ids in `element_ids` are dropped silently — one valid
   + one missing answers `Hidden 1 element(s)`, only-missing answers exit
-  4 `No valid elements found.` (live 2026-12-10); an EMPTY `element_ids`
-  answers the same `No valid elements found.` error
-  (`HideElementsHandler.cs:60-62`, source-read 2026-12-17). The
+  4 `No valid elements found.` (live 2026-12-10); an EMPTY or absent
+  `element_ids` answers `Missing required parameter: element_ids.`
+  instead, before the view gate (`HideElementsHandler.cs:35-37`,
+  source-read 2026-12-18). The
   target view itself in `element_ids` → `View 'X' (id) cannot hide
   itself; remove it from element_ids.` — the text is per-action, so
-  unhide answers `cannot unhide itself` (`HideElementsHandler.cs:35-37`,
-  source-read 2026-12-17). See view-commands.md.
+  unhide answers `cannot unhide itself` (`HideElementsHandler.cs:60-62`,
+  source-read 2026-12-18). See view-commands.md.
 - Re-guarded older commands — `isolate_elements --view_id <sheet>`
   works ("Isolated 1 element(s) in view 'Plans'."), a schedule is
   refused with the generic `cannot carry this operation` text
@@ -239,6 +249,14 @@ there was not driven.
   `IsHidden` read is false after the dry-run hide and true after a real
   one). `clear_temporary_isolate` has no dry run at all; the
   client refuses the flag before any /api/execute call (bullet above).
+  Since PR #332 `DryRunTransaction.Commit()` throws unless
+  `Transaction.Commit()` left the status Committed
+  (`DryRunTransaction.cs:59-68`), except a rollback that
+  `warning_policy=rollback` asked for; a real run Revit leaves
+  uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
+  transaction '<name>' as <status> after Commit, so nothing was
+  committed.` (`CommandRouter.cs:192-204`; source-read — no drive
+  reproduced a non-Committed status).
 
 ## How to get to it (user POV)
 
@@ -390,7 +408,9 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   resolved_error_texts=…` (#293) and `rollback_failures=N
   rollback_texts=…` (#299). Under `warning_policy=rollback` a warned
   write loses its success: exit 4 `Rolled back by warning_policy=rollback:
-  N warning(s): <texts>`, no data, the transaction rolled back, the log
+  N warning(s): <texts>` with top-level `outcome:"rolled_back"`
+  (`CommandResponse.cs:124-131`; live 2026-12-18), no data, the
+  transaction rolled back, the log
   line `status=error … rollback_failures=1` (auth-and-config.md);
   `--dry-run` never reached the policy in any drive (observed both
   2026-12-14 and 2026-12-15) — emergent Revit behavior on the rollback

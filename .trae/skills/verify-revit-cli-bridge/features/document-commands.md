@@ -115,8 +115,12 @@
   overlap. …` in 768 ms with no `element_id` and the wall count
   unchanged; a clean wall committed; the same wall with `--dry-run`
   answered the dry-run success (rollback precedes warning posting —
-  `DryRunTransaction.cs:49-53` — an ordering fact, not a dry-run guard
-  in the response layer, `CommandResponse.cs:126-141`).
+  `DryRunTransaction.cs:53-57` — an ordering fact, not a dry-run guard
+  in the response layer, `CommandResponse.cs:140-155`). The rollback
+  error also carries top-level `outcome:"rolled_back"`
+  (`CommandResponse.cs:124-131`; live 2026-12-18: exit 4, the wall count
+  unchanged, and `failures --outcome rolled_back --json` lists the
+  record).
 - `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
   (batch in ONE transaction; `height` optional per entry, same rule as
   `create_wall` — live 2026-12-08: entry `height 2000` → `max_z 2000`,
@@ -140,7 +144,18 @@
   `[DRY-RUN] … rolled back.` message and a dangling id echo —
   PR #179/#180 build the result before the rollback) and the element
   must NOT exist afterwards. `create_walls` is the exception: its
-  response is word-for-word the real-run one (see its bullet). On a
+  response is word-for-word the real-run one (see its bullet).
+  `DryRunTransaction.Commit()` throws unless `Transaction.Commit()` left
+  the status Committed (`DryRunTransaction.cs:59-68`), except a RolledBack
+  status that `warning_policy=rollback` asked for — the preprocessor
+  recorded its failures and the router reports them (`:63-65`). The
+  router wraps the throw as exit 4 `Command '<cmd>' failed: Revit
+  reports transaction '<name>' as <status> after Commit, so nothing was
+  committed.` (`CommandRouter.cs:192-204`; source-read since PR #332 —
+  no drive reproduced a non-Committed status). `Dispose()` rolls back
+  only a started, open transaction and logs a throwing `RollBack()` as
+  `dry_run_transaction_rollback_failed` (`DryRunTransaction.cs:141-156`).
+  On a
   command that does not support it the client exits 1 first (`Error:
   command 'undo' does not support --dry-run`, PR #168); the bridge's own
   refusal is reachable only through `raw -j`.
@@ -220,7 +235,9 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   matches neither the active document's title nor its path: exit 4,
   message `Document mismatch: expected '<x>', but the active document is
   '<title>' (<path>). Pass the title or path from document_info.` plus a
-  structured `document_mismatch{expected,actual_title,actual_path}` —
+  structured `document_mismatch{expected,actual_title,actual_path}` and
+  top-level `outcome:"not_started"` (`CommandResponse.cs:186-195`; live
+  2026-12-18) —
   these paths are NOT sanitized (built directly, not via Error). No
   document open + a set expectation → "…but no document is open." Opt-in:
   absent/blank matches everything — under the default

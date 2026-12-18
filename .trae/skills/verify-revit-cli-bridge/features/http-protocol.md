@@ -44,10 +44,16 @@
   (live 2026-12-13). Member binding is case-insensitive, so top-level
   `DRY_RUN` still means the dry-run flag (live 2026-12-13 on SSE: ping
   answers the does-not-support failure, which only a bound flag
-  reaches), while the parameters-level check is exact-match. Both
+  reaches), while the parameters-level check is exact-match. A
+  `timeout_seconds` of 0 or less answers 400 `{task_id,status:"error",
+  message:"Invalid request: 'timeout_seconds' must be greater than 0."}`
+  on the sync and the SSE path alike (PR #332;
+  `RevitCommandInput.cs:46-49`, checked at `CliHttpServer.cs:337-343`
+  and `SseExecuteHandler.cs:69-75`; live 2026-12-18: no frames, and the
+  body's `task_id` answered 404). All three
   refusals run before dedup and before the SSE headers, so they are
   plain JSON with zero frames, no task, and a retry with the same
-  `X-Request-Id` submits fresh (live 2026-12-13).
+  `X-Request-Id` submits fresh (live 2026-12-13 and 2026-12-18).
 - Paging outcome (PRs #254-#257 and #260) — 23 commands take `limit` (1 to
   5000) and `offset` (0 or more) and answer
   `{count,total_count,offset,limit,has_more,<items>}`. A value outside
@@ -63,9 +69,17 @@
   answers `has_more:true` (auth-and-config.md).
 - Rollback outcome (PR #299) — under `warning_policy: "rollback"` a
   write Revit warned about answers `status:"error"` with
-  `Rolled back by warning_policy=rollback: N warning(s): <texts>`, no
+  `Rolled back by warning_policy=rollback: N warning(s): <texts>` and
+  `outcome:"rolled_back"` (`CommandResponse.cs:124-131`), no
   `data`, no `units` echo (the router builds it after the handler), sync
-  HTTP 500, client exit 4, booked as an error (auth-and-config.md).
+  HTTP 500, client exit 4, booked as an error (auth-and-config.md). The
+  refusals that stop a command before its handler ran — the read-only
+  block (`CommandRouter.cs:179-185`), a view policy rejection
+  (`CommandResponse.cs:170-177`) and a document mismatch
+  (`CommandResponse.cs:186-195`) — carry `outcome:"not_started"` (PR
+  #333; live 2026-12-18: exit 4 each, the task rows read the same
+  outcome). An error that names none reads `unknown` on the task
+  (sse-and-tasks.md).
 - Read-only shapes — `/api/status`
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,
@@ -97,13 +111,19 @@
   is now available."); missing body → 400 `Request body must contain
   'enabled' field.` and a non-bool → 400 `'enabled' must be a boolean
   (true/false).` — the identical two messages on both toggles (live
-  2026-12-15; source `CliHttpServer.cs:641-697,702-758`). Task surfaces:
+  2026-12-15; source `CliHttpServer.cs:645-701,706-762`). Task surfaces:
   `GET /api/task` lists the newest 50 and `GET /api/task?request_id=`
-  looks one task up — both Bearer-gated (shapes in sse-and-tasks.md).
+  looks one task up — both Bearer-gated (shapes in sse-and-tasks.md);
+  both payloads carry `outcome` once the task ends or times out, the
+  list rows too (`CliHttpServer.cs:517-518,569`; live 2026-12-18).
   The dedup lookup precedes the queue-full check on BOTH execute paths
-  (`CliHttpServer.cs:345/357`, `SseExecuteHandler.cs:75/85`), so a same
+  (`CliHttpServer.cs:345/357`, `SseExecuteHandler.cs:77/87`), so a same
   `X-Request-Id` retry during a queue-full window replays the original
-  task instead of answering 429 (source-read 2026-12-15). See
+  task instead of answering 429 (source-read 2026-12-15). A pending
+  task that times out releases its request id at once
+  (`TaskStateMachine.cs:164`): `GET /api/task?request_id=<id>` answers
+  404 right after the deadline and a resend runs as a new task, while a
+  completed or failed task keeps its id (live 2026-12-18). See
   auth-and-config.md for the gate the lock drives.
 - Failure journal — `GET /api/failures[?since=<RFC 3339 with
   offset>&command=<name>&outcome=<committed|rolled_back|dry_run|failed>
@@ -156,6 +176,8 @@ $A = @("-H","Authorization: Bearer $key")
 & curl.exe -s -o NUL -w "%{http_code}`n" "$B/"                           # 404 (non-/api, no auth gate)
 & curl.exe -s -o NUL -w "%{http_code}`n" -X POST @A -d '' "$B/api/commands"   # 404 (method mismatch; -d '' sends Content-Length: 0)
 & curl.exe -s -X POST @A "$B/api/execute" -d '{}'                        # 400 task_id "unknown"
+'{"command":"ping","timeout_seconds":0}' | Set-Content "$env:TEMP\t0.json" -NoNewline
+& curl.exe -s -w " -> %{http_code}`n" -X POST @A -H "Content-Type: application/json" --data-binary "@$env:TEMP\t0.json" "$B/api/execute"   # 400 "Invalid request: 'timeout_seconds' must be greater than 0.", no task (live 2026-12-18)
 [IO.File]::WriteAllBytes("$env:TEMP\big.bin",[byte[]]::new(10485761))
 & curl.exe -s -o NUL -w "%{http_code}`n" -X POST @A -H "Content-Type: application/json" --data-binary "@$env:TEMP\big.bin" "$B/api/execute"   # 413
 ```
@@ -176,12 +198,14 @@ $A = @("-H","Authorization: Bearer $key")
   the JSON to a file and pass `--data-binary "@$file"` / `(Get-Content
   $file -Raw)` as ONE token.
 - `curl.exe -N` on the SSE route stays attached after the terminal frame
-  (http.sys keeps the stream open until the client closes) — always add
+  — the bridge keeps the stream open, not http.sys: the SSE branch marks
+  the response handled and the request epilogue skips `Response.Close`
+  (`CliHttpServer.cs:187-192,290-296`) — so always add
   `--max-time 4` to raw SSE probes.
 - `X-Request-Id` is echoed on every response (from header or minted) —
   useful to correlate client transcripts with the daily bridge log
   `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_<yyyy-MM-dd>.log`
-  (`CliLogger.cs:138`; `bridge-log.txt` is only the evidence copy name,
+  (`CliLogger.cs:146`; `bridge-log.txt` is only the evidence copy name,
   live 2026-12-13).
 - The listener binds BOTH `localhost` and `127.0.0.1` prefixes; either
   spelling works.

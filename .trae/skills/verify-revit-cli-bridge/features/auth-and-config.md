@@ -41,7 +41,14 @@
   the restart-only set below), `enabled` true, `port` 5000, `auto_port`
   true,
   `default_timeout_seconds` 180 (`CliBridgeConfig.cs:53-56`; a request may
-  still override it per command with its `timeout_seconds` field),
+  override it per command with its `timeout_seconds` field, and a value
+  of 0 or less answers 400 `Invalid request: 'timeout_seconds' must be
+  greater than 0.` before any task exists, `RevitCommandInput.cs:46-49`;
+  a `default_timeout_seconds` of 0 in the config is NOT refused: every
+  request without its own field then times out at once — live
+  2026-12-18, a sync `ping` answered HTTP 200 `{status:"error",
+  message:"Revit API execution timed out."}` and its request id was
+  released, `CliHttpServer.cs:368-370`, `TaskStateMachine.cs:158-164`),
   `max_command_queue_size` 100 (→ 429), `task_retention_seconds` 900
   (completed tasks only; failed/timeout retention is fixed 3600 s),
   `allow_raw_execution` true, `read_only` false,
@@ -55,7 +62,7 @@
   is busy too the listener binds a random EPHEMERAL port
   (`PortAllocator.cs:58-66`) — the final tier of the chain. The deployed
   base port is `5000+(year-2018)*10+1`
-  (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:125-132`,
+  (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:153-160`,
   formula at `PortAllocator.cs:25-28`, range scan
   `PortAllocator.cs:37-56`). The config HOT-RELOADS: a FileSystemWatcher
   detector with a 250 ms trailing debounce
@@ -81,12 +88,13 @@
   `overrides=allow_raw_execution,read_only` on every reload line until
   the settings window's Reset-to-default cleared the list. The instance
   registry keeps the START-TIME `default_timeout_seconds`
-  (`CliBridgeStateManager.cs:213`): reloads do not republish it, so a
+  (`CliBridgeStateManager.cs:214`): reloads do not republish it, so a
   client started later still waits per the value from bridge start
   (live 2026-12-16: registry stayed 180 across 100 and 150 reloads). No
   environment variable overrides any bridge key: the bridge reads only
   `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, all for the
-  instances folder (`InstanceRegistry.cs:196-214`).
+  instances folder (`CliBridge\CliDataDirectory.cs:25-55`, reached from
+  `InstanceRegistry.cs:193-194`).
 - Config validation. Three keys are normalized at load
   (`CliBridgeConfig.cs:306-335`, PRs #290 and #299), each with a WARN line
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
@@ -110,8 +118,8 @@
   `build.ps1:246-253` writes 6, and the client's `configure setup`
   writes 8 (`client\internal\client\builtin\configure.go:517-526`). It
   is documented in `bridge\README.md:59,74`,
-  `bridge\docs\api-reference.md:188,206`, `bridge\docs\commands.md:61`
-  and `bridge\docs\testing.md:43`. Live 2026-12-13: after the
+  `bridge\docs\api-reference.md:311,319`, `bridge\docs\commands.md:61`
+  and `bridge\docs\testing.md:44`. Live 2026-12-13: after the
   feat/240-byte-budget-per-page stack build the deployed file held eight
   keys (`allow_raw_execution`, `api_key`, `auto_port`, `enabled`,
   `max_command_queue_size`, `max_request_body_size_bytes`, `port`,
@@ -160,13 +168,16 @@
   raw-mode). While on, the router refuses EVERY command whose handler
   lacks the `IReadOnlyCommand` marker before any handler runs:
   `Command '<name>' is blocked: the bridge is in read-only mode.`
-  (client exit 4; the refusal journals NOTHING — `handlerRan` false
+  with top-level `outcome:"not_started"` (PR #333; live 2026-12-18 for
+  `execute_raw` and `zoom_to_fit`: exit 4, the task row reading the
+  same outcome); client exit 4; the refusal journals NOTHING —
+  `handlerRan` false
   fails `answeredError`, so `JournalFailure` early-returns,
-  `CommandRouter.cs:223,236-239`; live 2026-12-17: the failures count
+  `CommandRouter.cs:225,238-241`; live 2026-12-17: the failures count
   13→13 across the refusal and only the `command_executed`
   `status=error` line is logged). It is the THIRD gate, after
   `document_mismatch` and `require_expected_document`'s
-  `document_unconfirmed` (`CommandRouter.cs:148-181`): with both keys
+  `document_unconfirmed` (`CommandRouter.cs:147-185`): with both keys
   on, an unpinned write answers the expected_document refusal, and the
   same write pinned with `--expect-document` meets the lock (live
   2026-12-14). 31 read handlers carry the
@@ -207,8 +218,11 @@
   expected_document. Pass --expect-document <title or path> from
   document_info, or set require_expected_document to false.` plus a
   WARN `document_unconfirmed` line; a set expectation that misses answers
-  the `document_mismatch` refusal first. Live 2026-12-14 on a scratch
-  rac copy titled `model`: no-flag `create_wall`, `select_elements
+  the `document_mismatch` refusal first, also with
+  `outcome:"not_started"` (`CommandResponse.cs:186-195`; live
+  2026-12-18: exit 4, `document_mismatch{expected,actual_title,
+  actual_path}` and the outcome on one error). Live 2026-12-14 on a
+  scratch rac copy titled `model`: no-flag `create_wall`, `select_elements
   --limit 1` (its read half has no marker), `doc_close` and
   `execute_raw` were refused (5 `document_unconfirmed` lines with the
   read-only case below), `--expect-document nope.rvt` answered the
@@ -217,7 +231,9 @@
   preprocessor record every failure and roll the transaction back
   instead of deleting the warning: the command answers exit 4 `Rolled
   back by warning_policy=rollback: N warning(s): <texts>` (distinct
-  texts joined with ` | `, an Error-severity text prefixed `Error:`),
+  texts joined with ` | `, an Error-severity text prefixed `Error:`)
+  with top-level `outcome:"rolled_back"` (`CommandResponse.cs:124-131`;
+  live 2026-12-18),
   with no `data`, no `units` echo, HTTP 500 on the sync path, and a
   `command_executed` line with `status=error warnings=0 …
   rollback_failures=N rollback_texts=…`. Live 2026-12-14: `create_wall`
@@ -251,8 +267,9 @@
   skill update'" when the installed copy lags the build);
   `configure port [--json]` prints `5000+(year-2018)*10+1` per version
   with the live port/pid when one is running.
-- Instance directory — C# (`Hosting\InstanceRegistry.cs:186-227`, the
-  `ResolveInstancesDir` method at `:194-227`):
+- Instance directory — C# (`CliBridge\CliDataDirectory.cs:23-56`, the
+  `Resolve` method, reached from `Hosting\InstanceRegistry.cs:193-194`
+  which appends `instances`):
   `REVIT_CLI_DATA_DIR` → `%LOCALAPPDATA%\revit-cli\instances` →
   `%USERPROFILE%\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
   the Go client (`client\internal\client\discovery\cache.go:190-196`
@@ -299,7 +316,7 @@ try {
   Run "junkkey-ping"   ($U + @("ping"))    # exit 2 "Unauthorized. Provide 'Authorization: Bearer <api_key>' header. The API key was rejected. Run 'revit-cli configure setup' to re-sync keys, or restart Revit if you just updated the bridge add-in."
   Run "junkkey-health" ($U + @("health"))  # exit 0
 } finally { [IO.File]::WriteAllBytes($kf, $bk) }
-# the 401 text depends on the path (client\cmd\revit-cli\main.go:370-371; live 2026-12-13): a
+# the 401 text depends on the path (client\cmd\revit-cli\main.go:369-370; live 2026-12-13): a
 # dynamic command with NO cache file -> exit 2 "The bridge at http://localhost:5011 rejected the
 # API key (401). Run 'revit-cli configure setup' to re-sync keys, or restart Revit if you just
 # updated the bridge add-in."; `schema get_views` -> exit 1 "Cannot fetch command schema from bridge."
@@ -321,7 +338,7 @@ Run "ro-query"   ($U + @("read-only"))                                  # {"read
 Run "ro-ping"    ($U + @("ping"))                                       # exit 0 (marker)
 Run "ro-levels"  ($U + @("get_levels"))                                 # exit 0 (marker)
 Run "ro-raw"     ($U + @("execute_raw","--code","return doc.Title;"))   # exit 4 "...is blocked: the bridge is in read-only mode."
-Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13)
+Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13) and carries "outcome": "not_started" (every blocked command, `CommandRouter.cs:183`; live 2026-12-18 on execute_raw and zoom_to_fit)
 Run "ro-health"  — Invoke-RestMethod "$B/api/health"                    # read_only true
 Run "ro-off"     ($U + @("read-only","--disable"))                      # exit 0, "Read-only mode disabled..."
 Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again
@@ -431,6 +448,6 @@ $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
   before blaming the flag.
 - Product doc gaps (outside this skill), both closed by 2026-12-14:
   `bridge\README.md:77` now says a null or empty `api_key` never
-  disables auth, and `bridge\docs\api-reference.md:213-221` describes
+  disables auth, and `bridge\docs\api-reference.md:318-324` describes
   the three normalized keys instead of a range check (PRs #265, #290,
   #299). Both tables list `warning_policy`.

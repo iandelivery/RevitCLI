@@ -7,12 +7,14 @@ the lock except `get_element_boxes` and `get_views`. Both carry
 `IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`,
 `GetViewsHandler.cs:10`), and the schema of `get_element_boxes` shows
 `read_only` true (live 2026-12-13). So the router lets them through
-while the lock is on (`CommandRouter.cs:177-181`; `get_element_boxes`
+while the lock is on (`CommandRouter.cs:179-185`; `get_element_boxes`
 source-read, not driven under the lock; `get_views` shares the branch
 with the `get_*` list commands). No write command here carries it, so
 `set_active_view`,
 `zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
 are refused with exit 4 "…is blocked: the bridge is in read-only mode."
+carrying top-level `outcome:"not_started"` (`CommandRouter.cs:183`; live
+2026-12-18 for `zoom_to_fit`)
 while the lock is on (see auth-and-config.md). `select_elements`
 carries no marker either, so the lock blocks its read half as well as
 its write half (live 2026-12-13: `select_elements --limit 1` and
@@ -103,7 +105,11 @@ schedules and browser rows fall to the generic refusal.
   sibling; `:133` is `TryResolveView`) with a `rejection`
   {kind:"NotFound",reason:"None",policy:"AnyPrintableView"} (live
   2026-12-03; the old `Element with ID N is not a view.` is gone with the
-  guard rework). Template source → `View N is a view template. Pass a
+  guard rework) and top-level `outcome:"not_started"` — every view
+  refusal carries it, since each branch funnels through
+  `CommandResponse.ViewRejected` (`HandlerUtilities.cs:206-225`,
+  `CommandResponse.cs:170-177`; PR #333). Template source → `View N is a
+  view template. Pass a
   view that is not a template.` (the shared TemplateMessage, before the
   cannot-be-duplicated wording); taken name → exit 4
   `Failed to duplicate view: Name must be unique.` followed by
@@ -118,7 +124,9 @@ schedules and browser rows fall to the generic refusal.
   `TryResolveOptionalView` + `AnyPrintableView` (live 2026-12-03):
   template → `View 9599 is a view template. Pass a view that is not a
   template.` with `rejection` {kind:"Product",reason:"Template",
-  view_type:"CeilingPlan",view_id}; missing id → `View with ID N not
+  view_type:"CeilingPlan",view_id} and `outcome:"not_started"` (live
+  2026-12-18: exit 4, the same template 9599); missing id → `View with
+  ID N not
   found.` (kind NotFound); a schedule is REFUSED — `View 'Planting
   Schedule' (Schedule) is not a printable view.`
   {reason:"NotPrintable"} (exit 4, live 2026-12-13 with
@@ -236,7 +244,8 @@ schedules and browser rows fall to the generic refusal.
   file_size,isolated_count,section_box{min_x..max_z}|null}` (section_box
   non-null only on a non-perspective 3D target). Template → `View 9599
   is a view template. Pass a view that is not a template.` with
-  `rejection` {kind:"Product",reason:"Template"} (live 2026-12-03; the
+  `rejection` {kind:"Product",reason:"Template"} and the same top-level
+  `outcome:"not_started"` (live 2026-12-03; the
   old `The specified view is a view template.` is gone); schedule/browser
   → `View 'Planting Schedule' (Schedule) cannot be exported as an
   image.`; sheet → `Snapshot export is not supported on sheet views.`; no
@@ -329,7 +338,10 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
 - Templates fail AT the policy with one shared message (PR #165,
   live 2026-12-03): `View <id> is a view template. Pass a view that is
   not a template.` with `rejection` {kind:"Product",reason:"Template",
-  policy, view_type, view_id}. The old per-command wordings
+  policy, view_type, view_id} and top-level `outcome:"not_started"`, like
+  every other view refusal (`CommandResponse.ViewRejected`,
+  `CommandResponse.cs:170-177`; live 2026-12-18 on `set_active_view`).
+  The old per-command wordings
   (`View with ID 9599 not found.`, `... cannot be activated.`, `The
   specified view is a view template.`) are gone; `View with ID N not
   found.` (kind NotFound) now means the id does not name a View at all.
@@ -407,7 +419,14 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   `toggle_section_box` (`ToggleSectionBoxHandler.cs:47-54`) build
   their data with no dry-run field; the stamp happens above them at
   `BridgeCommandBase.cs:92` (source-read). The pre-#264 claim that
-  `dry_run` appears only for create_view is obsolete. One visible
+  `dry_run` appears only for create_view is obsolete. Since PR #332
+  `DryRunTransaction.Commit()` throws unless `Transaction.Commit()` left
+  the status Committed (`DryRunTransaction.cs:59-68`), except a rollback
+  that `warning_policy=rollback` asked for; a real run Revit leaves
+  uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
+  transaction '<name>' as <status> after Commit, so nothing was
+  committed.` (`CommandRouter.cs:192-204`; source-read — no drive
+  reproduced a non-Committed status). One visible
   effect remains on `duplicate_view
   --dry-run --activate true`: it SKIPS the activation (`didActivate =
   activate && !t.IsDryRun`, `DuplicateViewHandler.cs:104`) and answers
