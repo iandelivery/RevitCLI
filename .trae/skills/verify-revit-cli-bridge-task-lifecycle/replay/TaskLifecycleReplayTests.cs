@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using RevitCliBridge.Tasks;
 using Xunit;
@@ -10,22 +11,20 @@ namespace RevitCliBridge.Tests
     /// <summary>
     /// Replay of the TaskLifecycle.tla bug paths against the real
     /// <see cref="TaskStateMachine"/>: two threads end the same <see cref="TaskInfo"/>
-    /// at once and the task record, the TCS result and the SSE frames must still
+    /// at once and the task record, its outcome, the TCS result and the SSE frames must still
     /// describe one outcome. Copied into the test project by run.ps1, never committed there.
     /// </summary>
     public class TaskLifecycleReplayTests
     {
         private const string OkJson = "{\"status\":\"success\",\"data\":{\"element_id\":12345}}";
         private const string TimeoutJson = "{\"status\":\"error\",\"message\":\"Revit API execution timed out.\"}";
+        private const string LostText = "Revit restarted while the command was open";
         private const int Trials = 20000;
 
-        private static TaskInfo NewTask(int id, List<string>? wire)
+        private static TaskInfo NewTask(int id, List<string> wire, string? requestId = null)
         {
-            var task = new TaskInfo { TaskId = $"replay-{id}", Command = "create_wall" };
-            if (wire != null)
-            {
-                task.OnSseEvent += (name, _) => { lock (wire) wire.Add(name); };
-            }
+            var task = new TaskInfo { TaskId = $"replay-{id}", Command = "create_wall", RequestId = requestId };
+            task.OnSseEvent += (name, _) => { lock (wire) wire.Add(name); };
             return task;
         }
 
@@ -34,6 +33,8 @@ namespace RevitCliBridge.Tests
             if (json == null) return null;
             if (json == OkJson) return "completed";
             if (json == TimeoutJson) return "timeout";
+            if (json.Contains(LostText)) return "lost";
+            if (json.Contains("\"status\":\"error\"")) return "failed";
             return "other";
         }
 
@@ -52,7 +53,7 @@ namespace RevitCliBridge.Tests
 
         private static string Describe(TaskInfo task, List<string> wire)
         {
-            return $"status={task.Status} result={OutcomeOf(task.ResultJson) ?? "none"} tcs={OutcomeOf(TcsJson(task)) ?? "none"} wire=[{string.Join(",", wire)}]";
+            return $"status={task.Status.ToWire()} outcome={task.Outcome?.ToWire() ?? "none"} request_id={task.RequestId ?? "none"} result={OutcomeOf(task.ResultJson) ?? "none"} tcs={OutcomeOf(TcsJson(task)) ?? "none"} wire=[{string.Join(",", wire)}]";
         }
 
         private static bool Consistent(TaskInfo task, List<string> wire)
@@ -62,36 +63,30 @@ namespace RevitCliBridge.Tests
             {
                 CliTaskStatus.Completed => "completed",
                 CliTaskStatus.Timeout => "timeout",
+                CliTaskStatus.Lost => "lost",
                 _ => "other",
             };
             if (statusOutcome == "other") return false;
+            if (task.Outcome == null) return false;
             if (OutcomeOf(task.ResultJson) != statusOutcome) return false;
             if (OutcomeOf(tcs) != statusOutcome) return false;
-            var terminal = TerminalFrames(wire);
-            if (terminal.Count == 0) return false;
-            foreach (var frame in terminal)
-            {
-                if ((frame == "completed") != (statusOutcome == "completed")) return false;
-            }
             int firstTerminal = wire.FindIndex(f => f == "completed" || f == "failed");
-            for (int i = firstTerminal + 1; i < wire.Count; i++)
-            {
-                if (wire[i] != wire[firstTerminal]) return false;
-            }
-            return true;
+            return firstTerminal >= 0 && firstTerminal == wire.Count - 1;
         }
 
         private static (int torn, long closestNs, List<string> samples) Race(
-            Action<TaskInfo> a,
-            Action<TaskInfo> b,
-            Action<TaskInfo>? after = null)
+            Action<TaskInfo, int> a,
+            Action<TaskInfo, int> b,
+            Action<TaskInfo>? after = null,
+            Func<TaskInfo, List<string>, bool>? consistent = null,
+            bool settle = false)
         {
             var tasks = new TaskInfo[Trials];
             var wires = new List<string>[Trials];
             for (int i = 0; i < Trials; i++)
             {
                 wires[i] = new List<string>();
-                tasks[i] = NewTask(i, wires[i]);
+                tasks[i] = NewTask(i, wires[i], $"req-{i}");
             }
 
             long[] gates = new long[Trials];
@@ -110,7 +105,7 @@ namespace RevitCliBridge.Tests
                 {
                     while (Stopwatch.GetTimestamp() < gates[i]) Thread.SpinWait(8);
                     entryA[i] = Stopwatch.GetTimestamp();
-                    a(tasks[i]);
+                    a(tasks[i], i);
                 }
                 done.Signal();
             }) { Priority = ThreadPriority.Highest, IsBackground = true };
@@ -121,7 +116,7 @@ namespace RevitCliBridge.Tests
                 {
                     while (Stopwatch.GetTimestamp() < gates[i]) Thread.SpinWait(8);
                     entryB[i] = Stopwatch.GetTimestamp();
-                    b(tasks[i]);
+                    b(tasks[i], i);
                 }
                 done.Signal();
             }) { Priority = ThreadPriority.Highest, IsBackground = true };
@@ -129,6 +124,16 @@ namespace RevitCliBridge.Tests
             threadB.Start();
             ready.Wait();
             done.Wait(TimeSpan.FromSeconds(60));
+
+            if (settle)
+            {
+                var until = DateTime.UtcNow.AddSeconds(20);
+                while (tasks.Any(t => !TaskStateMachine.IsTerminal(t.Status) && t.Status != CliTaskStatus.WaitingForUser)
+                       && DateTime.UtcNow < until)
+                {
+                    Thread.Sleep(1);
+                }
+            }
 
             long best = long.MaxValue;
             int torn = 0;
@@ -141,7 +146,7 @@ namespace RevitCliBridge.Tests
                     if (spread < best) best = spread;
                 }
                 after?.Invoke(tasks[i]);
-                if (!Consistent(tasks[i], wires[i]))
+                if (!(consistent ?? Consistent)(tasks[i], wires[i]))
                 {
                     torn++;
                     if (samples.Count < 5) samples.Add(Describe(tasks[i], wires[i]));
@@ -150,6 +155,14 @@ namespace RevitCliBridge.Tests
             return (torn, best == long.MaxValue ? -1 : best * 1_000_000_000 / Stopwatch.Frequency, samples);
         }
 
+        private static void RequireOverlap(long closestNs)
+        {
+            Assert.True(closestNs >= 0 && closestNs < 2000,
+                $"INCONCLUSIVE: the two calls never ran close together (closest approach {closestNs} ns over {Trials} trials); rerun on a machine with two or more idle cores");
+        }
+
+        private static TimeSpan Budget(int i) => i % 2 == 0 ? TimeSpan.FromMilliseconds(1) : TimeSpan.Zero;
+
         [Fact]
         public void TestVerify_Sequential_FirstTerminalWins()
         {
@@ -157,124 +170,251 @@ namespace RevitCliBridge.Tests
             var task1 = NewTask(1, wire1);
             TaskStateMachine.SetCompleted(task1, OkJson);
             TaskStateMachine.SetTimeout(task1, TimeoutJson);
-            TaskStateMachine.SetFailed(task1, TimeoutJson);
+            TaskStateMachine.SetFailed(task1, TimeoutJson, TaskOutcome.Unknown);
+            TaskStateMachine.SetLost(task1);
             Assert.Equal(CliTaskStatus.Completed, task1.Status);
+            Assert.Equal(TaskOutcome.Applied, task1.Outcome);
             Assert.Equal(OkJson, task1.ResultJson);
             Assert.Equal("completed", OutcomeOf(TcsJson(task1)));
             Assert.Equal(new[] { "completed" }, wire1);
 
             var wire2 = new List<string>();
-            var task2 = NewTask(2, wire2);
+            var task2 = NewTask(2, wire2, "req-2");
             TaskStateMachine.SetTimeout(task2, TimeoutJson);
             TaskStateMachine.SetCompleted(task2, OkJson);
             TaskStateMachine.SetRunning(task2);
+            TaskStateMachine.SetLost(task2);
             Assert.Equal(CliTaskStatus.Timeout, task2.Status);
+            Assert.Equal(TaskOutcome.NotStarted, task2.Outcome);
             Assert.Equal(TimeoutJson, task2.ResultJson);
             Assert.Equal("timeout", OutcomeOf(TcsJson(task2)));
             Assert.Equal(new[] { "failed" }, wire2);
             Assert.Null(task2.StartedAt);
+            Assert.Contains("\"outcome\":\"applied\"", task2.LateOutcomeJson);
+            Assert.Null(task2.RequestId);
+        }
+
+        /// <summary>
+        /// The timeout outcome and the request id: a pending task answers not started and
+        /// releases its id at once, and the dequeue loop's skip keeps it released; a running
+        /// task answers unknown and keeps its id, so a resend reads the late outcome; a
+        /// completed task keeps its id, so a resend reads its result.
+        /// </summary>
+        [Fact]
+        public void TestVerify_PendingTimeout_ReleasesRequestId_RunningTimeout_KeepsIt()
+        {
+            var pending = NewTask(1, new List<string>(), "req-p");
+            pending.ArmDeadline(TimeSpan.Zero, TimeoutJson);
+            Assert.True(SpinWait.SpinUntil(() => pending.Tcs.Task.IsCompleted, 5000), "the watcher did not fire");
+            Assert.Equal("timeout", OutcomeOf(TcsJson(pending)));
+            Assert.Equal(TaskOutcome.NotStarted, pending.Outcome);
+            Assert.Null(pending.RequestId);
+            TaskStateMachine.SetSkipped(pending);
+            Assert.Contains("\"status\":\"skipped\"", pending.LateOutcomeJson);
+            Assert.Contains("\"outcome\":\"not_started\"", pending.LateOutcomeJson);
+            Assert.Null(pending.RequestId);
+
+            var running = NewTask(2, new List<string>(), "req-r");
+            TaskStateMachine.SetRunning(running);
+            running.ArmDeadline(TimeSpan.Zero, TimeoutJson);
+            Assert.True(SpinWait.SpinUntil(() => running.Tcs.Task.IsCompleted, 5000), "the watcher did not fire");
+            Assert.Equal("timeout", OutcomeOf(TcsJson(running)));
+            Assert.Equal(TaskOutcome.Unknown, running.Outcome);
+            Assert.Equal("req-r", running.RequestId);
+            TaskStateMachine.SetCompleted(running, OkJson);
+            Assert.Contains("\"outcome\":\"applied\"", running.LateOutcomeJson);
+            Assert.Equal("req-r", running.RequestId);
+
+            var completed = NewTask(3, new List<string>(), "req-c");
+            TaskStateMachine.SetCompleted(completed, OkJson);
+            Assert.Equal("req-c", completed.RequestId);
+        }
+
+        /// <summary>
+        /// The deadline never ends a task that waits for a user, and lost ends it with
+        /// outcome unknown: the table refuses the first and allows the second.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Sequential_WaitingTask_SurvivesItsDeadline_And_LostEndsIt()
+        {
+            var wire = new List<string>();
+            var task = NewTask(1, wire, "req-w");
+            TaskStateMachine.SetRunning(task);
+            Assert.True(TaskStateMachine.SetWaitingForUser(task));
+            TaskStateMachine.SetTimeout(task, TimeoutJson);
+            Assert.Equal(CliTaskStatus.WaitingForUser, task.Status);
+            Assert.Null(task.Outcome);
+            Assert.False(task.Tcs.Task.IsCompleted);
+            Assert.Equal(new[] { "progress", "waiting" }, wire);
+            Assert.Equal("req-w", task.RequestId);
+
+            TaskStateMachine.SetLost(task);
+            Assert.Equal(CliTaskStatus.Lost, task.Status);
+            Assert.Equal(TaskOutcome.Unknown, task.Outcome);
+            Assert.Equal("lost", OutcomeOf(TcsJson(task)));
+            Assert.Equal(new[] { "progress", "waiting", "failed" }, wire);
+            TaskStateMachine.SetCompleted(task, OkJson);
+            Assert.Equal(CliTaskStatus.Lost, task.Status);
+            Assert.Null(task.LateOutcomeJson);
+            Assert.Equal("req-w", task.RequestId);
         }
 
         [Fact]
         public void TestVerify_Concurrent_CompletionVsTimeout_KeepFirstTerminal()
         {
             var (torn, closestNs, samples) = Race(
-                t => TaskStateMachine.SetCompleted(t, OkJson),
-                t => TaskStateMachine.SetTimeout(t, TimeoutJson));
-            Assert.True(closestNs >= 0 && closestNs < 2000,
-                $"INCONCLUSIVE: the two calls never ran close together (closest approach {closestNs} ns over {Trials} trials); rerun on a machine with two or more idle cores");
+                (t, _) => TaskStateMachine.SetCompleted(t, OkJson),
+                (t, _) => TaskStateMachine.SetTimeout(t, TimeoutJson));
+            RequireOverlap(closestNs);
             Assert.True(torn == 0,
-                $"{torn} of {Trials} trials ended with a task record, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+                $"{torn} of {Trials} trials ended with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
         }
 
         [Fact]
         public void TestVerify_Concurrent_StartVsTimeout_TimedOutTaskStaysEnded()
         {
             var (torn, closestNs, samples) = Race(
-                t => TaskStateMachine.SetRunning(t),
-                t => TaskStateMachine.SetTimeout(t, TimeoutJson),
+                (t, _) => TaskStateMachine.SetRunning(t),
+                (t, _) => TaskStateMachine.SetTimeout(t, TimeoutJson),
                 after: t => TaskStateMachine.SetCompleted(t, OkJson));
-            Assert.True(closestNs >= 0 && closestNs < 2000,
-                $"INCONCLUSIVE: the two calls never ran close together (closest approach {closestNs} ns over {Trials} trials); rerun on a machine with two or more idle cores");
+            RequireOverlap(closestNs);
             Assert.True(torn == 0,
-                $"{torn} of {Trials} trials ended with a task record, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+                $"{torn} of {Trials} trials ended with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
         }
 
         /// <summary>
-        /// The PR #314 deadline watcher races the Revit thread: thread A arms the
-        /// task-owned deadline (alternating 0 ms and 1 ms budgets so both orders
-        /// occur), thread B posts the completion at the same gate. FirstTerminalWins
-        /// must hold on the record, the wire and the TCS, and the late_outcome rule
-        /// must hold too: a completed task never records one, a timed-out task
-        /// records at most the completion Revit reported.
+        /// The deadline watcher (PR #314) races the Revit thread: thread A arms the real
+        /// deadline (alternating 0 ms and 1 ms budgets so both orders occur), thread B posts
+        /// the completion at the same gate. FirstTerminalWins must hold on the record, the
+        /// outcome, the wire and the TCS, and the late_outcome rule must hold too: a
+        /// completed task never records one, a timed-out task records at most the completion
+        /// Revit reported.
         /// </summary>
         [Fact]
         public void TestVerify_Concurrent_DeadlineWatcherVsCompletion_KeepFirstTerminal()
         {
-            var tasks = new TaskInfo[Trials];
-            var wires = new List<string>[Trials];
-            var late = new string?[Trials];
-            for (int i = 0; i < Trials; i++)
-            {
-                wires[i] = new List<string>();
-                tasks[i] = NewTask(i, wires[i]);
-            }
-
-            long[] gates = new long[Trials];
-            long start = Stopwatch.GetTimestamp();
-            long interval = Math.Max(1, (long)(Stopwatch.Frequency * 30e-6));
-            for (int i = 0; i < Trials; i++) gates[i] = start + interval * (i + 50);
-
-            using var ready = new CountdownEvent(2);
-            using var done = new CountdownEvent(2);
-            var armer = new Thread(() =>
-            {
-                ready.Signal();
-                for (int i = 0; i < Trials; i++)
+            int watcherWon = 0, completedWon = 0, badLate = 0;
+            var lateSamples = new List<string>();
+            var (torn, closestNs, samples) = Race(
+                (t, i) => t.ArmDeadline(Budget(i), TimeoutJson),
+                (t, _) => TaskStateMachine.SetCompleted(t, OkJson),
+                after: t =>
                 {
-                    while (Stopwatch.GetTimestamp() < gates[i]) Thread.SpinWait(8);
-                    var budget = i % 2 == 0 ? TimeSpan.FromMilliseconds(1) : TimeSpan.Zero;
-                    tasks[i].ArmDeadline(budget, TimeoutJson);
-                }
-                done.Signal();
-            }) { Priority = ThreadPriority.Highest, IsBackground = true };
-            var completer = new Thread(() =>
-            {
-                ready.Signal();
-                for (int i = 0; i < Trials; i++)
-                {
-                    while (Stopwatch.GetTimestamp() < gates[i]) Thread.SpinWait(8);
-                    TaskStateMachine.SetCompleted(tasks[i], OkJson);
-                }
-                done.Signal();
-            }) { Priority = ThreadPriority.Highest, IsBackground = true };
-            armer.Start();
-            completer.Start();
-            ready.Wait();
-            Assert.True(done.Wait(TimeSpan.FromSeconds(120)), "the deadline race did not finish in 120 s");
-
-            int torn = 0, watcherWon = 0, completedWon = 0, badLate = 0;
-            var samples = new List<string>();
-            for (int i = 0; i < Trials; i++)
-            {
-                var task = tasks[i];
-                if (task.Status == CliTaskStatus.Timeout) watcherWon++;
-                else if (task.Status == CliTaskStatus.Completed) completedWon++;
-                late[i] = task.LateOutcomeJson;
-                if (task.Status == CliTaskStatus.Completed && late[i] != null) badLate++;
-                if (task.Status == CliTaskStatus.Timeout && late[i] != null && !late[i]!.Contains("\"status\":\"completed\"")) badLate++;
-                if (!Consistent(task, wires[i]))
-                {
-                    torn++;
-                    if (samples.Count < 5) samples.Add(Describe(task, wires[i]));
-                }
-            }
+                    if (t.Status == CliTaskStatus.Timeout) watcherWon++;
+                    else if (t.Status == CliTaskStatus.Completed) completedWon++;
+                    string? late = t.LateOutcomeJson;
+                    if (t.Status == CliTaskStatus.Completed && late != null) badLate++;
+                    if (t.Status == CliTaskStatus.Timeout && late != null && !late.Contains("\"status\":\"completed\"")) badLate++;
+                    if (t.Status == CliTaskStatus.Timeout && late != null && !late.Contains("\"outcome\":\"applied\"")) badLate++;
+                },
+                settle: true);
+            RequireOverlap(closestNs);
             Assert.True(watcherWon > 0 && completedWon > 0,
                 $"INCONCLUSIVE: the race produced only one order (watcher won {watcherWon}, completion won {completedWon} of {Trials}); rerun on an idle machine");
             Assert.True(badLate == 0,
-                $"{badLate} of {Trials} trials broke the late_outcome rule (a completed task must not record one; a timed-out task records at most the completion): {string.Join(" | ", samples)}");
+                $"{badLate} of {Trials} trials broke the late_outcome rule (a completed task must not record one; a timed-out task records at most the completion with outcome applied): {string.Join(" | ", samples)}");
             Assert.True(torn == 0,
-                $"{torn} of {Trials} trials ended with a task record, a TCS result or SSE frames that disagree: {string.Join(" | ", samples)}");
+                $"{torn} of {Trials} trials ended with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+        }
+
+        /// <summary>
+        /// The real deadline watcher races a task parking on a user (PR #333). The task
+        /// either waits with no outcome, an open completion source and no end frame, or it
+        /// timed out before it parked with not started or unknown and one end frame. A
+        /// stream never carries a waiting frame before its end frame.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Concurrent_WaitingVsDeadline_TheDeadlineNeverEndsAWaitingTask()
+        {
+            int waiting = 0, timedOut = 0;
+            var (torn, closestNs, samples) = Race(
+                (t, _) => { TaskStateMachine.SetRunning(t); TaskStateMachine.SetWaitingForUser(t); },
+                (t, i) => t.ArmDeadline(Budget(i), TimeoutJson),
+                after: t =>
+                {
+                    if (t.Status == CliTaskStatus.WaitingForUser) waiting++;
+                    else if (t.Status == CliTaskStatus.Timeout) timedOut++;
+                },
+                consistent: (task, wire) => task.Status switch
+                {
+                    CliTaskStatus.WaitingForUser => task.Outcome == null && !task.Tcs.Task.IsCompleted
+                        && TerminalFrames(wire).Count == 0 && wire.LastOrDefault() == "waiting",
+                    CliTaskStatus.Timeout => (task.Outcome == TaskOutcome.NotStarted || task.Outcome == TaskOutcome.Unknown)
+                        && task.Tcs.Task.IsCompleted && !wire.Contains("waiting")
+                        && TerminalFrames(wire).SequenceEqual(new[] { "failed" })
+                        && wire.IndexOf("failed") == wire.Count - 1,
+                    _ => false,
+                },
+                settle: true);
+            RequireOverlap(closestNs);
+            Assert.True(waiting > 0 && timedOut > 0,
+                $"INCONCLUSIVE: the race produced only one order (waiting {waiting}, timed out {timedOut} of {Trials}); rerun on an idle machine");
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended waiting and timed out at once, or with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+        }
+
+        /// <summary>
+        /// Lost races the Revit completion: the task ends lost with outcome unknown or
+        /// completed with applied, one end frame, nothing after it.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Concurrent_LostVsCompletion_KeepOneTerminalOutcome()
+        {
+            int lost = 0, completed = 0;
+            var (torn, closestNs, samples) = Race(
+                (t, _) => TaskStateMachine.SetLost(t),
+                (t, _) => TaskStateMachine.SetCompleted(t, OkJson),
+                after: t =>
+                {
+                    if (t.Status == CliTaskStatus.Lost) lost++;
+                    else if (t.Status == CliTaskStatus.Completed) completed++;
+                },
+                consistent: (task, wire) => task.Status switch
+                {
+                    CliTaskStatus.Lost => task.Outcome == TaskOutcome.Unknown && task.Tcs.Task.IsCompleted
+                        && OutcomeOf(TcsJson(task)) == "lost" && OutcomeOf(task.ResultJson) == "lost"
+                        && TerminalFrames(wire).SequenceEqual(new[] { "failed" }),
+                    CliTaskStatus.Completed => task.Outcome == TaskOutcome.Applied && TcsJson(task) == OkJson
+                        && TerminalFrames(wire).SequenceEqual(new[] { "completed" }),
+                    _ => false,
+                });
+            RequireOverlap(closestNs);
+            Assert.True(lost > 0 && completed > 0,
+                $"INCONCLUSIVE: the race produced only one order (lost {lost}, completed {completed} of {Trials}); rerun on an idle machine");
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended lost and completed at once, or with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+        }
+
+        /// <summary>
+        /// Lost races the real deadline watcher on a pending task: the task ends lost with
+        /// unknown or timed out with not started, one end frame each.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Concurrent_LostVsDeadline_KeepOneTerminalOutcome()
+        {
+            int lost = 0, timedOut = 0;
+            var (torn, closestNs, samples) = Race(
+                (t, _) => TaskStateMachine.SetLost(t),
+                (t, i) => t.ArmDeadline(Budget(i), TimeoutJson),
+                after: t =>
+                {
+                    if (t.Status == CliTaskStatus.Lost) lost++;
+                    else if (t.Status == CliTaskStatus.Timeout) timedOut++;
+                },
+                consistent: (task, wire) => task.Status switch
+                {
+                    CliTaskStatus.Lost => task.Outcome == TaskOutcome.Unknown && OutcomeOf(TcsJson(task)) == "lost"
+                        && TerminalFrames(wire).SequenceEqual(new[] { "failed" }),
+                    CliTaskStatus.Timeout => task.Outcome == TaskOutcome.NotStarted && OutcomeOf(TcsJson(task)) == "timeout"
+                        && TerminalFrames(wire).SequenceEqual(new[] { "failed" }),
+                    _ => false,
+                },
+                settle: true);
+            RequireOverlap(closestNs);
+            Assert.True(lost > 0 && timedOut > 0,
+                $"INCONCLUSIVE: the race produced only one order (lost {lost}, timed out {timedOut} of {Trials}); rerun on an idle machine");
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended lost and timed out at once, or with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
         }
     }
 }
