@@ -231,6 +231,24 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > harness recipe lives in auth-and-config.md. Not re-driven this
 > pass: the 429 stress (stands from 2026-12-12) and the golden_nugget
 > rollback journey (stands from 2026-12-15)).
+> maintained 2026-12-18 against main `029b802` (PRs #332 and #333, the
+> outcome-truth and task-model stack: all 9 features re-read from source
+> and re-driven live on a disposable Revit 2019 against the deployed main
+> build. Doc fixes — one terminal SSE frame per stream, written by the
+> task's own broadcast and awaited by the handler, `status:"timeout"` on
+> a timeout and the stream kept open by the bridge, not http.sys; a
+> `timeout_seconds` of 0 or less is a 400 before any task exists, on the
+> sync, SSE and client paths; `outcome` on task payloads, task list rows,
+> `late_outcome` and the read-only, view-rejection, document-mismatch and
+> rollback refusals; the request id released after a queued timeout, so
+> a resend runs as a new task while a completed or failed task keeps its
+> id; `DryRunTransaction.Commit` throws unless Revit committed, except a
+> rollback `warning_policy=rollback` asked for; a
+> `default_timeout_seconds` of 0 not refused; an empty `element_ids`
+> answering `Missing required parameter: element_ids.`; the `waiting`
+> event nothing sets yet; and line references moved by #329, #332 and
+> #333. The Go client binary was rebuilt with `client\build.ps1` first
+> because the one on disk predated the `failures` builtin).
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -267,8 +285,12 @@ any HTTP caller.
   `warnings`, `resolved_errors` and `rollback_failures` with their texts.
 - **SSE frames**: `accepted {task_id,status,command}` → `progress
   {task_id,progress,message}` (0 at start) → `heartbeat {}` every 15 s →
-  `completed|failed {task_id,status,result}` (final frame repeats the raw
-  ResultJson). Task states: Pending → Running → Completed|Failed|Timeout.
+  ONE `completed|failed {task_id,status,result}` — the raw ResultJson
+  (units echo included) rides inside `result`, `status` is `timeout` on
+  a timeout, and the bridge keeps the stream open after it (PR #332,
+  sse-and-tasks.md). Task states: Pending → Running →
+  Completed|Failed|Timeout, plus `waiting_for_user` and `lost`, which
+  nothing sets yet; task payloads and refusals carry `outcome` (PR #333).
 - **Dedup**: a repeated `X-Request-Id` on `/api/execute` replays the live
   task's status as plain JSON (200), logged `request_dedup`; the window
   ends at retention cleanup.
