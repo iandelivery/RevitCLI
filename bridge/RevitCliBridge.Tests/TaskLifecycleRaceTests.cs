@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using Xunit;
 using RevitCliBridge.Tasks;
@@ -51,7 +52,7 @@ namespace RevitCliBridge.Tests
 
         private static string Describe(TaskInfo task, List<string> wire)
         {
-            return $"status={task.Status} result={OutcomeOf(task.ResultJson) ?? "none"} tcs={OutcomeOf(TcsJson(task)) ?? "none"} wire=[{string.Join(",", wire)}]";
+            return $"status={task.Status} outcome={task.Outcome?.ToWire() ?? "none"} result={OutcomeOf(task.ResultJson) ?? "none"} tcs={OutcomeOf(TcsJson(task)) ?? "none"} wire=[{string.Join(",", wire)}]";
         }
 
         private static bool Consistent(TaskInfo task, List<string> wire)
@@ -83,7 +84,8 @@ namespace RevitCliBridge.Tests
         private static (int torn, long closestNs, List<string> samples) Race(
             Action<TaskInfo> a,
             Action<TaskInfo> b,
-            Action<TaskInfo>? after = null)
+            Action<TaskInfo>? after = null,
+            Func<TaskInfo, List<string>, bool>? consistent = null)
         {
             var tasks = new TaskInfo[Trials];
             var wires = new List<string>[Trials];
@@ -136,7 +138,7 @@ namespace RevitCliBridge.Tests
                     if (spread < best) best = spread;
                 }
                 after?.Invoke(tasks[i]);
-                if (!Consistent(tasks[i], wires[i]))
+                if (!(consistent ?? Consistent)(tasks[i], wires[i]))
                 {
                     torn++;
                     if (samples.Count < 5) samples.Add(Describe(tasks[i], wires[i]));
@@ -179,6 +181,60 @@ namespace RevitCliBridge.Tests
             Assert.Equal(CliTaskStatus.Timeout, task.Status);
             Assert.Null(task.StartedAt);
             Assert.Equal(new[] { "failed" }, wire);
+        }
+
+        [Fact]
+        public void SetWaitingForUser_And_SetTimeout_FromTwoThreads_TheTaskWaitsOrTimesOut_NeverBoth()
+        {
+            var (torn, closestNs, samples) = Race(
+                t => { TaskStateMachine.SetRunning(t); TaskStateMachine.SetWaitingForUser(t); },
+                t => TaskStateMachine.SetTimeout(t, TimeoutJson),
+                consistent: (task, wire) => task.Status switch
+                {
+                    CliTaskStatus.WaitingForUser => task.Outcome == null && !task.Tcs.Task.IsCompleted
+                        && TerminalFrames(wire).Count == 0 && wire.Last() == "waiting",
+                    CliTaskStatus.Timeout => (task.Outcome == TaskOutcome.NotStarted || task.Outcome == TaskOutcome.Unknown)
+                        && task.Tcs.Task.IsCompleted && TerminalFrames(wire).SequenceEqual(new[] { "failed" }),
+                    _ => false,
+                });
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended waiting and timed out at once, or with a record, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+        }
+
+        [Fact]
+        public void SetLost_And_SetCompleted_FromTwoThreads_KeepOneTerminalOutcome()
+        {
+            var (torn, closestNs, samples) = Race(
+                t => TaskStateMachine.SetLost(t),
+                t => TaskStateMachine.SetCompleted(t, OkJson),
+                consistent: (task, wire) => task.Status switch
+                {
+                    CliTaskStatus.Lost => task.Outcome == TaskOutcome.Unknown && task.Tcs.Task.IsCompleted
+                        && TcsJson(task)!.Contains("unknown") && TerminalFrames(wire).SequenceEqual(new[] { "failed" }),
+                    CliTaskStatus.Completed => task.Outcome == TaskOutcome.Applied && TcsJson(task) == OkJson
+                        && TerminalFrames(wire).SequenceEqual(new[] { "completed" }),
+                    _ => false,
+                });
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended lost and completed at once, or with a record, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+        }
+
+        [Fact]
+        public void SetLost_And_SetTimeout_WhilePending_FromTwoThreads_KeepOneTerminalOutcome()
+        {
+            var (torn, closestNs, samples) = Race(
+                t => TaskStateMachine.SetLost(t),
+                t => TaskStateMachine.SetTimeout(t, TimeoutJson),
+                consistent: (task, wire) => task.Status switch
+                {
+                    CliTaskStatus.Lost => task.Outcome == TaskOutcome.Unknown
+                        && TerminalFrames(wire).SequenceEqual(new[] { "failed" }),
+                    CliTaskStatus.Timeout => task.Outcome == TaskOutcome.NotStarted
+                        && TerminalFrames(wire).SequenceEqual(new[] { "failed" }),
+                    _ => false,
+                });
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended lost and timed out at once, or with a record, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
         }
     }
 }
