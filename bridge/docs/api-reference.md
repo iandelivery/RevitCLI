@@ -11,6 +11,7 @@
 | POST | `/api/execute` | ✓ | Execute a command (sync, async, or SSE) |
 | GET  | `/api/task/{task_id}` | ✓ | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
 | GET  | `/api/task` | ✓ | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
+| POST | `/api/task/{task_id}/skip` | ✓ | End a pending task with `outcome: "not_started"` and release its request ID. 409 once it has started |
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
@@ -32,11 +33,25 @@ auth. Server listens on `localhost` only.
 
 **Request tracing**: Every response includes an `X-Request-Id` header. Clients
 may pass their own `X-Request-Id` to correlate; otherwise a short ID is
-generated. The ID appears in structured log lines as `request_id=xxx`. A
-second `POST /api/execute` that carries the `X-Request-Id` of a kept task
-answers that task's status instead of running the command again. A task that
-timed out before it started releases its ID, so the resent request runs as a
-new task.
+generated. The ID appears in structured log lines as `request_id=xxx`. The ID
+is reserved under one lock with the task's creation, so a second
+`POST /api/execute` that carries the `X-Request-Id` of a kept task answers
+that task's status instead of running the command again, and two requests with
+the same ID that arrive together run once. A task that timed out before it
+started releases its ID, so the resent request runs as a new task. After a
+bridge restart the registry is empty, and the lookup reads the operation
+ledger: a task the ledger left open answers `lost`, one that ended answers
+its recorded status, and a released ID answers 404.
+
+**Operation ledger**: Every task's arrival and every status transition is one
+line in `operations\<date>.jsonl` under the data directory, written and
+flushed before the bridge reports the transition. The line carries `seq`,
+`timestamp`, `task_id`, `request_id`, `command`, `status`, `outcome`,
+`dry_run`, `document_title` and, for a write, `receipt`. A request whose
+arrival line cannot be written answers 503 and nothing runs. A transition
+line that cannot be written is logged and the task still reports. Day files
+older than 30 days are purged at startup, when every task the previous
+session left open is also written as `lost`.
 
 **SSE mode**: With `Accept: text/event-stream`, `POST /api/execute` answers
 200 and streams an `accepted` frame, `progress` frames, a `heartbeat {}`
@@ -185,9 +200,9 @@ task ends or times out.
 |---|---|---|
 | `pending`, `running`, `waiting_for_user` | absent | Not ended. A waiting task is parked on a person, and its deadline does not end it |
 | `completed` | `applied` | Revit committed the command |
-| `failed` | `rolled_back`, `not_started`, `applied` or `unknown` | The command answered with an error. `rolled_back` when `warning_policy=rollback` rolled the transaction back, `not_started` when the bridge refused before the handler ran, `unknown` until the write receipt ships |
+| `failed` | `rolled_back`, `not_started`, `applied` or `unknown` | The command answered with an error. `rolled_back` when `warning_policy=rollback` rolled the transaction back, `not_started` when the bridge refused before the handler ran, `applied` when the handler answered with an error after its transaction committed and changed something, `unknown` otherwise |
 | `timeout` | `not_started` or `unknown` | `not_started` when the deadline fired while the task was still queued. The `request_id` is released at once. `unknown` once the command had started |
-| `lost` | `unknown` | Reserved for a bridge that starts again while the command was open. Nothing marks a task `lost` yet |
+| `lost` | `unknown` | The bridge started again while the command was open. Written at startup for every task the previous session left open, and read from the ledger |
 
 An error response carries the same `outcome` when the bridge knows it. A
 timed-out task keeps `status: "timeout"` and reports what Revit did
@@ -199,6 +214,32 @@ afterwards in `late_outcome`, which carries its own `outcome`:
 | `completed` | `applied` | Revit finished after the timeout | Read `late_outcome.result` |
 | `failed` | `rolled_back`, `not_started` or `unknown` | Revit failed after the timeout | Read `late_outcome.result` |
 | absent | | Still running, or unknown | Read the model back before you resend |
+
+`POST /api/task/{task_id}/skip` answers the task after it ends a `pending`
+task with `status: "timeout"`, `outcome: "not_started"` and a result that
+says the client skipped it. The main thread then skips the queued command
+and records `late_outcome.status: "skipped"`. A running task answers 409,
+because nothing in the bridge can stop a running call.
+
+A write carries a `receipt` once the task ends:
+
+```json
+"receipt": {
+  "commit_status": "committed",
+  "transaction_name": "Create Wall",
+  "dry_run": false,
+  "document_title": "rac_basic_sample_project.rvt",
+  "created": [123456],
+  "deleted": [],
+  "modified": [311]
+}
+```
+
+`commit_status` describes the command's last transaction. A rolled back
+commit clears the id lists, because a rollback also raises `DocumentChanged`
+for the reverted elements. `modified` lists the elements Revit reported as
+changed in the transaction. A read, a refusal before the handler ran, or a
+command without a transaction carries no `receipt`.
 
 ## Request Model — `RevitCommandInput`
 
