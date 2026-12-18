@@ -53,7 +53,6 @@ namespace RevitCliBridge.Models
         public int Port { get; set; }
 
         /// <summary>
-        /// <summary>
         /// Timeout in seconds for a command whose request names none.
         /// The request field <c>timeout_seconds</c> overrides it per command.
         /// </summary>
@@ -284,10 +283,9 @@ namespace RevitCliBridge.Models
         }
 
         /// <summary>
-        /// Parses the file and maps the key <c>timeout_seconds</c>, the name
-        /// <c>default_timeout_seconds</c> carried before the request field
-        /// of the same name existed, onto the current key. A file that
-        /// carries both keeps <c>default_timeout_seconds</c>.
+        /// Parses the file and maps a legacy <c>timeout_seconds</c> key onto
+        /// <c>default_timeout_seconds</c>. A file that carries both keeps
+        /// <c>default_timeout_seconds</c>.
         /// </summary>
         private static JObject ReadJson(string text)
         {

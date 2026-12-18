@@ -153,11 +153,6 @@ namespace RevitCliBridge.Hosting
             _configReload.Start();
         }
 
-        /// <summary>
-        /// Resolve the port to use based on configuration and Revit version.
-        /// If auto_port is enabled and a version is known, dynamically allocates
-        /// an available port from the version's range.
-        /// </summary>
         private static int ResolvePort(CliBridgeConfig config)
         {
             if (config.AutoPort && _revitVersion > 0)
@@ -167,9 +162,6 @@ namespace RevitCliBridge.Hosting
             return config.Port;
         }
 
-        /// <summary>
-        /// Start CLI Bridge.
-        /// </summary>
         private static bool StartBridge(int port)
         {
             try
@@ -197,14 +189,14 @@ namespace RevitCliBridge.Hosting
                 TaskRegistry.RevitEvent = _cliExternalEvent;
 
                 int pid = Process.GetCurrentProcess().Id;
-                var probe = new HostProbe((uint)pid);
-                _hostMonitor = new HostMonitor(probe.Tick, HostFacts, () => CliBridgeConfigLoader.Config.HangThresholdSeconds);
-                _hostMonitor.Start();
-
                 _cliServer = new CliHttpServer(port);
                 _cliServer.SetIdentity(_revitVersion, pid);
                 _cliServer.Start();
                 _actualPort = _cliServer.Port;
+
+                var probe = new HostProbe((uint)pid);
+                _hostMonitor = new HostMonitor(probe.Tick, HostFacts, () => CliBridgeConfigLoader.Config.HangThresholdSeconds);
+                _hostMonitor.Start();
 
                 var pluginDir = System.IO.Path.Combine(
                     System.IO.Path.GetDirectoryName(typeof(CliBridgeStateManager).Assembly.Location) ?? "",
@@ -232,6 +224,8 @@ namespace RevitCliBridge.Hosting
             }
             catch (Exception ex)
             {
+                _hostMonitor?.Stop();
+                _hostMonitor = null;
                 CliLogger.Error($"Failed to enable CLI Bridge: {ex.Message}");
                 return false;
             }
