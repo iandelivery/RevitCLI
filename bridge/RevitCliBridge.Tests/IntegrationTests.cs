@@ -218,7 +218,7 @@ namespace RevitCliBridge.Tests
             task.OnSseEvent += (name, json) => events.Add((name, json));
 
             TaskStateMachine.SetRunning(task);
-            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\",\"code\":500}");
+            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\",\"code\":500}", TaskOutcome.Unknown);
 
             Assert.Equal(2, events.Count);
             Assert.Equal("failed", events[1].name);

@@ -57,7 +57,7 @@ namespace RevitCliBridge.Tests
             var task = NewTask();
             task.ArmDeadline(TimeSpan.FromMilliseconds(200), TimeoutJson);
 
-            TaskStateMachine.SetFailed(task, "{\"status\":\"error\"}");
+            TaskStateMachine.SetFailed(task, "{\"status\":\"error\"}", TaskOutcome.Unknown);
             await Task.Delay(400);
 
             Assert.Equal(CliTaskStatus.Failed, task.Status);

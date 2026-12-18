@@ -15,6 +15,7 @@ namespace RevitCliBridge.Tasks
         private DateTime? _startedAt;
         private DateTime? _completedAt;
         private string? _lateOutcomeJson;
+        private TaskOutcome? _outcome;
 
         private string? _requestId;
 
@@ -38,24 +39,41 @@ namespace RevitCliBridge.Tasks
         }
 
         /// <summary>
-        /// Moves the task to <paramref name="target"/> when no earlier transition ended it,
-        /// and sends <paramref name="eventName"/> with <paramref name="payload"/> to the open
-        /// SSE stream under the same lock, so no later frame can arrive before this one.
-        /// Returns false when the task is already terminal.
+        /// Moves the task to <paramref name="target"/> when the move is one
+        /// of the legal pairs in <see cref="TaskStateMachine.CanTransition"/>,
+        /// records <paramref name="outcome"/>, and sends
+        /// <paramref name="eventName"/> with <paramref name="payload"/> to the
+        /// open SSE stream under the same lock, so no later frame can arrive
+        /// before this one. Returns false when the move is not legal.
         /// </summary>
-        public bool TrySetStatus(CliTaskStatus target, string eventName, object payload)
+        public bool TrySetStatus(CliTaskStatus target, string eventName, object payload, TaskOutcome? outcome = null)
         {
             lock (_lock)
             {
-                if (_status is CliTaskStatus.Completed or CliTaskStatus.Failed or CliTaskStatus.Timeout)
-                    return false;
+                if (!TaskStateMachine.CanTransition(_status, target, outcome)) return false;
                 _status = target;
+                _outcome = outcome;
                 Broadcast(eventName, payload);
-                if (target is CliTaskStatus.Completed or CliTaskStatus.Failed or CliTaskStatus.Timeout)
+                if (TaskStateMachine.IsTerminal(target))
                     DeadlineCancel.TrySetResult(true);
                 return true;
             }
         }
+
+        /// <summary>
+        /// What Revit did to the model, as far as the bridge can tell.
+        /// </summary>
+        [JsonIgnore]
+        public TaskOutcome? Outcome
+        {
+            get { lock (_lock) return _outcome; }
+        }
+
+        /// <summary>
+        /// <see cref="Outcome"/> in the client's naming, absent while null.
+        /// </summary>
+        [JsonProperty("outcome", NullValueHandling = NullValueHandling.Ignore)]
+        public string? OutcomeJson => Outcome?.ToWire();
 
         [JsonProperty("progress")]
         public int Progress
@@ -149,7 +167,8 @@ namespace RevitCliBridge.Tasks
         /// <summary>
         /// Arms the task-owned deadline for this task. When <paramref name="budget"/>
         /// elapses before any terminal transition, the task moves to Timeout with
-        /// <paramref name="timeoutErrorJson"/> as its result. The watcher belongs to
+        /// <paramref name="timeoutErrorJson"/> as its result, unless the task
+        /// waits for a user. The watcher belongs to
         /// the task, not to a waiting HTTP request, so `async` submissions are
         /// covered too. A task that ends first disarms it at the terminal
         /// transition.

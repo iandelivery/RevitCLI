@@ -224,7 +224,7 @@ namespace RevitCliBridge.Tests
             });
 
             Assert.True(t.TrySetStatus(CliTaskStatus.Running, "progress", new { }));
-            Assert.True(t.TrySetStatus(CliTaskStatus.Completed, "completed", new { }));
+            Assert.True(t.TrySetStatus(CliTaskStatus.Completed, "completed", new { }, TaskOutcome.Applied));
             Assert.False(t.TrySetStatus(CliTaskStatus.Timeout, "failed", new { }));
 
             cts.Cancel();

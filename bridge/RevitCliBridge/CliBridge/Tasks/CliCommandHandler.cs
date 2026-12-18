@@ -19,7 +19,7 @@ namespace RevitCliBridge.Tasks
                     CliLogger.Warn($"skipped_terminal_task",
                         ("task_id", queuedCommand.TaskId),
                         ("command", queuedCommand.Command),
-                        ("status", existing.Status.ToString().ToLowerInvariant()));
+                        ("status", existing.Status.ToWire()));
                     TaskStateMachine.SetSkipped(existing);
                     continue;
                 }
@@ -29,7 +29,7 @@ namespace RevitCliBridge.Tasks
                     CliLogger.Warn($"skipped_terminal_task",
                         ("task_id", queuedCommand.TaskId),
                         ("command", queuedCommand.Command),
-                        ("status", TaskRegistry.GetTask(queuedCommand.TaskId)?.Status.ToString().ToLowerInvariant() ?? "missing"));
+                        ("status", TaskRegistry.GetTask(queuedCommand.TaskId)?.Status.ToWire() ?? "missing"));
                     TaskStateMachine.SetSkipped(TaskRegistry.GetTask(queuedCommand.TaskId));
                     continue;
                 }
@@ -39,7 +39,7 @@ namespace RevitCliBridge.Tasks
                 {
                     resultJson = CommandRouter.Execute(app, queuedCommand);
                     if (CommandResponse.IsError(resultJson))
-                        TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson);
+                        TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson, TaskOutcome.Unknown);
                     else
                         TaskRegistry.SetCompleted(queuedCommand.TaskId, resultJson);
                 }
@@ -53,7 +53,7 @@ namespace RevitCliBridge.Tasks
                         queuedCommand.TaskId,
                         $"Command execution failed: {ex.Message}",
                         ex.ToString()).ToJson();
-                    TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson);
+                    TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson, TaskOutcome.Unknown);
                 }
             }
 
