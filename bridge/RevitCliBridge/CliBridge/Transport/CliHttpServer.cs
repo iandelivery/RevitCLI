@@ -201,6 +201,12 @@ namespace RevitCliBridge.Transport
                     else
                         await HandleTaskByRequestIdAsync(requestIdFilter, request, response);
                 }
+                else if (path.StartsWith("/api/task/") && path.EndsWith("/skip") && request.HttpMethod == "POST")
+                {
+                    int idLength = path.Length - "/api/task/".Length - "/skip".Length;
+                    var taskId = idLength > 0 ? path.Substring("/api/task/".Length, idLength) : string.Empty;
+                    await HandleTaskSkipRequestAsync(taskId, response);
+                }
                 else if (path.StartsWith("/api/task/") && request.HttpMethod == "GET")
                 {
                     var taskId = path.Substring("/api/task/".Length);
@@ -342,15 +348,6 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
-            var duplicate = TaskRegistry.FindByRequestId(requestId);
-            if (duplicate != null)
-            {
-                CliLogger.Info("request_dedup",
-                    ("request_id", requestId), ("task_id", duplicate.TaskId));
-                await HttpIo.WriteJsonResponseAsync(response, BuildTaskStatusPayload(duplicate));
-                return;
-            }
-
             bool asyncMode = input.Async ?? false;
 
             var config = CliBridgeConfigLoader.Config;
@@ -365,7 +362,14 @@ namespace RevitCliBridge.Transport
             TaskInfo taskInfo;
             try
             {
-                taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command, requestId, input.DryRun);
+                var (submitted, created) = TaskRegistry.Submit(input.TaskId, input.Command, requestId, input.DryRun);
+                if (!created)
+                {
+                    CliLogger.Info("request_dedup", ("request_id", requestId), ("task_id", submitted.TaskId));
+                    await HttpIo.WriteJsonResponseAsync(response, BuildTaskStatusPayload(submitted));
+                    return;
+                }
+                taskInfo = submitted;
             }
             catch (TaskRegistry.LedgerWriteException)
             {
@@ -443,6 +447,35 @@ namespace RevitCliBridge.Transport
             }
 
             await WriteTaskStatusAsync(task, request, response);
+        }
+
+        private async Task HandleTaskSkipRequestAsync(string taskId, HttpListenerResponse response)
+        {
+            var task = TaskRegistry.GetTask(taskId);
+            if (task == null)
+            {
+                response.StatusCode = 404;
+                await HttpIo.WriteJsonResponseAsync(response, new
+                {
+                    error = $"Task '{taskId}' not found.",
+                    hint = TaskRetentionHint()
+                });
+                return;
+            }
+
+            if (!TaskRegistry.Skip(taskId))
+            {
+                response.StatusCode = 409;
+                await HttpIo.WriteJsonResponseAsync(response, new
+                {
+                    error = $"Task '{taskId}' cannot be skipped: its status is '{task.Status.ToWire()}'. Only a pending task can be skipped.",
+                    task = BuildTaskStatusPayload(task)
+                });
+                return;
+            }
+
+            CliLogger.Info("task_skipped", ("task_id", taskId), ("command", task.Command));
+            await HttpIo.WriteJsonResponseAsync(response, BuildTaskStatusPayload(task));
         }
 
         private async Task HandleTaskByRequestIdAsync(string requestId, HttpListenerRequest request, HttpListenerResponse response)

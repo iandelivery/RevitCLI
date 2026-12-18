@@ -116,16 +116,20 @@ namespace RevitCliBridge
         /// <summary>
         /// The task the newest line of <paramref name="requestId"/> describes,
         /// for a registry that lost it to a restart, or null when the ledger
-        /// holds no line for the request. A task the ledger left open reads
-        /// as lost with outcome unknown and an error result that says so. A
-        /// task that ended keeps its recorded status and outcome, and no
-        /// late outcome, which the ledger does not record.
+        /// holds no line for the request or the request was released. A
+        /// pending timeout releases its id, and a resend with that id must
+        /// run as a new task, so that line answers null. A task the ledger
+        /// left open reads as lost with outcome unknown and an error result
+        /// that says so. A task that ended keeps its recorded status and
+        /// outcome, and no late outcome, which the ledger does not record.
         /// </summary>
         public TaskInfo? RebuildTask(string requestId)
         {
             var lines = QueryByRequestId(requestId);
             if (lines.Count == 0) return null;
             var newest = lines[0];
+            if (newest.Status == CliTaskStatus.Timeout.ToWire() && newest.Outcome == TaskOutcome.NotStarted.ToWire())
+                return null;
             var status = newest.StatusAfterRestart();
             var outcome = newest.OutcomeAfterRestart();
             var result = status == CliTaskStatus.Lost

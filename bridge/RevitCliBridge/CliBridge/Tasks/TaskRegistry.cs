@@ -17,16 +17,49 @@ namespace RevitCliBridge.Tasks
         public static ExternalEvent? RevitEvent { get; set; }
 
         /// <summary>
-        /// The ledger every transition is written to. Swappable so tests
-        /// can point it at a scratch folder.
+        /// The ledger every transition is written to.
         /// </summary>
         public static OperationLedger Ledger { get; set; } = OperationLedger.Default;
 
+        private static readonly object SubmitLock = new();
+
+        /// <summary>
+        /// Reserves <paramref name="requestId"/> and creates the task under
+        /// one lock, or returns the task that already holds the id with
+        /// created false, so two requests with the same id that arrive
+        /// together run once. Throws <see cref="LedgerWriteException"/>
+        /// when the arrival line cannot be written.
+        /// </summary>
+        public static (TaskInfo Task, bool Created) Submit(string taskId, string command, string? requestId, bool dryRun)
+        {
+            lock (SubmitLock)
+            {
+                var existing = FindByRequestId(requestId ?? string.Empty);
+                if (existing is not null) return (existing, false);
+                return (CreateTask(taskId, command, requestId, dryRun), true);
+            }
+        }
+
+        /// <summary>
+        /// Ends a task that has not started with outcome not started and a
+        /// result that says the client skipped it, and releases its request
+        /// id. The main thread then skips the queued command as it does for
+        /// a task that timed out while pending. Returns false when the task
+        /// is missing or no longer pending, because a running call cannot
+        /// be stopped.
+        /// </summary>
+        public static bool Skip(string taskId)
+        {
+            if (!Tasks.TryGetValue(taskId, out var task)) return false;
+            if (task.Status != CliTaskStatus.Pending) return false;
+            SetTimeout(taskId, CommandResponse.Error(taskId, "Skipped by the client before it started.").ToJson());
+            return true;
+        }
+
         /// <summary>
         /// Creates the task and writes its arrival to the ledger first.
-        /// Throws <see cref="LedgerWriteException"/> and creates nothing
-        /// when the line cannot be written, because nothing may run
-        /// unrecorded.
+        /// Throws <see cref="LedgerWriteException"/> when the line cannot
+        /// be written.
         /// </summary>
         public static TaskInfo CreateTask(string taskId, string command, string? requestId = null, bool dryRun = false)
         {

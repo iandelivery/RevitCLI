@@ -111,6 +111,30 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void RebuildTask_OfAPendingTimeout_IsNull_SoAResendRunsAsANewTask()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetTimeout(task, "{}");
+
+            Assert.Null(_ledger.RebuildTask("r-1"));
+            Assert.Null(task.RequestId);
+        }
+
+        [Fact]
+        public void RebuildTask_OfARunningTimeout_KeepsUnknown_SoAResendReadsTheLateOutcome()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetRunning(task);
+            TaskStateMachine.SetTimeout(task, "{}");
+
+            var rebuilt = _ledger.RebuildTask("r-1");
+
+            Assert.Equal(CliTaskStatus.Timeout, rebuilt!.Status);
+            Assert.Equal(TaskOutcome.Unknown, rebuilt.Outcome);
+            Assert.Equal("r-1", task.RequestId);
+        }
+
+        [Fact]
         public void LateCompletion_AfterATimeout_WritesACompletedLine_AndARebuildReadsApplied()
         {
             var task = NewTask();
