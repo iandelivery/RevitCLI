@@ -29,6 +29,11 @@ namespace RevitCliBridge.Models
         public const string DefaultWarningPolicy = "suppress";
 
         /// <summary>
+        /// Default of <see cref="HangThresholdSeconds"/>: one minute.
+        /// </summary>
+        public const int DefaultHangThresholdSeconds = 60;
+
+        /// <summary>
         /// Schema version for future config format migrations.
         /// Current version: 1.
         /// </summary>
@@ -69,6 +74,15 @@ namespace RevitCliBridge.Models
         /// </summary>
         [JsonProperty("task_retention_seconds")]
         public int TaskRetentionSeconds { get; set; } = 900;
+
+        /// <summary>
+        /// Seconds of main-window silence behind a running task before the
+        /// host state reads <c>unresponsive</c>. Advisory: the task is never
+        /// touched. The loader replaces a value of 0 or less with the
+        /// default.
+        /// </summary>
+        [JsonProperty("hang_threshold_seconds")]
+        public int HangThresholdSeconds { get; set; } = DefaultHangThresholdSeconds;
 
         [JsonProperty("allow_raw_execution")]
         public bool AllowRawExecution { get; set; }
@@ -179,6 +193,7 @@ namespace RevitCliBridge.Models
             TimeoutSeconds = 180;
             MaxCommandQueueSize = 100;
             TaskRetentionSeconds = 900;
+            HangThresholdSeconds = DefaultHangThresholdSeconds;
             AllowRawExecution = true;
             AutoPort = true;
             MaxRequestBodySizeBytes = DefaultMaxRequestBodySizeBytes;
@@ -247,6 +262,7 @@ namespace RevitCliBridge.Models
                 ?? new CliBridgeConfig();
             ValidateSizeLimits(config);
             ValidateWarningPolicy(config);
+            ValidateHangThreshold(config);
             if (string.IsNullOrEmpty(config.ApiKey) && !string.IsNullOrEmpty(previousApiKey))
             {
                 CliLogger.Info("config_api_key_carried_over");
@@ -321,6 +337,23 @@ namespace RevitCliBridge.Models
                     ("value", config.MaxRequestBodySizeBytes),
                     ("fallback", CliBridgeConfig.DefaultMaxRequestBodySizeBytes));
                 config.MaxRequestBodySizeBytes = CliBridgeConfig.DefaultMaxRequestBodySizeBytes;
+            }
+        }
+
+        /// <summary>
+        /// Replaces a non-positive <see cref="CliBridgeConfig.HangThresholdSeconds"/>
+        /// with its default and logs a warning that names the key and the
+        /// replaced value.
+        /// </summary>
+        public static void ValidateHangThreshold(CliBridgeConfig config)
+        {
+            if (config.HangThresholdSeconds <= 0)
+            {
+                CliLogger.Warn("config_value_invalid",
+                    ("key", "hang_threshold_seconds"),
+                    ("value", config.HangThresholdSeconds),
+                    ("fallback", CliBridgeConfig.DefaultHangThresholdSeconds));
+                config.HangThresholdSeconds = CliBridgeConfig.DefaultHangThresholdSeconds;
             }
         }
 

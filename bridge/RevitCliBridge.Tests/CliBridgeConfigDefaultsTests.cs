@@ -217,6 +217,38 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Constructor_HangThresholdSeconds_DefaultsToOneMinute()
+        {
+            Assert.Equal(60, new CliBridgeConfig().HangThresholdSeconds);
+
+            var round = Newtonsoft.Json.JsonConvert.DeserializeObject<CliBridgeConfig>("{\"hang_threshold_seconds\": 5}");
+            Assert.NotNull(round);
+            Assert.Equal(5, round!.HangThresholdSeconds);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public void ValidateHangThreshold_NonPositiveValue_FallsBackToOneMinute(int value)
+        {
+            var config = new CliBridgeConfig { HangThresholdSeconds = value };
+
+            CliBridgeConfigLoader.ValidateHangThreshold(config);
+
+            Assert.Equal(60, config.HangThresholdSeconds);
+        }
+
+        [Fact]
+        public void ValidateHangThreshold_KeepsAPositiveValueOfOne()
+        {
+            var config = new CliBridgeConfig { HangThresholdSeconds = 1 };
+
+            CliBridgeConfigLoader.ValidateHangThreshold(config);
+
+            Assert.Equal(1, config.HangThresholdSeconds);
+        }
+
+        [Fact]
         public void Constructor_ApiKey_DefaultsToNull()
         {
             Assert.Null(new CliBridgeConfig().ApiKey);
