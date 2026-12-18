@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using RevitCliBridge.Models;
 
 namespace RevitCliBridge.Host
 {
@@ -61,7 +62,11 @@ namespace RevitCliBridge.Host
     public sealed class HostMonitor
     {
         public const int ProbeIntervalMs = 250;
-        public const int DefaultHangThresholdSeconds = 60;
+
+        /// <summary>
+        /// The hang threshold when the setting is zero or less.
+        /// </summary>
+        public const int DefaultHangThresholdSeconds = CliBridgeConfig.DefaultHangThresholdSeconds;
 
         /// <summary>
         /// The running monitor, or null while the bridge is stopped.
@@ -89,6 +94,11 @@ namespace RevitCliBridge.Host
         /// The last published host state, or null before the first tick.
         /// </summary>
         public HostState? Snapshot { get; private set; }
+
+        /// <summary>
+        /// The main window the last tick saw, or 0 when the process had none.
+        /// </summary>
+        public long MainWindowHandle { get; private set; }
 
         public bool IsRunning => _thread is { IsAlive: true };
 
@@ -208,6 +218,7 @@ namespace RevitCliBridge.Host
                 }
 
                 var clock = _clockMs();
+                MainWindowHandle = result.MainWindow;
                 if (!_pumpStarted || result.MainWindow == 0 || result.PumpAnswered)
                 {
                     _lastPumpOkMs = clock;

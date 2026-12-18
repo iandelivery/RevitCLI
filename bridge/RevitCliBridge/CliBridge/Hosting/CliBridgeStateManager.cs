@@ -9,6 +9,7 @@ using System.Threading;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
 using RevitCliBridge.Discovery;
+using RevitCliBridge.Host;
 
 namespace RevitCliBridge.Hosting
 {
@@ -27,6 +28,7 @@ namespace RevitCliBridge.Hosting
         private static int _actualPort;
         private static UIApplication? _uiApp;
         private static ConfigReloadCoordinator? _configReload;
+        private static HostMonitor? _hostMonitor;
 
         /// <summary>
         /// Get if CLI Bridge is enabled.
@@ -58,6 +60,12 @@ namespace RevitCliBridge.Hosting
         /// The reload coordinator, or null before Initialize and after Cleanup.
         /// </summary>
         public static ConfigReloadCoordinator? ConfigReload => _configReload;
+
+        /// <summary>
+        /// The host monitor of the running bridge, or null while it is
+        /// stopped. It owns the published host state.
+        /// </summary>
+        public static HostMonitor? HostMonitor => _hostMonitor;
 
         /// <summary>
         /// Store the UIApplication reference for use by endpoints that need
@@ -188,8 +196,12 @@ namespace RevitCliBridge.Hosting
                 _cliExternalEvent = ExternalEvent.Create(handler);
                 TaskRegistry.RevitEvent = _cliExternalEvent;
 
-                _cliServer = new CliHttpServer(port);
                 int pid = Process.GetCurrentProcess().Id;
+                var probe = new HostProbe((uint)pid);
+                _hostMonitor = new HostMonitor(probe.Tick, HostFacts, () => CliBridgeConfigLoader.Config.HangThresholdSeconds);
+                _hostMonitor.Start();
+
+                _cliServer = new CliHttpServer(port);
                 _cliServer.SetIdentity(_revitVersion, pid);
                 _cliServer.Start();
                 _actualPort = _cliServer.Port;
@@ -224,6 +236,9 @@ namespace RevitCliBridge.Hosting
                 return false;
             }
         }
+
+        private static HostTaskFacts HostFacts() =>
+            new(TaskRegistry.ActiveTaskId(), TaskRegistry.PendingCount());
 
         private static void PurgeFailureJournal()
         {
@@ -287,6 +302,8 @@ namespace RevitCliBridge.Hosting
 
             if (disposed)
             {
+                _hostMonitor?.Stop();
+                _hostMonitor = null;
                 InstanceRegistry.Unregister();
 
                 _cliServer = null;
