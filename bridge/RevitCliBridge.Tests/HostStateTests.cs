@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using RevitCliBridge.Host;
 using Xunit;
@@ -196,6 +197,48 @@ namespace RevitCliBridge.Tests
         public void ToWire_MatchesTheClientContract(HostUiState state, string wire)
         {
             Assert.Equal(wire, HostStateTracker.ToWire(state));
+        }
+
+        [Fact]
+        public void ToPayload_WritesEveryKeyWithTheWireNames()
+        {
+            var state = new HostState
+            {
+                UiState = HostUiState.WaitingForUser,
+                ActiveTask = "t1",
+                QueueDepth = 2,
+                Dialog = new DialogInfo { DialogId = "TaskDialog_1", Title = "Revit", Buttons = new[] { "Delete" }, Destructive = true, InCommand = "t1" },
+                LastPumpMs = 42,
+                BridgeInstanceId = "inst-1",
+                Since = T0
+            };
+
+            var payload = HostStateTracker.ToPayload(state);
+
+            Assert.Equal("waiting_for_user", payload["ui_state"]);
+            Assert.Equal("t1", payload["active_task"]);
+            Assert.Equal(2, payload["queue_depth"]);
+            Assert.Equal(42L, payload["last_pump_ms"]);
+            Assert.Equal("inst-1", payload["bridge_instance_id"]);
+            Assert.Equal(T0.ToString("o"), payload["since"]);
+            var dialog = Assert.IsType<Dictionary<string, object?>>(payload["dialog"]);
+            Assert.Equal("probe", dialog["source"]);
+            Assert.Equal("TaskDialog_1", dialog["dialog_id"]);
+            Assert.Equal(0L, dialog["hwnd"]);
+            Assert.Equal("Revit", dialog["title"]);
+            Assert.Equal(new[] { "Delete" }, dialog["buttons"]);
+            Assert.Equal(true, dialog["destructive"]);
+            Assert.Equal("t1", dialog["in_command"]);
+        }
+
+        [Fact]
+        public void ToPayload_KeepsTheKeysAPersonOrDialogIsMissingFrom()
+        {
+            var json = Newtonsoft.Json.JsonConvert.SerializeObject(HostStateTracker.ToPayload(new HostState()));
+
+            Assert.Contains("\"active_task\":null", json);
+            Assert.Contains("\"dialog\":null", json);
+            Assert.Contains("\"ui_state\":\"idle\"", json);
         }
     }
 }

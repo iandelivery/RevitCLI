@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-
 namespace RevitCliBridge.Host
 {
     /// <summary>
@@ -254,6 +253,38 @@ namespace RevitCliBridge.Host
         {
             HostUiState.WaitingForUser => "waiting_for_user",
             _ => state.ToString().ToLowerInvariant()
+        };
+
+        /// <summary>
+        /// The JSON payload of a host state. Every key is always present,
+        /// so a client reads <c>active_task</c> and <c>dialog</c> as null
+        /// instead of looking for them.
+        /// </summary>
+        public static Dictionary<string, object?> ToPayload(HostState state)
+        {
+            var payload = new Dictionary<string, object?>
+            {
+                ["ui_state"] = ToWire(state.UiState),
+                ["active_task"] = state.ActiveTask,
+                ["queue_depth"] = state.QueueDepth,
+                ["dialog"] = state.Dialog is { } dialog ? DialogPayload(dialog) : null,
+                ["last_pump_ms"] = state.LastPumpMs,
+                ["bridge_instance_id"] = state.BridgeInstanceId,
+                ["since"] = state.Since.ToString("o")
+            };
+            return payload;
+        }
+
+        private static Dictionary<string, object?> DialogPayload(DialogInfo dialog) => new()
+        {
+            ["source"] = dialog.Source,
+            ["dialog_id"] = dialog.DialogId,
+            ["hwnd"] = dialog.Hwnd,
+            ["title"] = dialog.Title,
+            ["text"] = dialog.Text,
+            ["buttons"] = dialog.Buttons,
+            ["destructive"] = dialog.Destructive,
+            ["in_command"] = dialog.InCommand
         };
     }
 }

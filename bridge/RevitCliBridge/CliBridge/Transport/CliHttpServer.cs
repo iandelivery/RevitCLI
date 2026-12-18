@@ -16,6 +16,7 @@ using RevitCliBridge.Models;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Discovery;
 using RevitCliBridge.Hosting;
+using RevitCliBridge.Host;
 
 namespace RevitCliBridge.Transport
 {
@@ -227,6 +228,14 @@ namespace RevitCliBridge.Transport
                 else if (path == "/api/health" && request.HttpMethod == "GET")
                 {
                     await HandleHealthCheckAsync(response);
+                }
+                else if (path == "/api/host" && request.HttpMethod == "GET")
+                {
+                    await HandleHostRequestAsync(response);
+                }
+                else if (path == "/api/host/dialog.png" && request.HttpMethod == "GET")
+                {
+                    await HandleHostDialogPngRequestAsync(response);
                 }
                 else if (path == "/api/identity" && request.HttpMethod == "GET")
                 {
@@ -663,9 +672,62 @@ namespace RevitCliBridge.Transport
             {
                 status = "ok",
                 timestamp = DateTime.Now.ToString("o"),
-                read_only = CliBridgeConfigLoader.Config.ReadOnly
+                read_only = CliBridgeConfigLoader.Config.ReadOnly,
+                host = HostPayload()
             };
             await HttpIo.WriteJsonResponseAsync(response, health);
+        }
+
+        /// <summary>
+        /// The published host state, or null while the bridge is stopping.
+        /// </summary>
+        private static Dictionary<string, object?>? HostPayload() =>
+            HostMonitor.Current?.Snapshot is { } state ? HostStateTracker.ToPayload(state) : null;
+
+        /// <summary>
+        /// GET /api/host — the last published host state.
+        /// </summary>
+        private static async Task HandleHostRequestAsync(HttpListenerResponse response)
+        {
+            var host = HostPayload();
+            if (host is null)
+            {
+                response.StatusCode = 503;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "The bridge is stopping; no host state is published." });
+                return;
+            }
+            await HttpIo.WriteJsonResponseAsync(response, host);
+        }
+
+        /// <summary>
+        /// GET /api/host/dialog.png — the dialog window as a PNG, or the
+        /// main window when the dialog has no readable window. 404 when no
+        /// dialog is open, 504 when the window did not render in time.
+        /// </summary>
+        private static async Task HandleHostDialogPngRequestAsync(HttpListenerResponse response)
+        {
+            var monitor = HostMonitor.Current;
+            var dialog = monitor?.Snapshot?.Dialog;
+            var hwnd = dialog is null ? 0 : dialog.Hwnd != 0 ? dialog.Hwnd : monitor!.MainWindowHandle;
+            if (hwnd == 0)
+            {
+                response.StatusCode = 404;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "No dialog is open." });
+                return;
+            }
+
+            var png = DialogScreenshot.CapturePng(hwnd);
+            if (png is null)
+            {
+                response.StatusCode = 504;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "The window did not render in time. Try again." });
+                return;
+            }
+
+            response.ContentType = "image/png";
+            response.Headers.Add("Cache-Control", "no-store");
+            response.ContentLength64 = png.Length;
+            await response.OutputStream.WriteAsync(png, 0, png.Length);
         }
 
         /// <summary>
@@ -680,6 +742,7 @@ namespace RevitCliBridge.Transport
                 pid = _processId,
                 port = _port,
                 hostname = "localhost",
+                bridge_instance_id = HostMonitor.Current?.BridgeInstanceId,
                 commands_count = CommandRouter.GetAllHandlers().Count()
             };
             await HttpIo.WriteJsonResponseAsync(response, identity);

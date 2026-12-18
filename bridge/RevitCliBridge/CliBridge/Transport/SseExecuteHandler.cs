@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Host;
 using RevitCliBridge.Models;
 using System;
 using System.Net;
@@ -111,7 +112,13 @@ namespace RevitCliBridge.Transport
             try
             {
                 await HttpIo.WriteSseEventAsync(response.OutputStream, "accepted",
-                    JsonConvert.SerializeObject(new { task_id = input.TaskId, status = "pending", command = input.Command }));
+                    JsonConvert.SerializeObject(new
+                    {
+                        task_id = input.TaskId,
+                        status = "pending",
+                        command = input.Command,
+                        queue_position = TaskRegistry.PositionBehind(input.TaskId)
+                    }));
             }
             catch (Exception)
             {
@@ -172,7 +179,7 @@ namespace RevitCliBridge.Transport
                         if (clientDisconnected) return;
                         try
                         {
-                            await HttpIo.WriteSseEventAsync(response.OutputStream, "heartbeat", "{}");
+                            await HttpIo.WriteSseEventAsync(response.OutputStream, "heartbeat", HeartbeatPayload());
                         }
                         catch
                         {
@@ -202,5 +209,17 @@ namespace RevitCliBridge.Transport
             try { heartbeatCts.Dispose(); } catch { }
             try { sseCts.Dispose(); } catch { }
         }
+
+        /// <summary>
+        /// What every heartbeat carries: the running task and the published
+        /// host state, so a parked caller reads what it waits behind and
+        /// whether a person is needed, without another request.
+        /// </summary>
+        internal static string HeartbeatPayload() =>
+            JsonConvert.SerializeObject(new
+            {
+                active_task = TaskRegistry.ActiveTaskId(),
+                host = HostMonitor.Current?.Snapshot is { } state ? HostStateTracker.ToPayload(state) : null
+            });
     }
 }
