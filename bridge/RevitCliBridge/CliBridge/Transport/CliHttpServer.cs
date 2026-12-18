@@ -560,6 +560,9 @@ namespace RevitCliBridge.Transport
             if (task.Outcome is { } outcome)
                 result["outcome"] = outcome.ToWire();
 
+            if (task.Receipt is { } receipt)
+                result["receipt"] = JObject.Parse(JsonConvert.SerializeObject(receipt));
+
             if (task.RequestId != null)
                 result["request_id"] = task.RequestId;
 
