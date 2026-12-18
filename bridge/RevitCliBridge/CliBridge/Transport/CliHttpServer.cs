@@ -510,9 +510,12 @@ namespace RevitCliBridge.Transport
             {
                 ["task_id"] = task.TaskId,
                 ["command"] = task.Command,
-                ["status"] = task.Status.ToString().ToLowerInvariant(),
+                ["status"] = task.Status.ToWire(),
                 ["progress"] = task.Progress
             };
+
+            if (task.Outcome is { } outcome)
+                result["outcome"] = outcome.ToWire();
 
             if (task.RequestId != null)
                 result["request_id"] = task.RequestId;
@@ -562,7 +565,8 @@ namespace RevitCliBridge.Transport
                 {
                     task_id = t.TaskId,
                     command = t.Command,
-                    status = t.Status.ToString().ToLowerInvariant(),
+                    status = t.Status.ToWire(),
+                    outcome = t.Outcome?.ToWire(),
                     progress = t.Progress,
                     created_at = t.CreatedAt.ToString("o")
                 })

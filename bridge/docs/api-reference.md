@@ -40,8 +40,9 @@ new task.
 
 **SSE mode**: With `Accept: text/event-stream`, `POST /api/execute` answers
 200 and streams an `accepted` frame, `progress` frames, a `heartbeat {}`
-frame every 15 s, and one terminal `completed` or `failed` frame. The
-terminal frame is `{"task_id", "status", "result"}`, with `status: "timeout"`
+frame every 15 s, a `waiting` frame with `status: "waiting_for_user"` when
+the task parks on a person, and one terminal `completed` or `failed` frame.
+The terminal frame is `{"task_id", "status", "result"}`, with `status: "timeout"`
 when the task timed out. The bridge keeps the stream open after that frame.
 The Go client closes it at the first terminal frame.
 
@@ -154,11 +155,12 @@ files older than 30 days. A journal write that fails is logged as
   "request_id": "req-7",
   "command": "create_walls",
   "status": "timeout",
+  "outcome": "unknown",
   "progress": 100,
   "started_at": "2026-12-14T10:00:00.0000000+08:00",
   "completed_at": "2026-12-14T10:03:00.0000000+08:00",
   "result": { "task_id": "abc-123", "status": "error", "message": "Revit API execution timed out." },
-  "late_outcome": { "status": "completed", "result": { "task_id": "abc-123", "status": "success", "message": "Success" } },
+  "late_outcome": { "status": "completed", "outcome": "applied", "result": { "task_id": "abc-123", "status": "success", "message": "Success" } },
   "waited_seconds": 12.4
 }
 ```
@@ -174,15 +176,29 @@ reads the signal the Revit thread sets and holds no Revit object. With `wait`
 the payload gains `waited_seconds`, and `still_waiting: true` when the wait
 ended first.
 
-`status` is `pending`, `running`, `completed`, `failed` or `timeout`. A timed-out
-task keeps `status: "timeout"` and reports what Revit did afterwards in
-`late_outcome`:
+`status` is `pending`, `running`, `waiting_for_user`, `completed`, `failed`,
+`timeout` or `lost`. `outcome` is what the bridge knows about the model:
+`applied`, `rolled_back`, `not_started` or `unknown`. It is absent until the
+task ends or times out.
 
-| `late_outcome.status` | Meaning | Next step |
+| `status` | `outcome` | Meaning |
 |---|---|---|
-| `skipped` | Revit never started the command | Send the request again |
-| `completed` or `failed` | Revit finished after the timeout | Read `late_outcome.result` |
-| absent | Still running, or unknown | Read the model back before you resend |
+| `pending`, `running`, `waiting_for_user` | absent | Not ended. A waiting task is parked on a person, and its deadline does not end it |
+| `completed` | `applied` | Revit committed the command |
+| `failed` | `rolled_back`, `not_started`, `applied` or `unknown` | The command answered with an error. `rolled_back` when `warning_policy=rollback` rolled the transaction back, `not_started` when the bridge refused before the handler ran, `unknown` until the write receipt ships |
+| `timeout` | `not_started` or `unknown` | `not_started` when the deadline fired while the task was still queued. The `request_id` is released at once. `unknown` once the command had started |
+| `lost` | `unknown` | Reserved for a bridge that starts again while the command was open. Nothing marks a task `lost` yet |
+
+An error response carries the same `outcome` when the bridge knows it. A
+timed-out task keeps `status: "timeout"` and reports what Revit did
+afterwards in `late_outcome`, which carries its own `outcome`:
+
+| `late_outcome.status` | `late_outcome.outcome` | Meaning | Next step |
+|---|---|---|---|
+| `skipped` | `not_started` | Revit never started the command | Send the request again |
+| `completed` | `applied` | Revit finished after the timeout | Read `late_outcome.result` |
+| `failed` | `rolled_back`, `not_started` or `unknown` | Revit failed after the timeout | Read `late_outcome.result` |
+| absent | | Still running, or unknown | Read the model back before you resend |
 
 ## Request Model — `RevitCommandInput`
 

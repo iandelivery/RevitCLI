@@ -55,11 +55,11 @@ namespace RevitCliBridge.Tasks
             }
         }
 
-        public static void SetFailed(string taskId, string errorJson)
+        public static void SetFailed(string taskId, string errorJson, TaskOutcome outcome)
         {
             if (Tasks.TryGetValue(taskId, out var task))
             {
-                TaskStateMachine.SetFailed(task, errorJson);
+                TaskStateMachine.SetFailed(task, errorJson, outcome);
             }
         }
 

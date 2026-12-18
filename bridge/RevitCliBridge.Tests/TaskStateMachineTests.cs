@@ -134,7 +134,7 @@ namespace RevitCliBridge.Tests
             var task = NewTask();
             var errorJson = "{\"error\":\"boom\"}";
 
-            TaskStateMachine.SetFailed(task, errorJson);
+            TaskStateMachine.SetFailed(task, errorJson, TaskOutcome.Unknown);
 
             Assert.Equal(CliTaskStatus.Failed, task.Status);
             Assert.Equal(errorJson, task.ResultJson);
@@ -150,7 +150,7 @@ namespace RevitCliBridge.Tests
             string? seenEvent = null;
             task.OnSseEvent += (name, json) => seenEvent = name;
 
-            TaskStateMachine.SetFailed(task, "{}");
+            TaskStateMachine.SetFailed(task, "{}", TaskOutcome.Unknown);
 
             Assert.Equal("failed", seenEvent);
         }
@@ -158,7 +158,7 @@ namespace RevitCliBridge.Tests
         [Fact]
         public void SetFailed_NoOpOnNullTask()
         {
-            TaskStateMachine.SetFailed(null, "{}");
+            TaskStateMachine.SetFailed(null, "{}", TaskOutcome.Unknown);
         }
 
         [Fact]
@@ -232,7 +232,7 @@ namespace RevitCliBridge.Tests
         public void SetCompleted_AfterSetFailed_KeepsFailedStatus()
         {
             var task = NewTask();
-            TaskStateMachine.SetFailed(task, "{\"err\":true}");
+            TaskStateMachine.SetFailed(task, "{\"err\":true}", TaskOutcome.Unknown);
 
             TaskStateMachine.SetCompleted(task, "{\"ok\":true}");
 
@@ -244,7 +244,7 @@ namespace RevitCliBridge.Tests
         public async Task SetCompleted_AfterSetFailed_TcsKeepsFirstResult()
         {
             var task = NewTask();
-            TaskStateMachine.SetFailed(task, "first");
+            TaskStateMachine.SetFailed(task, "first", TaskOutcome.Unknown);
 
             TaskStateMachine.SetCompleted(task, "second");
 
@@ -257,7 +257,7 @@ namespace RevitCliBridge.Tests
             var task = NewTask();
             TaskStateMachine.SetCompleted(task, "first-ok");
 
-            TaskStateMachine.SetFailed(task, "later-fail");
+            TaskStateMachine.SetFailed(task, "later-fail", TaskOutcome.Unknown);
 
             Assert.Equal("first-ok", await task.Tcs.Task);
             Assert.Equal(CliTaskStatus.Completed, task.Status);
@@ -341,7 +341,7 @@ namespace RevitCliBridge.Tests
 
             Assert.Equal(CliTaskStatus.Timeout, task.Status);
             Assert.Equal("{\"message\":\"timed out\"}", task.ResultJson);
-            Assert.Equal("{\"status\":\"completed\",\"result\":{\"ok\":true}}", task.LateOutcomeJson);
+            Assert.Equal("{\"status\":\"completed\",\"outcome\":\"applied\",\"result\":{\"ok\":true}}", task.LateOutcomeJson);
         }
 
         [Fact]
@@ -350,11 +350,11 @@ namespace RevitCliBridge.Tests
             var task = NewTask();
             TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
 
-            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}");
+            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}", TaskOutcome.Unknown);
 
             Assert.Equal(CliTaskStatus.Timeout, task.Status);
             Assert.Equal("{\"message\":\"timed out\"}", task.ResultJson);
-            Assert.Equal("{\"status\":\"failed\",\"result\":{\"error\":\"boom\"}}", task.LateOutcomeJson);
+            Assert.Equal("{\"status\":\"failed\",\"outcome\":\"unknown\",\"result\":{\"error\":\"boom\"}}", task.LateOutcomeJson);
         }
 
         [Fact]
@@ -366,7 +366,7 @@ namespace RevitCliBridge.Tests
             TaskStateMachine.SetSkipped(task);
 
             Assert.Equal(CliTaskStatus.Timeout, task.Status);
-            Assert.Equal("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}", task.LateOutcomeJson);
+            Assert.Equal("{\"status\":\"skipped\",\"outcome\":\"not_started\",\"message\":\"skipped, never started\"}", task.LateOutcomeJson);
             Assert.Null(task.StartedAt);
         }
 
@@ -380,7 +380,7 @@ namespace RevitCliBridge.Tests
             TaskStateMachine.SetSkipped(task);
 
             Assert.Null(task.RequestId);
-            Assert.Equal("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}", task.LateOutcomeJson);
+            Assert.Equal("{\"status\":\"skipped\",\"outcome\":\"not_started\",\"message\":\"skipped, never started\"}", task.LateOutcomeJson);
         }
 
         [Fact]
@@ -400,7 +400,7 @@ namespace RevitCliBridge.Tests
         public void SetCompleted_AfterSetFailed_RecordsNoLateOutcome()
         {
             var task = NewTask();
-            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}");
+            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}", TaskOutcome.Unknown);
 
             TaskStateMachine.SetCompleted(task, "{\"ok\":true}");
 
@@ -445,7 +445,7 @@ namespace RevitCliBridge.Tests
             var completed = NewTask();
             TaskStateMachine.SetCompleted(completed, "{}");
             var failed = NewTask("task-2");
-            TaskStateMachine.SetFailed(failed, "{}");
+            TaskStateMachine.SetFailed(failed, "{}", TaskOutcome.Unknown);
 
             Assert.Null(TaskStateMachine.OutcomeSignal(completed));
             Assert.Null(TaskStateMachine.OutcomeSignal(failed));
@@ -478,7 +478,7 @@ namespace RevitCliBridge.Tests
         public void SetCompleted_AfterSetFailed_LeavesTheLateOutcomeSignalOpen()
         {
             var task = NewTask();
-            TaskStateMachine.SetFailed(task, "{}");
+            TaskStateMachine.SetFailed(task, "{}", TaskOutcome.Unknown);
 
             TaskStateMachine.SetCompleted(task, "{}");
 
@@ -532,7 +532,7 @@ namespace RevitCliBridge.Tests
             string? seenJson = null;
             task.OnSseEvent += (_, json) => seenJson = json;
 
-            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}");
+            TaskStateMachine.SetFailed(task, "{\"error\":\"boom\"}", TaskOutcome.Unknown);
 
             Assert.Contains("\"task_id\":\"task-fail\"", seenJson);
             Assert.Contains("\"status\":\"failed\"", seenJson);
