@@ -1,6 +1,7 @@
 using Autodesk.Revit.UI;
 using RevitCliBridge;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using RevitCliBridge.Hosting;
@@ -31,6 +32,8 @@ namespace RevitCliBridge
                 catch { }
 
                 CliBridgeStateManager.Initialize(revitVersion);
+
+                application.ControlledApplication.DocumentChanged += OnDocumentChanged;
 
                 try
                 {
@@ -80,9 +83,31 @@ namespace RevitCliBridge
 
         public Result OnShutdown(UIControlledApplication application)
         {
+            application.ControlledApplication.DocumentChanged -= OnDocumentChanged;
             CliBridgeStateManager.Cleanup();
             AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
             return Result.Succeeded;
+        }
+
+        private static void OnDocumentChanged(object sender, Autodesk.Revit.DB.Events.DocumentChangedEventArgs e)
+        {
+            try
+            {
+                WriteReceiptCapture.RecordChange(
+                    Ids(e.GetAddedElementIds()),
+                    Ids(e.GetDeletedElementIds()),
+                    Ids(e.GetModifiedElementIds()));
+            }
+            catch (Exception ex)
+            {
+                CliLogger.Warn("write_receipt_change_failed", ("error", ex.Message));
+            }
+        }
+
+        private static IEnumerable<long> Ids(ICollection<Autodesk.Revit.DB.ElementId> ids)
+        {
+            foreach (var id in ids)
+                yield return ElementIdCompat.ValueOf(id);
         }
 
         private Assembly? CurrentDomain_AssemblyResolve(object sender, ResolveEventArgs args)

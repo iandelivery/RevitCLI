@@ -11,19 +11,22 @@ namespace RevitCliBridge
     /// </summary>
     public sealed class WriteReceipt
     {
+        public const string Committed = "committed";
+        public const string RolledBack = "rolled_back";
+
         [JsonProperty("commit_status")]
         public string CommitStatus { get; set; } = string.Empty;
 
-        [JsonProperty("transaction_name")]
+        [JsonProperty("transaction_name", NullValueHandling = NullValueHandling.Ignore)]
         public string? TransactionName { get; set; }
 
         [JsonProperty("dry_run")]
         public bool DryRun { get; set; }
 
-        [JsonProperty("document_title")]
+        [JsonProperty("document_title", NullValueHandling = NullValueHandling.Ignore)]
         public string? DocumentTitle { get; set; }
 
-        [JsonProperty("document_path")]
+        [JsonProperty("document_path", NullValueHandling = NullValueHandling.Ignore)]
         public string? DocumentPath { get; set; }
 
         [JsonProperty("created")]

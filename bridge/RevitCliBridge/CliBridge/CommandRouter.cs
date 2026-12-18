@@ -170,6 +170,8 @@ namespace RevitCliBridge
 
             var previousCapture = WarningCapture.Current;
             var capture = WarningCapture.Open();
+            var previousReceipt = WriteReceiptCapture.Current;
+            var receipt = WriteReceiptCapture.Open();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             string resultJson;
             Exception? handlerFailure = null;
@@ -205,7 +207,12 @@ namespace RevitCliBridge
             finally
             {
                 WarningCapture.Restore(previousCapture);
+                WriteReceiptCapture.Restore(previousReceipt);
             }
+
+            var receiptTask = TaskRegistry.GetTask(queuedCommand.TaskId);
+            if (receiptTask != null && receipt.AnyCommit)
+                receiptTask.Receipt = receipt.Receipt;
 
             sw.Stop();
             resultJson = CommandResponse.ApplyWarningPolicy(resultJson, capture.RollbackFailures);

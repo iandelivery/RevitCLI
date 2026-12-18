@@ -21,6 +21,7 @@ namespace RevitCliBridge.Handlers
     public class DryRunTransaction : IDisposable
     {
         private readonly Transaction _transaction;
+        private readonly Document _document;
         private readonly bool _dryRun;
 
         /// <summary>
@@ -34,6 +35,7 @@ namespace RevitCliBridge.Handlers
         public DryRunTransaction(Document doc, string name, bool dryRun)
         {
             _dryRun = dryRun;
+            _document = doc;
             var txName = dryRun ? $"[DRY-RUN] {name}" : name;
             _transaction = new Transaction(doc, txName);
             _transaction.Start();
@@ -47,26 +49,39 @@ namespace RevitCliBridge.Handlers
         /// cannot answer with success over an unchanged model. A rollback
         /// that warning_policy=rollback asked for is the one exception: the
         /// preprocessor recorded its failures, and the router reports it.
+        /// Each ending is recorded in the command's write receipt.
         /// </summary>
         public void Commit()
         {
             if (_dryRun)
             {
                 _transaction.RollBack();
+                Record(WriteReceipt.RolledBack);
                 return;
             }
 
             _transaction.Commit();
             var status = _transaction.GetStatus();
-            if (status == TransactionStatus.Committed) return;
+            if (status == TransactionStatus.Committed)
+            {
+                Record(WriteReceipt.Committed);
+                return;
+            }
 
             var capture = WarningCapture.Current;
             if (status == TransactionStatus.RolledBack && capture != null && capture.RollbackFailures.Count > 0)
+            {
+                Record(WriteReceipt.RolledBack);
                 return;
+            }
 
             throw new InvalidOperationException(
                 $"Revit reports transaction '{_transaction.GetName()}' as {status} after Commit, so nothing was committed.");
         }
+
+        private void Record(string commitStatus) =>
+            WriteReceiptCapture.RecordCommit(_transaction.GetName(), _dryRun, commitStatus,
+                _document.Title, _document.PathName);
 
         /// <summary>
         /// Commits (or rolls back in dry-run mode) AFTER evaluating
@@ -143,7 +158,10 @@ namespace RevitCliBridge.Handlers
             try
             {
                 if (_transaction.HasStarted() && !_transaction.HasEnded())
+                {
                     _transaction.RollBack();
+                    Record(WriteReceipt.RolledBack);
+                }
             }
             catch (Exception ex)
             {
