@@ -15,8 +15,10 @@
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
-| GET  | `/api/health` | — | Health check (public) |
-| GET  | `/api/identity` | — | Instance identity: version, PID, port (public) |
+| GET  | `/api/health` | — | Health check (public). Carries the `host` state |
+| GET  | `/api/host` | ✓ | The host state: `ui_state`, `active_task`, `queue_depth`, `dialog`, `last_pump_ms`, `bridge_instance_id`, `since` |
+| GET  | `/api/host/dialog.png` | ✓ | The open dialog as a PNG. 404 when none is open |
+| GET  | `/api/identity` | — | Instance identity: version, PID, port, `bridge_instance_id` (public) |
 | GET  | `/api/auth/status` | — | Whether API key auth is active (public) |
 | GET  | `/api/commands` | ✓ | Full command schema (ETag support) |
 | GET  | `/api/commands/{name}` | ✓ | Single command schema (ETag support) |
@@ -54,12 +56,17 @@ older than 30 days are purged at startup, when every task the previous
 session left open is also written as `lost`.
 
 **SSE mode**: With `Accept: text/event-stream`, `POST /api/execute` answers
-200 and streams an `accepted` frame, `progress` frames, a `heartbeat {}`
+200 and streams an `accepted` frame, `progress` frames, a `heartbeat`
 frame every 15 s, a `waiting` frame with `status: "waiting_for_user"` when
 the task parks on a person, and one terminal `completed` or `failed` frame.
-The terminal frame is `{"task_id", "status", "result"}`, with `status: "timeout"`
-when the task timed out. The bridge keeps the stream open after that frame.
-The Go client closes it at the first terminal frame.
+`accepted` is `{"task_id", "status": "pending", "command", "queue_position"}`,
+where `queue_position` is how many tasks are ahead: the running one plus
+every other pending one. Every `heartbeat` carries `active_task` and the
+`host` state of `GET /api/host`, so a queued caller reads what it waits
+behind without another request. The terminal frame is
+`{"task_id", "status", "result"}`, with `status: "timeout"` when the task
+timed out. The bridge keeps the stream open after that frame. The Go client
+closes it at the first terminal frame.
 
 ## Command Versioning
 
@@ -241,6 +248,82 @@ for the reverted elements. `modified` lists the elements Revit reported as
 changed in the transaction. A read, a refusal before the handler ran, or a
 command without a transaction carries no `receipt`.
 
+## Host state — `GET /api/host`
+
+What the Revit UI is doing, as far as the bridge can tell from the outside.
+The same payload is the `host` object of `GET /api/health` and of every SSE
+`heartbeat`. All three are served on HTTP threads and read the last
+published snapshot; none touches a Revit object.
+
+```json
+{
+  "ui_state": "waiting_for_user",
+  "active_task": "abc-123",
+  "queue_depth": 2,
+  "dialog": {
+    "source": "event",
+    "dialog_id": "TaskDialog_1",
+    "hwnd": 123456,
+    "title": "Revit 2019",
+    "text": "Overwrite the file?",
+    "buttons": ["Yes", "No"],
+    "destructive": false,
+    "in_command": "doc_save"
+  },
+  "last_pump_ms": 0,
+  "bridge_instance_id": "3f9c1d2e5b7a4c6d8e0f1a2b3c4d5e6f",
+  "since": "2026-12-19T01:02:03.0000000+08:00"
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `ui_state` | `idle`, `running`, `waiting_for_user` or `unresponsive` |
+| `active_task` | The task the main thread is running, or `null` |
+| `queue_depth` | Tasks waiting for the main thread |
+| `dialog` | The dialog the host is showing, or `null` |
+| `dialog.source` | `event` when `DialogBoxShowing` named it, `probe` when only the window was read |
+| `dialog.dialog_id` | Revit's dialog id; empty for a standard message box or a window only the probe found |
+| `dialog.hwnd` | The window handle; `0` when the dialog has no readable window |
+| `dialog.buttons` | Button captions read from the window; empty for a window that exposes none |
+| `dialog.destructive` | A caption names a destructive answer: Delete, Overwrite, Discard, Purge, Remove or Destroy |
+| `dialog.in_command` | The task that was running when the dialog appeared, or `null` |
+| `last_pump_ms` | Milliseconds since the main window last answered `WM_NULL` |
+| `bridge_instance_id` | A new GUID on every bridge load, so a client sees a restart |
+| `since` | When `ui_state` last changed |
+
+Rules.
+
+- `waiting_for_user` wins over every other state, because a dialog holds the
+  main thread.
+- `unresponsive` needs a running task, no dialog, and `last_pump_ms` at or
+  past `hang_threshold_seconds` (60). It is advisory: it changes what a
+  client does next, never the task. A silent main window with no task is
+  `idle`.
+- A window is the dialog only while the main window is disabled, which is
+  what a modal dialog does to its owner. A floating palette or a modeless
+  window leaves the main window enabled and is never a dialog.
+- Feeds. `UIControlledApplication.DialogBoxShowing` names a dialog before
+  the window exists; the bridge keeps it for three seconds waiting for the
+  window and clears it when no window comes. A background probe reads the
+  windows every 250 ms: `EnumWindows` over the Revit UI thread,
+  `IsWindowEnabled` on the main window, `WM_NULL` with a 100 ms timeout, and
+  `WM_GETTEXT` on a dialog's children inside 300 ms. Progress windows,
+  tooltips and the bridge's own windows are never the dialog.
+- Several dialogs at once: the topmost window is the dialog, because it is
+  the one to answer first. When it goes, the next one takes its place.
+- Stale windows: a window the probe saw is kept for one more tick after it
+  disappears, then cleared. A disabled main window with no readable window
+  still reports `waiting_for_user` with `hwnd: 0`, because a person is
+  needed either way.
+- `Idling` is not a feed. With no user activity Revit may not raise it for
+  a long time.
+
+`GET /api/host/dialog.png` returns the dialog window as a PNG through
+`PrintWindow`, or the main window when the dialog has no readable window.
+404 when no dialog is open, 504 when the window did not render within three
+seconds. `GET /api/host` answers 503 while the bridge is stopping.
+
 ## Request Model — `RevitCommandInput`
 
 ```json
@@ -347,6 +430,7 @@ noticed the rollback itself and answered an error keeps its own response.
 | `port` | `int` | `5000` | Fallback TCP port |
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
 | `default_timeout_seconds` | `int` | `180` | Command timeout in seconds. A timed-out command reports `status: "timeout"` and keeps running until it returns |
+| `hang_threshold_seconds` | `int` | `60` | Seconds of main-window silence behind a running task before `ui_state` reads `unresponsive`. Advisory only: no task is changed. A value of 0 or less falls back to the default at load |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
@@ -357,8 +441,8 @@ noticed the rollback itself and answered an error keeps its own response.
 | `trusted_publishers` | `string[]?` | `[]` | Trusted cert subject CNs; empty = accept any valid signature |
 
 `CliBridgeConfigLoader.Config` uses double-check locking. The bridge loader
-normalizes three keys. A `max_page_size_bytes` or
-`max_request_body_size_bytes` of 0 or less falls back to its default, and a
+normalizes four keys. A `max_page_size_bytes`, `max_request_body_size_bytes`
+or `hang_threshold_seconds` of 0 or less falls back to its default, and a
 `warning_policy` that is neither `suppress` nor `rollback` falls back to
 `rollback` (a null or empty value is the default, `suppress`); each logs
 `config_value_invalid` with the key and the replaced
@@ -393,6 +477,9 @@ curl -X POST http://localhost:5041/api/execute \
 
 # Verify instance identity
 curl http://localhost:5041/api/identity
+
+# Read the host state (the dialog, the running task, the pump)
+curl -H "Authorization: Bearer $REVIT_CLI_API_KEY" http://localhost:5041/api/host
 
 # Async mode + poll
 curl -X POST http://localhost:5041/api/execute \
