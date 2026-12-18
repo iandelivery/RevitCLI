@@ -16,11 +16,17 @@ namespace RevitCliBridge.Tasks
         private DateTime? _completedAt;
         private string? _lateOutcomeJson;
 
+        private string? _requestId;
+
         [JsonProperty("task_id")]
         public string TaskId { get; set; } = string.Empty;
 
         [JsonProperty("request_id")]
-        public string? RequestId { get; set; }
+        public string? RequestId
+        {
+            get { lock (_lock) return _requestId; }
+            set { lock (_lock) _requestId = value; }
+        }
 
         [JsonProperty("command")]
         public string Command { get; set; } = string.Empty;
@@ -82,12 +88,21 @@ namespace RevitCliBridge.Tasks
             get { lock (_lock) return _lateOutcomeJson; }
         }
 
-        public void SetLateOutcome(string json)
+        /// <summary>
+        /// Records <paramref name="json"/> as the late outcome of a timed-out
+        /// task. With <paramref name="releaseRequestId"/>, the request id is
+        /// cleared under the same lock, so a retry that reuses the id runs as
+        /// a new task instead of reading this task's snapshot for as long as
+        /// the task is kept. A task that is not timed out is left alone, so a
+        /// completed or failed task keeps its id and a retry reads its result.
+        /// </summary>
+        public void SetLateOutcome(string json, bool releaseRequestId = false)
         {
             lock (_lock)
             {
                 if (_status != CliTaskStatus.Timeout) return;
                 _lateOutcomeJson = json;
+                if (releaseRequestId) _requestId = null;
             }
             LateOutcomeTcs.TrySetResult(true);
         }

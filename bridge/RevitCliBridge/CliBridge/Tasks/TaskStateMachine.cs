@@ -117,13 +117,13 @@ namespace RevitCliBridge.Tasks
 
         /// <summary>
         /// Record that a timed-out task never started, because the dequeue
-        /// loop dropped it after the deadline. Pure, so the linked tests
-        /// reach it.
+        /// loop dropped it after the deadline, and release its request id so
+        /// a resend does not read the same snapshot again.
         /// </summary>
         public static void SetSkipped(TaskInfo? task)
         {
             if (task is null) return;
-            task.SetLateOutcome("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}");
+            task.SetLateOutcome("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}", releaseRequestId: true);
         }
 
         /// <summary>
