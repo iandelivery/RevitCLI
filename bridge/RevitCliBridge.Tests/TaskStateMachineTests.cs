@@ -371,6 +371,32 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void SetSkipped_AfterSetTimeout_ReleasesTheRequestId()
+        {
+            var task = NewTask();
+            task.RequestId = "req-7";
+            TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
+
+            TaskStateMachine.SetSkipped(task);
+
+            Assert.Null(task.RequestId);
+            Assert.Equal("{\"status\":\"skipped\",\"message\":\"skipped, never started\"}", task.LateOutcomeJson);
+        }
+
+        [Fact]
+        public void SetSkipped_AfterSetCompleted_KeepsTheRequestIdAndRecordsNoLateOutcome()
+        {
+            var task = NewTask();
+            task.RequestId = "req-7";
+            TaskStateMachine.SetCompleted(task, "{\"ok\":true}");
+
+            TaskStateMachine.SetSkipped(task);
+
+            Assert.Equal("req-7", task.RequestId);
+            Assert.Null(task.LateOutcomeJson);
+        }
+
+        [Fact]
         public void SetCompleted_AfterSetFailed_RecordsNoLateOutcome()
         {
             var task = NewTask();

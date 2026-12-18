@@ -22,7 +22,6 @@ namespace RevitCliBridge.Handlers
     {
         private readonly Transaction _transaction;
         private readonly bool _dryRun;
-        private bool _committed;
 
         /// <summary>
         /// Whether this transaction is in dry-run mode.
@@ -43,17 +42,30 @@ namespace RevitCliBridge.Handlers
 
         /// <summary>
         /// Commits the transaction. In dry-run mode, rolls back instead.
+        /// Throws <see cref="InvalidOperationException"/> naming the status
+        /// when Revit reports anything other than Committed, so a handler
+        /// cannot answer with success over an unchanged model. A rollback
+        /// that warning_policy=rollback asked for is the one exception: the
+        /// preprocessor recorded its failures, and the router reports it.
         /// </summary>
         public void Commit()
         {
             if (_dryRun)
             {
                 _transaction.RollBack();
-                _committed = true;
                 return;
             }
+
             _transaction.Commit();
-            _committed = true;
+            var status = _transaction.GetStatus();
+            if (status == TransactionStatus.Committed) return;
+
+            var capture = WarningCapture.Current;
+            if (status == TransactionStatus.RolledBack && capture != null && capture.RollbackFailures.Count > 0)
+                return;
+
+            throw new InvalidOperationException(
+                $"Revit reports transaction '{_transaction.GetName()}' as {status} after Commit, so nothing was committed.");
         }
 
         /// <summary>
@@ -90,12 +102,10 @@ namespace RevitCliBridge.Handlers
 
         /// <summary>
         /// Rolls back the transaction unconditionally (handler error paths).
-        /// Marks the transaction as handled so Dispose will not roll back again.
         /// </summary>
         public void RollBack()
         {
             _transaction.RollBack();
-            _committed = true;
         }
 
         /// <summary>
@@ -123,11 +133,26 @@ namespace RevitCliBridge.Handlers
             _transaction.ConfigureFailureHandling(ResolvedFailures);
         }
 
+        /// <summary>
+        /// Rolls back a transaction the handler left open, then disposes it.
+        /// A rollback that throws is logged and swallowed, so it cannot
+        /// replace the exception that unwound the handler.
+        /// </summary>
         public void Dispose()
         {
-            if (!_committed)
-                _transaction.RollBack();
-            _transaction.Dispose();
+            try
+            {
+                if (_transaction.HasStarted() && !_transaction.HasEnded())
+                    _transaction.RollBack();
+            }
+            catch (Exception ex)
+            {
+                CliLogger.Warn("dry_run_transaction_rollback_failed", ("error", ex.Message));
+            }
+            finally
+            {
+                _transaction.Dispose();
+            }
         }
     }
 }

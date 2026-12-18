@@ -12,10 +12,12 @@ namespace RevitCliBridge.Transport
     /// <summary>
     /// Handles the SSE mode execute request: the client opts in with
     /// Accept: text/event-stream, the server keeps the connection open and
-    /// pushes real-time events (accepted, progress, heartbeat, completed or
-    /// failed) until the task completes, the client disconnects, or the
-    /// timeout fires. One instance per server; the server token cancels
-    /// pending streams when the bridge stops.
+    /// pushes real-time events (accepted, progress, heartbeat) until the task
+    /// ends, the client disconnects, or the timeout fires. The terminal frame
+    /// is the task's own completed or failed broadcast, so a stream carries
+    /// exactly one, with status "timeout" when the task timed out. One
+    /// instance per server; the server token cancels pending streams when
+    /// the bridge stops.
     /// </summary>
     public class SseExecuteHandler
     {
@@ -64,11 +66,11 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
-            if (input.TimeoutSeconds < 0)
+            if (input.TimeoutSecondsError() is string timeoutError)
             {
                 response.StatusCode = 400;
                 await HttpIo.WriteJsonResponseAsync(response,
-                    CommandResponse.Error(input.TaskId, "Invalid request: 'timeout_seconds' must be 0 or more."));
+                    CommandResponse.Error(input.TaskId, timeoutError));
                 return;
             }
 
@@ -117,10 +119,16 @@ namespace RevitCliBridge.Transport
 
             var sseCts = CancellationTokenSource.CreateLinkedTokenSource(_serverToken);
             bool clientDisconnected = false;
+            Task lastFrame = Task.CompletedTask;
 
-            taskInfo.OnSseEvent += async (eventName, dataJson) =>
+            taskInfo.OnSseEvent += (eventName, dataJson) =>
             {
                 if (clientDisconnected) return;
+                lastFrame = SendFrameAsync(eventName, dataJson);
+            };
+
+            async Task SendFrameAsync(string eventName, string dataJson)
+            {
                 try
                 {
                     await HttpIo.WriteSseEventAsync(response.OutputStream, eventName, dataJson);
@@ -130,7 +138,7 @@ namespace RevitCliBridge.Transport
                     clientDisconnected = true;
                     sseCts.Cancel();
                 }
-            };
+            }
 
             var queuedCommand = new QueuedCommand
             {
@@ -177,23 +185,9 @@ namespace RevitCliBridge.Transport
                     CommandResponse.Error(input.TaskId, "Revit API execution timed out.").ToJson());
             }
 
-            if (!clientDisconnected)
-            {
-                try
-                {
-                    var finalTask = TaskRegistry.GetTask(input.TaskId);
-                    if (finalTask != null)
-                    {
-                        var finalEvent = finalTask.Status == CliTaskStatus.Completed ? "completed" : "failed";
-                        var finalData = finalTask.ResultJson ?? "{}";
-                        await HttpIo.WriteSseEventAsync(response.OutputStream, finalEvent, finalData);
-                    }
-                }
-                catch { }
-            }
-
             heartbeatCts.Cancel();
             try { await heartbeatTask; } catch { }
+            await lastFrame;
 
             taskInfo.ClearSseSubscribers();
 

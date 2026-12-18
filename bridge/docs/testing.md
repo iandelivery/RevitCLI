@@ -89,6 +89,12 @@ handlers that read only pre-existing elements after the commit are pinned in
 `DryRunCommitTests.PinnedSafe`, each with the reason they are safe. A second
 rule fails when a pin no longer matches a handler, so the list cannot go stale.
 
+`DryRunTransactionGuardTests` holds the next two rules, read from the
+compiled IL because the class needs a live Revit transaction:
+`DryRunTransaction.Commit()` reads the status `Transaction.Commit()` leaves
+and throws unless it is `Committed`, and `Dispose()` calls `RollBack()` only
+after reading the transaction's state and only inside a catch.
+
 `PagedHandlerTests` holds the paging rule: a command with category `Query`
 derives from `PaginatedQueryHandler`, unless it is one of the exceptions in
 `PagedHandlerTests.UnpagedQueryCommands`, each with the reason it returns one

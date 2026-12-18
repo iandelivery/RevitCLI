@@ -32,7 +32,18 @@ auth. Server listens on `localhost` only.
 
 **Request tracing**: Every response includes an `X-Request-Id` header. Clients
 may pass their own `X-Request-Id` to correlate; otherwise a short ID is
-generated. The ID appears in structured log lines as `request_id=xxx`.
+generated. The ID appears in structured log lines as `request_id=xxx`. A
+second `POST /api/execute` that carries the `X-Request-Id` of a kept task
+answers that task's status instead of running the command again. A task that
+timed out before it started releases its ID, so the resent request runs as a
+new task.
+
+**SSE mode**: With `Accept: text/event-stream`, `POST /api/execute` answers
+200 and streams an `accepted` frame, `progress` frames, a `heartbeat {}`
+frame every 15 s, and one terminal `completed` or `failed` frame. The
+terminal frame is `{"task_id", "status", "result"}`, with `status: "timeout"`
+when the task timed out. The bridge keeps the stream open after that frame.
+The Go client closes it at the first terminal frame.
 
 ## Command Versioning
 
@@ -193,7 +204,7 @@ task keeps `status: "timeout"` and reports what Revit did afterwards in
 | `task_id` | `string` | No | auto-generated | Task identifier |
 | `command` | `string` | Yes | — | Command name |
 | `parameters` | `object` | No | `{}` | Command-specific params |
-| `timeout_seconds` | `int` | No | config value | Timeout for this request, enforced on the task in every mode, `async` included. A task that outlives it reports `status: "timeout"` and keeps running until the command returns. The report does not stop the command, so read `late_outcome` before you resend. A value of 0 times out at once. A negative value answers 400 |
+| `timeout_seconds` | `int` | No | config value | Timeout for this request, enforced on the task in every mode, `async` included. A task that outlives it reports `status: "timeout"` and keeps running until the command returns. The report does not stop the command, so read `late_outcome` before you resend. A value of 0 or less answers 400 |
 | `async` | `bool` | No | `false` | Return `task_id` immediately |
 | `dry_run` | `bool` | No | `false` | Compile or validate without committing. A top-level key only: a `dry_run` key inside `parameters` answers 400 with "dry_run is a top-level request key. Move it out of parameters." |
 | `units` | `object` or `"project"` | No | canonical | Per-kind unit map or `"project"`; see the units contract |
@@ -307,14 +318,13 @@ start Revit (source-read):
 
 - `max_command_queue_size` of 0 or less answers 429 to every command, because
   the queue count is always at least 0.
-- `timeout_seconds` of 0 on a request times the command out at once. The sync
-  path answers HTTP 200 with `status: "error"`, the SSE path sends a `failed`
-  event with `status: "timeout"`, and the client exits 3. The config value
-  feeds the same delay.
-- A negative `timeout_seconds` on a request answers 400 with `Invalid
-  request: 'timeout_seconds' must be 0 or more.` before any task is created, on
-  the sync, SSE, and async paths. The SSE path sends no `accepted` frame, and
-  the body's `task_id` answers 404 at `GET /api/task/{task_id}`.
+- A `timeout_seconds` of 0 or less on a request answers 400 with `Invalid
+  request: 'timeout_seconds' must be greater than 0.` before any task is
+  created, on the sync, SSE, and async paths. The SSE path sends no
+  `accepted` frame, and the body's `task_id` answers 404 at
+  `GET /api/task/{task_id}`.
+- `default_timeout_seconds` of 0 in the config is not refused. Every request
+  without its own `timeout_seconds` then times out at once.
 
 ## Example HTTP Calls
 

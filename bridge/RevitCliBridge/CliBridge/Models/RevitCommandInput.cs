@@ -37,6 +37,17 @@ namespace RevitCliBridge.Models
         [JsonProperty("timeout_seconds", NullValueHandling = NullValueHandling.Ignore)]
         public int? TimeoutSeconds { get; set; }
 
+        /// <summary>
+        /// The rejection for a <see cref="TimeoutSeconds"/> the bridge refuses,
+        /// or null when the value is accepted. Null uses the config default and
+        /// a positive value is the budget. Zero and negative values are
+        /// refused, because a task with no budget times out before it starts.
+        /// </summary>
+        public string? TimeoutSecondsError()
+            => TimeoutSeconds is null or > 0
+                ? null
+                : "Invalid request: 'timeout_seconds' must be greater than 0.";
+
         [JsonProperty("async", NullValueHandling = NullValueHandling.Ignore)]
         public bool? Async { get; set; }
 
