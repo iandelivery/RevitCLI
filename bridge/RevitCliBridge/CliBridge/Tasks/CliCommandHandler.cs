@@ -24,6 +24,10 @@ namespace RevitCliBridge.Tasks
                     continue;
                 }
 
+                var task = TaskRegistry.GetTask(queuedCommand.TaskId);
+                if (task != null)
+                    task.DocumentTitle = app.ActiveUIDocument?.Document?.Title;
+
                 if (!TaskRegistry.SetRunning(queuedCommand.TaskId))
                 {
                     CliLogger.Warn($"skipped_terminal_task",
@@ -40,7 +44,7 @@ namespace RevitCliBridge.Tasks
                     resultJson = CommandRouter.Execute(app, queuedCommand);
                     if (CommandResponse.IsError(resultJson))
                         TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson,
-                            CommandResponse.OutcomeOf(resultJson).ToTaskOutcome());
+                            CommandResponse.OutcomeOf(resultJson).ToTaskOutcome().RefinedByReceipt(task?.Receipt));
                     else
                         TaskRegistry.SetCompleted(queuedCommand.TaskId, resultJson);
                 }

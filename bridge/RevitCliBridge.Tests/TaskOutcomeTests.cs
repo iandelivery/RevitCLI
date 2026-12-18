@@ -167,5 +167,24 @@ namespace RevitCliBridge.Tests
         {
             Assert.Equal(expected, wire.ToTaskOutcome());
         }
+
+        [Fact]
+        public void RefinedByReceipt_ACommittedReceiptWithIds_TurnsUnknownIntoApplied()
+        {
+            var receipt = new WriteReceipt { CommitStatus = WriteReceipt.Committed, Created = { 7 } };
+
+            Assert.Equal(TaskOutcome.Applied, TaskOutcome.Unknown.RefinedByReceipt(receipt));
+            Assert.Equal(TaskOutcome.NotStarted, TaskOutcome.NotStarted.RefinedByReceipt(receipt));
+        }
+
+        [Fact]
+        public void RefinedByReceipt_ARolledBackOrEmptyReceipt_KeepsUnknown()
+        {
+            Assert.Equal(TaskOutcome.Unknown, TaskOutcome.Unknown.RefinedByReceipt(null));
+            Assert.Equal(TaskOutcome.Unknown, TaskOutcome.Unknown.RefinedByReceipt(
+                new WriteReceipt { CommitStatus = WriteReceipt.Committed }));
+            Assert.Equal(TaskOutcome.Unknown, TaskOutcome.Unknown.RefinedByReceipt(
+                new WriteReceipt { CommitStatus = WriteReceipt.RolledBack, Created = { 7 } }));
+        }
     }
 }

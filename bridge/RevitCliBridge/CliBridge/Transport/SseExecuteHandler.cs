@@ -74,21 +74,31 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
-            var duplicate = TaskRegistry.FindByRequestId(requestId);
-            if (duplicate != null)
-            {
-                CliLogger.Info("request_dedup",
-                    ("request_id", requestId), ("task_id", duplicate.TaskId));
-                await HttpIo.WriteJsonResponseAsync(response, CliHttpServer.BuildTaskStatusPayload(duplicate));
-                return;
-            }
-
             var config = CliBridgeConfigLoader.Config;
             if (TaskRegistry.CommandQueue.Count >= config.MaxCommandQueueSize)
             {
                 response.StatusCode = 429;
                 await HttpIo.WriteJsonResponseAsync(response,
                     CommandResponse.Error(input.TaskId, $"Command queue is full ({config.MaxCommandQueueSize}). Try again later."));
+                return;
+            }
+
+            TaskInfo taskInfo;
+            try
+            {
+                var (submitted, created) = TaskRegistry.Submit(input.TaskId, input.Command, requestId, input.DryRun);
+                if (!created)
+                {
+                    CliLogger.Info("request_dedup", ("request_id", requestId), ("task_id", submitted.TaskId));
+                    await HttpIo.WriteJsonResponseAsync(response, CliHttpServer.BuildTaskStatusPayload(submitted));
+                    return;
+                }
+                taskInfo = submitted;
+            }
+            catch (TaskRegistry.LedgerWriteException)
+            {
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, "The operation ledger could not record the task. Nothing was run. Try again."));
                 return;
             }
 
@@ -107,11 +117,9 @@ namespace RevitCliBridge.Transport
             {
                 CliLogger.Warn("sse_client_gone_before_enqueue",
                     ("request_id", requestId), ("task_id", input.TaskId));
+                TaskRegistry.Skip(input.TaskId);
                 return;
             }
-
-            var taskInfo = TaskRegistry.CreateTask(input.TaskId, input.Command);
-            taskInfo.RequestId = requestId;
 
             int timeoutSeconds = input.TimeoutSeconds ?? CliBridgeConfigLoader.Config.TimeoutSeconds;
             taskInfo.ArmDeadline(timeoutSeconds,

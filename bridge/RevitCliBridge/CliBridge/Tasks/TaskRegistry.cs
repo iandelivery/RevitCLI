@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
+using System.IO;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
 using RevitCliBridge.Models;
@@ -15,17 +16,91 @@ namespace RevitCliBridge.Tasks
 
         public static ExternalEvent? RevitEvent { get; set; }
 
-        public static TaskInfo CreateTask(string taskId, string command)
+        /// <summary>
+        /// The ledger every transition is written to.
+        /// </summary>
+        public static OperationLedger Ledger { get; set; } = OperationLedger.Default;
+
+        private static readonly object SubmitLock = new();
+
+        /// <summary>
+        /// Reserves <paramref name="requestId"/> and creates the task under
+        /// one lock, or returns the task that already holds the id with
+        /// created false, so two requests with the same id that arrive
+        /// together run once. Throws <see cref="LedgerWriteException"/>
+        /// when the arrival line cannot be written.
+        /// </summary>
+        public static (TaskInfo Task, bool Created) Submit(string taskId, string command, string? requestId, bool dryRun)
         {
+            lock (SubmitLock)
+            {
+                var existing = FindByRequestId(requestId ?? string.Empty);
+                if (existing is not null) return (existing, false);
+                return (CreateTask(taskId, command, requestId, dryRun), true);
+            }
+        }
+
+        /// <summary>
+        /// Ends a task that has not started with outcome not started and a
+        /// result that says the client skipped it, and releases its request
+        /// id. The main thread then skips the queued command as it does for
+        /// a task that timed out while pending. Returns false when the task
+        /// is missing or no longer pending, because a running call cannot
+        /// be stopped.
+        /// </summary>
+        public static bool Skip(string taskId)
+        {
+            if (!Tasks.TryGetValue(taskId, out var task)) return false;
+            if (task.Status != CliTaskStatus.Pending) return false;
+            SetTimeout(taskId, CommandResponse.Error(taskId, "Skipped by the client before it started.").ToJson());
+            return true;
+        }
+
+        /// <summary>
+        /// Creates the task and writes its arrival to the ledger first.
+        /// Throws <see cref="LedgerWriteException"/> when the line cannot
+        /// be written.
+        /// </summary>
+        public static TaskInfo CreateTask(string taskId, string command, string? requestId = null, bool dryRun = false)
+        {
+            try
+            {
+                Ledger.Append(OperationLine.Accepted(taskId, requestId, command));
+            }
+            catch (Exception ex) when (ex is IOException or TimeoutException)
+            {
+                throw new LedgerWriteException(taskId, ex);
+            }
+
             var taskInfo = new TaskInfo
             {
                 TaskId = taskId,
                 Command = command,
+                RequestId = requestId,
+                DryRun = dryRun,
+                Ledger = Ledger,
                 CreatedAt = DateTime.Now
             };
 
             Tasks[taskId] = taskInfo;
             return taskInfo;
+        }
+
+        /// <summary>
+        /// The task submitted with the request id, or null. After a restart
+        /// the registry is empty, so the newest ledger line of the request
+        /// answers: lost for a task the ledger left open, its recorded
+        /// status otherwise.
+        /// </summary>
+        public static TaskInfo? FindByRequestId(string requestId)
+        {
+            if (string.IsNullOrEmpty(requestId)) return null;
+            foreach (var kvp in Tasks)
+            {
+                if (kvp.Value.RequestId == requestId)
+                    return kvp.Value;
+            }
+            return Ledger.RebuildTask(requestId);
         }
 
         public static TaskInfo? GetTask(string taskId)
@@ -72,19 +147,44 @@ namespace RevitCliBridge.Tasks
         }
 
         /// <summary>
-        /// Returns the live task submitted with the given request ID, or null.
-        /// Used to deduplicate client retries that reuse the same X-Request-Id.
-        /// The dedup window ends when CleanupOldTasks removes the task.
+        /// Ends every task the ledger left open as lost, for a bridge that
+        /// starts again. Each open task gets a lost line with outcome
+        /// unknown, so the record on disk says what happened and a client
+        /// that asks for the request reads lost.
         /// </summary>
-        public static TaskInfo? FindByRequestId(string requestId)
+        public static int MarkLostOnStartup()
         {
-            if (string.IsNullOrEmpty(requestId)) return null;
-            foreach (var kvp in Tasks)
+            int marked = 0;
+            foreach (var line in Ledger.OpenOperations())
             {
-                if (kvp.Value.RequestId == requestId)
-                    return kvp.Value;
+                try
+                {
+                    Ledger.Append(OperationLine.Transition(line.TaskId, line.RequestId, line.Command,
+                        CliTaskStatus.Lost, TaskOutcome.Unknown, line.DryRun, line.DocumentTitle));
+                    marked++;
+                }
+                catch (Exception ex) when (ex is IOException or TimeoutException)
+                {
+                    CliLogger.Warn("operation_ledger_mark_lost_failed",
+                        ("task_id", line.TaskId), ("error", ex.Message));
+                }
             }
-            return null;
+            return marked;
+        }
+
+        /// <summary>
+        /// Thrown when a task's arrival cannot be written to the ledger.
+        /// The caller refuses the task, because nothing may run unrecorded.
+        /// </summary>
+        public sealed class LedgerWriteException : Exception
+        {
+            public string TaskId { get; }
+
+            public LedgerWriteException(string taskId, Exception inner)
+                : base($"The operation ledger could not record task '{taskId}'.", inner)
+            {
+                TaskId = taskId;
+            }
         }
 
         /// <summary>

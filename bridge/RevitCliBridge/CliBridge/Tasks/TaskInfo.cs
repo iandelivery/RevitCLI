@@ -32,6 +32,23 @@ namespace RevitCliBridge.Tasks
         [JsonProperty("command")]
         public string Command { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Whether the request asked for a dry run, written to the ledger
+        /// with every transition.
+        /// </summary>
+        [JsonIgnore]
+        public bool DryRun { get; set; }
+
+        /// <summary>
+        /// The write the handler made, attached to the terminal ledger
+        /// line. Null for a read, a refusal before the handler ran, or a
+        /// command that has not ended. Set by the Revit thread before the
+        /// task ends and read by the same thread when it writes the line,
+        /// so it needs no lock.
+        /// </summary>
+        [JsonIgnore]
+        public WriteReceipt? Receipt { get; set; }
+
         [JsonProperty("status")]
         public CliTaskStatus Status
         {
@@ -53,12 +70,42 @@ namespace RevitCliBridge.Tasks
                 if (!TaskStateMachine.CanTransition(_status, target, outcome)) return false;
                 _status = target;
                 _outcome = outcome;
+                Ledger?.RecordTransition(this, target, outcome);
                 Broadcast(eventName, payload);
                 if (TaskStateMachine.IsTerminal(target))
                     DeadlineCancel.TrySetResult(true);
                 return true;
             }
         }
+
+        /// <summary>
+        /// The ledger this task's transitions are written to. Null for a
+        /// task built outside the registry, which then records nothing.
+        /// </summary>
+        [JsonIgnore]
+        public OperationLedger? Ledger { get; set; }
+
+        /// <summary>
+        /// The title of the document the command ran against, written to
+        /// every transition line from the running one on.
+        /// </summary>
+        [JsonIgnore]
+        public string? DocumentTitle { get; set; }
+
+        internal static TaskInfo FromLedger(OperationLine line, CliTaskStatus status, TaskOutcome outcome,
+            string? resultJson) =>
+            new TaskInfo
+            {
+                TaskId = line.TaskId,
+                Command = line.Command,
+                RequestId = line.RequestId,
+                DryRun = line.DryRun,
+                CreatedAt = DateTime.Now,
+                ResultJson = resultJson,
+                _status = status,
+                _outcome = outcome,
+                _completedAt = DateTime.Now
+            };
 
         /// <summary>
         /// What Revit did to the model, as far as the bridge can tell.
@@ -108,18 +155,26 @@ namespace RevitCliBridge.Tasks
 
         /// <summary>
         /// Records <paramref name="json"/> as the late outcome of a timed-out
-        /// task. With <paramref name="releaseRequestId"/>, the request id is
-        /// cleared under the same lock, so a retry that reuses the id runs as
-        /// a new task instead of reading this task's snapshot for as long as
-        /// the task is kept. A task that is not timed out is left alone, so a
-        /// completed or failed task keeps its id and a retry reads its result.
+        /// task, and writes a ledger line with <paramref name="recordedStatus"/>
+        /// and <paramref name="recordedOutcome"/> when the task ended, so a
+        /// restart reads what the command did after the deadline. Null for
+        /// both records nothing, for a skip whose timeout line already says
+        /// not started. With <paramref name="releaseRequestId"/>, the request
+        /// id is cleared under the same lock, so a retry that reuses the id
+        /// runs as a new task instead of reading this task's snapshot for as
+        /// long as the task is kept. A task that is not timed out is left
+        /// alone, so a completed or failed task keeps its id and a retry
+        /// reads its result.
         /// </summary>
-        public void SetLateOutcome(string json, bool releaseRequestId = false)
+        public void SetLateOutcome(string json, CliTaskStatus? recordedStatus, TaskOutcome? recordedOutcome,
+            bool releaseRequestId = false)
         {
             lock (_lock)
             {
                 if (_status != CliTaskStatus.Timeout) return;
                 _lateOutcomeJson = json;
+                if (recordedStatus is not null)
+                    Ledger?.RecordTransition(this, recordedStatus.Value, recordedOutcome);
                 if (releaseRequestId) _requestId = null;
             }
             LateOutcomeTcs.TrySetResult(true);

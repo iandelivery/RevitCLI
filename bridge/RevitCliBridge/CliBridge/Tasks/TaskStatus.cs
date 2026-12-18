@@ -61,5 +61,19 @@ namespace RevitCliBridge.Tasks
             Abstractions.CommandResponse.OutcomeNotStarted => TaskOutcome.NotStarted,
             _ => TaskOutcome.Unknown
         };
+
+        /// <summary>
+        /// Refines an unknown outcome of a command that answered with an
+        /// error from its receipt. A transaction that committed and changed
+        /// something means applied. A receipt that rolled back stays
+        /// unknown, because an earlier transaction of the same command may
+        /// have committed.
+        /// </summary>
+        public static TaskOutcome RefinedByReceipt(this TaskOutcome outcome, WriteReceipt? receipt) =>
+            outcome == TaskOutcome.Unknown
+            && receipt is { CommitStatus: WriteReceipt.Committed }
+            && !receipt.IsEmpty
+                ? TaskOutcome.Applied
+                : outcome;
     }
 }

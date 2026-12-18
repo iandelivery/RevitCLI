@@ -182,6 +182,7 @@ namespace RevitCliBridge.Hosting
 
                 InstanceRegistry.CleanupStale();
                 PurgeFailureJournal();
+                MarkLostOperations();
 
                 var handler = new CliCommandHandler();
                 _cliExternalEvent = ExternalEvent.Create(handler);
@@ -233,6 +234,21 @@ namespace RevitCliBridge.Hosting
             catch (Exception ex)
             {
                 CliLogger.Warn("failure_journal_purge_failed", ("error", ex.Message));
+            }
+        }
+
+        private static void MarkLostOperations()
+        {
+            try
+            {
+                int marked = TaskRegistry.MarkLostOnStartup();
+                if (marked > 0)
+                    CliLogger.Warn("operation_ledger_marked_lost", ("count", marked));
+                TaskRegistry.Ledger.PurgeOldDays(DateTime.Today);
+            }
+            catch (Exception ex)
+            {
+                CliLogger.Warn("operation_ledger_startup_failed", ("error", ex.Message));
             }
         }
 
