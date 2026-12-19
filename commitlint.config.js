@@ -32,5 +32,8 @@ module.exports = {
 	plugins: [{ rules: { 'no-local-paths': noLocalPaths } }],
 	rules: {
 		'no-local-paths': [2, 'always'],
+		'header-max-length': [2, 'always', 200],
+		'body-max-line-length': [2, 'always', 200],
+		'footer-max-line-length': [2, 'always', 200],
 	},
 };
