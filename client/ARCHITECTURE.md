@@ -14,10 +14,17 @@ client/
 │   │   └── arghelper.go           # FindArg, HasFlag, GetInt, GetDouble, ParseIDs
 │   ├── client/                    # Core client implementation
 │   │   ├── registry.go            # CommandRegistry (case-insensitive, order-preserving)
-│   │   ├── sseclient.go           # SSE transport with legacy polling fallback
+│   │   ├── sseclient.go           # SSE transport with legacy polling fallback; keeps the task's last facts
+│   │   ├── host.go                # FetchHost (GET /api/health), FetchDocumentTitle
+│   │   ├── nextaction/            # The agent contract: Facts → one Action and exit code
+│   │   ├── fingerprint/           # Deterministic X-Request-Id from a key, command and parameters
+│   │   ├── runjournal/            # Run journal (JSON Lines, locked appends) and the resume planner
 │   │   ├── helptext.go            # Help text generation
 │   │   ├── builtin/               # Always-available commands (no server needed)
-│   │   │   ├── system.go          # ping, status, health, task, raw
+│   │   │   ├── system.go          # ping, status, health, task (status and answer), raw
+│   │   │   ├── next.go            # next (facts → next action)
+│   │   │   ├── decisions.go       # decide, wait --human
+│   │   │   ├── run.go             # run journal | resume | continue
 │   │   │   ├── executeraw.go      # execute_raw (forwards to bridge)
 │   │   │   ├── failures.go        # failures (lists the bridge failure journal)
 │   │   │   ├── rawmode.go         # raw-mode (query/toggle via /api/raw-mode)
@@ -246,7 +253,11 @@ no instances         → error: start Revit and enable the bridge
 | `ping` | Bridge | SSE | Test connection via `execute ping` |
 | `status` | HTTP | GET `/api/status` | Server status |
 | `health` | HTTP | GET `/api/health` | Health check |
-| `task` | HTTP | GET `/api/task/{id}?wait=N` or `/api/task?request_id=<id>` | Task status query; `--wait` holds the request until the next outcome |
+| `task` | HTTP | GET `/api/task/{id}?wait=N` or `/api/task?request_id=<id>`; POST `/api/task/{id}/answer` | Task status query; `--wait` holds the request until the next outcome; `answer` answers a held dialog |
+| `next` | HTTP | GET `/api/health`, `/api/task/...`, `/api/decisions?wait=0` | Prints the one next action of the contract table with its exit code |
+| `decide` | HTTP | POST `/api/decisions/{id}/decide` | Answer a decision; `--token` sends the decision token as the bearer |
+| `wait` | HTTP | GET `/api/decisions?wait=N` | `--human` long-polls for the first pending decision |
+| `run` | HTTP + file | `<data dir>/runs/<id>.jsonl`; GET `/api/health`, `/api/task/...` | Journal, read-only resume plan, or continue from the next step |
 | `failures` | HTTP | GET `/api/failures` | Failure journal query, newest first; `--since`, `--command` and `--outcome` filter, `--limit` caps at 500 |
 | `raw` | Bridge | SSE | Send raw JSON command |
 | `execute_raw` | Bridge | SSE | Execute C# code |
@@ -259,7 +270,7 @@ no instances         → error: start Revit and enable the bridge
 
 **Command Categories**:
 - **Bridge commands** (`ping`, `raw`, `execute_raw`): Sent to bridge via `SendCommandFunc` (SSE)
-- **HTTP commands** (`status`, `health`, `task`, `failures`, `raw-mode`, `commands`, `schema`, `llms`): Direct HTTP GET/POST
+- **HTTP commands** (`status`, `health`, `task`, `next`, `decide`, `wait`, `run`, `failures`, `raw-mode`, `commands`, `schema`, `llms`): Direct HTTP GET/POST
 - **Local commands** (`list`, `configure`): No server connection needed
 
 ### 8. Configuration — `internal/config/`
@@ -289,6 +300,34 @@ no instances         → error: start Revit and enable the bridge
 - `RevitCommandInput` — Command request (`command`, `parameters`, `task_id`, `timeout_seconds`, `async`, `dry_run`)
 - `CommandResponse` — Command result (`task_id`, `status`, `message`, `data`, `error_details`)
 - `QueuedCommand` — Internal queue item (`task_id`, `command`, `parameters`, `dry_run`)
+
+### 10. The agent contract
+
+One Go table is the single source of what an agent does next. `Facts` is what the agent sees (health reachable or refused, instance count and pin, task status and outcome, host `ui_state` and pump, dialog state `none | covered | hold_open | foreign`, pending decision kind, options and id, receipt empty or absent, write flag, error code, bridge instance ids, open journal steps). `Decide(Facts) Action` reads the table top to bottom and the first row that matches wins; `Action` is a stable snake_case `Do`, the command text `Run`, and the exit code. The zero `Facts` answer `ready`/0.
+
+| The agent sees | Exit | The one next action (`Do` → `Run`) |
+|---|---|---|
+| `/api/health` refused | 2 | `list_instances` → `revit-cli list`. Never kill an instance the bridge did not start |
+| several instances, none pinned | 2 | `pin_instance` → `revit-cli list`, then `--pid <n>` |
+| `pending` behind another task (or `timeout` with `not_started`) | 6 | `skip_or_wait` → `revit-cli task skip <id>`, or wait |
+| `running`, pump alive (or `timeout` with `unknown`) | 3 | `wait_for_task` → `revit-cli task <id> --wait 60` until `late_outcome`. Never resend |
+| `ui_state: unresponsive` | 7 | `host_unresponsive` → stop enqueueing, ask the human |
+| dialog covered by a rule or a declared answer (`answered_by`) | 0 | `answered_by_bridge` → nothing |
+| dialog held open, or a pending `dialog` decision | 5 | `decide` → `revit-cli decide <id> <choice>` or `revit-cli task answer <id> --button <b>` |
+| destructive dialog or operation, no grant | 5 | `human_decides` → a human decides |
+| foreign window, seen by the probe only | 5 | `human_closes_window` → a human closes it in Revit |
+| `waiting_for_user` (task, host or a pending decision) | 5 | `wait_for_human` → `revit-cli wait --human`, or end the turn and `revit-cli run resume` |
+| open steps in the run journal | 0 | `resume_run` → `revit-cli run resume <run_id>` |
+| `bridge_instance_id` differs from the journal | 0 | `bridge_restarted` → `revit-cli run resume <run_id>` marks them `lost`; read back or ask the human |
+| write with `outcome: unknown` or `lost` | 4 | `read_back` → `revit-cli task <id>` for the receipt. Never resend |
+| `failed` / `outcome: rolled_back` | 4 | `fix_input` → `revit-cli failures`; do not loop on the same input |
+| completed with an empty receipt | 0 | `no_op` → continue |
+
+Two callers share it. `revit-cli next` gathers the facts (`GET /api/health`, the task when `--task`/`--request-id` names one, `GET /api/decisions?wait=0`) and prints `{exit_code, next_action: {do, run}, facts}`. The execute path (`makeSend` in `main.go`) turns an exit of 2, 3 or 4 into the same action through `Hint` and prints one stderr line `next_action: <do> | <run>`; the SseClient keeps the task's last id, status, outcome, error code and receipt for it.
+
+**The run journal** (`internal/client/runjournal`). With `--run <id>` every execute appends one line to `<data dir>/runs/<id>.jsonl` (`discovery.RunsDir()`, so `%LOCALAPPDATA%\revit-cli\runs`): timestamp, run id, step number, command, parameters, request id, task id, status, outcome, exit code, write flag, document title, `bridge_instance_id` (both probed before the call). Appends to one journal are serialized within the process and each line is one `Write` ending in `\n`; a torn last line is left alone and the next line starts on a new line. `PlanResume` is pure: finished steps are `done`, a step the bridge never held or that never started is `resend` with a new request id, an ended unknown write is `read_back`, a step from an earlier bridge instance is `lost`, the rest stay `open` with the bridge's current status. `run resume` prints the plan and exits with the table's code; `run continue` resends in order through the same send function (the request id, run id and origin step travel in the context), carries the recorded document as `expected_document`, and stops at the first step that needs the agent or fails.
+
+**The fingerprint key** (`internal/client/fingerprint`). `--fingerprint <key>` derives `X-Request-Id` as `sha256(key "\n" command "\n" canonicalJSON(parameters))` in lowercase hex, cut to the 8 characters the bridge itself mints, so a re-run of the same logical step replays the bridge's task. It conflicts with `--request-id` (exit 1).
 
 ## Security Model
 

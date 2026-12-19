@@ -82,6 +82,7 @@ revit-cli.exe raw -j '{"command":"create_filled_region","parameters":{"loops":[[
 revit-cli.exe execute_raw --lang csharp --code "return doc.Title;"
 Get-Content script.cs -Raw | revit-cli.exe execute_raw --stdin   # pipe a script
 revit-cli.exe raw -j '{"command":"ping"}'           # raw JSON command
+revit-cli.exe next --task abc123                   # the one next action for a task, as JSON
 ```
 
 ## Exit Codes, Timeouts, and Long Tasks
@@ -91,14 +92,21 @@ Every command exits with exactly one of:
 - `0` — success
 - `1` — usage error or unknown command
 - `2` — bridge unreachable or API key rejected
-- `3` — task timed out
-- `4` — command ran and failed
+- `3` — timed out; the command still runs in Revit, outcome unknown until read back
+- `4` — command failed, rolled back, or an unknown outcome on a write
+- `5` — waiting for a human (a dialog, a destructive step, a foreign window, a decision)
+- `6` — not started; resend with a new request id
+- `7` — host unresponsive; stop enqueueing and ask the human
+
+**The one next action.** After a command exits 2, 3 or 4 the client prints one stderr line, `next_action: <do> | <command>`. `revit-cli.exe next [--task <id> | --request-id <id>]` prints the same answer as JSON (`exit_code`, `next_action: {do, run}`, `facts`) for a task or, without a task, for the host alone, and exits with that code. The full table lives in [references/cli-reference.md](references/cli-reference.md#exit-codes-and-the-next-action); the rules it encodes: never resend a running or unknown write (read it back through `task <id>`), skip or wait for a pending task, answer a held dialog with `task answer <id> --button <b>` or `decide <id> <choice>`, and leave destructive steps and foreign windows to a human (`wait --human`).
 
 Global flags (usable on any command):
 
 - `--timeout <seconds>` — per-command budget, default 120. The bridge default is higher; raise this for long `batch_export` or `execute_raw` runs. The deadline reports `timeout` but cannot stop a running command (see exit code 3).
 - `--no-wait` — submit the command, print `task_id: <id>`, and exit 0 immediately. Poll later with `revit-cli.exe task -ti <id> --wait 30`. Use this when the calling harness kills processes at its own limit.
 - `--request-id <id>` — stable retry key. If the bridge already holds a task with the same ID, it returns that task instead of running the command again. Pass the same value on every retry of the same logical request.
+- `--fingerprint <key>` — derive the request id from the key, the command and its parameters, so re-running the same logical step replays the bridge's task. Same effect as `--request-id` without inventing an id; the two flags conflict (exit 1).
+- `--run <id>` — journal every execute of a multi-step run (request id, task id, status, outcome, document, bridge instance). If the agent restarts, `revit-cli.exe run resume <id>` says which steps finished, which to resend with a new request id and which writes to read back; `revit-cli.exe run continue <id>` resends from there, each step bound to the document it was recorded against.
 - `--units <kind=unit | project>` — request units for the invocation; repeatable (`--units length=ft --units angle=rad`) or `--units project` to follow the document's display units. See Units below.
 - `--dry-run` is not a global flag. Put it after the command name. Before the command name, the client exits 1 and does not run the command.
 
@@ -128,6 +136,6 @@ Execution discipline (probe first, single-element experiment before batches, imm
 
 | File | Contents |
 |------|----------|
-| [references/cli-reference.md](references/cli-reference.md) | Built-in commands, argument shortcuts, dynamic command discovery and schema cache, llms.txt API reference workflow, SSE events, bridge configuration and port allocation, architecture notes |
+| [references/cli-reference.md](references/cli-reference.md) | Built-in commands, argument shortcuts, the exit-code and next-action table, the run journal, dynamic command discovery and schema cache, llms.txt API reference workflow, SSE events, bridge configuration and port allocation, architecture notes |
 | [references/csharp-scripting.md](references/csharp-scripting.md) | Bridge compile template, transaction failure preprocessor, the 12 hard constraints for raw C# scripts, code-generator helpers, execution discipline |
 | [references/troubleshooting.md](references/troubleshooting.md) | Symptom → cause → fix quick reference (connection failures, 401, Invalid JSON, compile cascades, garbled text, deletion deadlocks, timeouts) |
