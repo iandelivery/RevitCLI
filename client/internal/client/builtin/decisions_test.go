@@ -83,6 +83,8 @@ func TestTaskHandler_AnswerPostsTheButton(t *testing.T) {
 		{"unknown button", 400, 1},
 		{"unknown task", 404, 1},
 		{"hold ended", 409, 5},
+		{"rejected key", 401, 2},
+		{"bridge stopping", 503, 2},
 		{"refused", 418, 4},
 	}
 	for _, tc := range cases {

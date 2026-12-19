@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -59,13 +60,31 @@ func (h RunHandler) Handle(ctx context.Context, args []string, send abstractions
 		plan, err := h.plan(ctx, runID)
 		if err != nil {
 			printErr("Error: " + err.Error())
-			return 1
+			return planExit(err)
 		}
 		printPlan(runID, plan)
 		return plan.Exit
 	default:
 		return h.continueRun(ctx, runID, send)
 	}
+}
+
+// bridgeUnreachable marks a plan failure that means the bridge could not
+// be asked at all, so the caller exits 2 instead of 1.
+type bridgeUnreachable struct{ err error }
+
+func (e *bridgeUnreachable) Error() string { return e.err.Error() }
+
+func (e *bridgeUnreachable) Unwrap() error { return e.err }
+
+// planExit is the exit code of a failed plan: 2 when the bridge could not
+// be asked, 1 for anything else, such as a journal the planner cannot read.
+func planExit(err error) int {
+	var unreachable *bridgeUnreachable
+	if errors.As(err, &unreachable) {
+		return client.ExitConnect
+	}
+	return 1
 }
 
 func (h RunHandler) journal(runID string) int {
@@ -95,7 +114,7 @@ func (h RunHandler) plan(ctx context.Context, runID string) (*runjournal.Plan, e
 	}
 	host, err := client.FetchHost(ctx, h.Client, h.BaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the host of %s: %v", h.BaseURL, err)
+		return nil, &bridgeUnreachable{fmt.Errorf("cannot read the host of %s: %v", h.BaseURL, err)}
 	}
 	lookup := func(s runjournal.Step) (runjournal.Live, error) {
 		if s.TaskID == "" && s.RequestID == "" {
@@ -111,7 +130,7 @@ func (h RunHandler) plan(ctx context.Context, runID string) (*runjournal.Plan, e
 			return runjournal.Live{}, nil
 		}
 		if err != nil {
-			return runjournal.Live{}, err
+			return runjournal.Live{}, &bridgeUnreachable{err}
 		}
 		live := runjournal.Live{Found: true}
 		live.Status, live.Outcome = task.settled()
@@ -126,7 +145,7 @@ func (h RunHandler) plan(ctx context.Context, runID string) (*runjournal.Plan, e
 	}
 	plan, err := runjournal.PlanResume(steps, host.BridgeInstanceID, lookup, newRequestID)
 	if err != nil {
-		return nil, fmt.Errorf("cannot plan run %s: %v", runID, err)
+		return nil, fmt.Errorf("cannot plan run %s: %w", runID, err)
 	}
 	return &plan, nil
 }
@@ -141,7 +160,7 @@ func (h RunHandler) continueRun(ctx context.Context, runID string, send abstract
 		plan, err := h.plan(ctx, runID)
 		if err != nil {
 			printErr("Error: " + err.Error())
-			return 1
+			return planExit(err)
 		}
 		printPlan(runID, plan)
 		if plan.Next == nil {

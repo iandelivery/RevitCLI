@@ -324,6 +324,40 @@ func TestRunHandler_ResumeReadsTheLateOutcome(t *testing.T) {
 	}
 }
 
+func TestRunHandler_ResumeExitsTwoWhenTheBridgeCannotBeAsked(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	auth.SetCacheDir("")
+	t.Cleanup(func() { auth.SetCacheDir("") })
+	writeRun(t, []runjournal.Step{
+		{RunID: "demo", Command: "get_elements", RequestID: "r1"},
+	})
+
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close()
+	h := RunHandler{BaseURL: closed.URL, Client: closed.Client()}
+	code, _, stderr := runCommand(t, h, []string{"resume", "demo"})
+	if code != 2 || !strings.Contains(stderr, "cannot read the host") {
+		t.Fatalf("resume against a closed bridge: exit code = %d, stderr = %q; want 2", code, stderr)
+	}
+	if code, _, _ = runCommand(t, h, []string{"continue", "demo"}); code != 2 {
+		t.Fatalf("continue against a closed bridge: exit code = %d; want 2", code)
+	}
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/health" {
+			_, _ = w.Write([]byte(`{"host":{"ui_state":"running","bridge_instance_id":"inst-1"}}`))
+			return
+		}
+		http.Error(w, "boom", http.StatusBadGateway)
+	}))
+	defer failing.Close()
+	h = RunHandler{BaseURL: failing.URL, Client: failing.Client()}
+	code, _, stderr = runCommand(t, h, []string{"resume", "demo"})
+	if code != 2 || !strings.Contains(stderr, "/api/task?request_id=r1") {
+		t.Fatalf("resume when the task lookup fails: exit code = %d, stderr = %q; want 2", code, stderr)
+	}
+}
+
 func TestRunHandler_RejectsBadInput(t *testing.T) {
 	h := RunHandler{BaseURL: "http://127.0.0.1:1", Client: &http.Client{}}
 	cases := []struct {

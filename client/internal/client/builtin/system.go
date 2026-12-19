@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"revit-cli/internal/abstractions"
+	"revit-cli/internal/client"
 	"revit-cli/internal/client/auth"
 )
 
@@ -182,7 +183,8 @@ func (h TaskHandler) Handle(ctx context.Context, args []string, send abstraction
 // answer posts the button that answers the dialog a task holds open:
 // POST /api/task/{id}/answer with {"button": ...}. 200 answered, 400 an
 // unknown button or a body without one, 404 an unknown task, 409 a task
-// that holds no dialog or already holds an answer.
+// that holds no dialog or already holds an answer, 401 and 503 the
+// contract's exit 2 for a refused key or a bridge that is stopping.
 func (h TaskHandler) answer(ctx context.Context, rest []string) int {
 	id := taskIDBefore(rest, "--button")
 	button, hasButton := abstractions.FindArg(rest, "--button")
@@ -193,7 +195,7 @@ func (h TaskHandler) answer(ctx context.Context, rest []string) int {
 	body, status, err := postJSON(ctx, h.Client, h.BaseURL, "/api/task/"+url.PathEscape(id)+"/answer", map[string]string{"button": button}, "")
 	if err != nil {
 		printErr(fmt.Sprintf("Cannot answer task %s: %v", id, err))
-		return 2
+		return client.ExitConnect
 	}
 	printPretty(body)
 	switch status {
@@ -203,6 +205,8 @@ func (h TaskHandler) answer(ctx context.Context, rest []string) int {
 		return 1
 	case http.StatusConflict:
 		return 5
+	case http.StatusUnauthorized, http.StatusServiceUnavailable:
+		return client.ExitConnect
 	}
 	return 4
 }
