@@ -18,7 +18,8 @@
   exit-1 text is instead `Cannot fetch command schema from bridge.`
   (live 2026-12-15 against a 401 mock; on that path the text stays
   generic even for a 401, `commands.go:82-87`, while dynamic dispatch
-  prints 401-specific guidance, `main.go:361-371`). The fallback's
+  prints 401-specific guidance, `main.go:561-573`, invoked at
+`main.go:505` and `:534`). The fallback's
   full-schema GET
   is CONDITIONAL on the disk cache (fetcher.go returns the fresh cache
   without a request); keep the three cache states DISTINCT (live
@@ -105,14 +106,26 @@ Run "did-you-mean" @("--url","http://127.0.0.1:$PORT","creat_wall")  # exit 1 + 
   `catalog` has no cache and exits 1 when the mock is down.
 - Auto-discovery caches as `localhost_<port>` while `--url 127.0.0.1`
   caches as `127_0_0_1_<port>` — the two do not share a cache file.
-- `read_only` visibility is uneven by design (live 2026-12-12): the real
-  bridge publishes `read_only` on every CommandDef, and `schema <name>`
-  shows `"read_only": true` — but not verbatim: the client unmarshals the
+- `read_only` visibility is uneven by design (live 2026-12-12; CHANGED by
+  the u6 wave, live 2026-12-19): the real bridge publishes `read_only` on
+  every CommandDef, and `schema <name>` shows `"read_only": true` — but not
+  verbatim: the client unmarshals the
   GET body into `interface{}` and re-marshals with `MarshalIndent`
   (`builtin/system.go:40-47`), so indentation and key order differ from
-  the wire (Go sorts map keys). Unknown fields survive because the
-  unmarshal target is `interface{}` and the Go `CommandDef` struct has no
-  such field,
-  so the offline fallback (`commands` after killing the bridge, or the
-  Go-marshalled fallback JSON) never contains it, and the mock's schemas
-  don't serve it either.
+  the wire (Go sorts map keys). The Go `CommandDef` struct now HAS the
+  field — `ReadOnly bool \`json:"read_only"\`` with NO omitempty
+  (`models/schema.go:36`, added by the u6 write probe) — so the
+  Go-marshalled offline fallback (`schema <name>` against a dead bridge,
+  `commands.go:90`) now ALWAYS emits `"read_only": true|false`: `true`
+  when the cached wire JSON carried it, `false` otherwise. What still
+  holds: the online `schema <name>` path re-marshals `interface{}`
+  (not the struct), the `commands` listing prints only name+description
+  (`commands.go:42-48`), and the mock's schemas don't serve the field.
+- The u6 write probe is a second caller of the discovery package:
+  `makeSend`'s `isWrite` calls `FetchCommand(cmd)` on every execute
+  (`main.go:377-380`, called at `:316`) to decide what the journal
+  records. Request counts are unchanged on the dynamic path
+  (dispatch populates the per-process cache before the probe reads it),
+  but on the BUILTIN path an execute can add one
+  `GET /api/commands/{cmd}` when `isWrite` is the first in-process
+  FetchCommand. `--help` is unaffected (`Handle` returns before `send`).

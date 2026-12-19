@@ -18,6 +18,7 @@ Harness setup (Launch/Doctor/Evidence/Cleanup) is defined in
 | Dynamic command execution (flags, units, SSE, tasks, dedup) | [dynamic-commands.md](dynamic-commands.md) | yes |
 | Configure and skill management (read-only paths) | [configure-and-skill.md](configure-and-skill.md) | no |
 | failures builtin (journaled-failure queries, validation, auth) | [failures-builtin.md](failures-builtin.md) | yes (mock covers it) |
+| Agent loop: run journal/resume, fingerprint ids, decide/wait/next, task answer, exits 5-7 | [agent-loop.md](agent-loop.md) | yes (decisions need a real bridge) |
 
 Rule: a proof that drives one convenient entry point is incomplete when this
 map lists others — cover the mapped journeys, and record failures honestly in

@@ -39,7 +39,7 @@
   exit 1 "No running Revit N instance found." (live 2026-12-15);
   `--revit` outside 2019-2099
   or a non-positive `--pid` → exit 1 before discovery. `list` itself
-  ignores all three selectors (`needsURL=false`, `main.go:513`): a typed
+  ignores all three selectors (`needsURL=false`, `main.go:749`): a typed
   `list --pid N` still lists every instance rather than erroring.
 
 ## How to get to it (user POV)
@@ -97,7 +97,7 @@ mock itself and still exits 0 — the pre-documents bridge behavior.
   Without it the data dir cascades `%LOCALAPPDATA%\revit-cli` →
   `%USERPROFILE%\.revit-cli` → exe dir (creating dirs as a side effect);
   the bridge's cascade ends at `%APPDATA%\revit-cli` instead of the exe
-  dir (`cache.go:216-224` vs `CliDataDirectory.cs:53-55`).
+  dir (`cache.go:203-231` vs `CliDataDirectory.cs:53-55`).
 - `list --json` prints plain text (not JSON) when zero instances — guard
   the `ConvertFrom-Json`.
 - `client/internal/client/discovery/instances.go` holds an unused
