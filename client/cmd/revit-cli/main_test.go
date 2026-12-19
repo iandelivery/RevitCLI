@@ -15,6 +15,7 @@ import (
 	"revit-cli/internal/client/auth"
 	"revit-cli/internal/client/discovery"
 	"revit-cli/internal/client/fingerprint"
+	"revit-cli/internal/client/nextaction"
 	"revit-cli/internal/client/runjournal"
 )
 
@@ -396,5 +397,42 @@ func TestMakeSendJournalsAndResendsTheUnitsOfAStep(t *testing.T) {
 	}
 	if !reflect.DeepEqual(steps[3].Units, ft) || steps[5].Units != nil {
 		t.Fatalf("resent lines = %+v / %+v, want the recorded units and then none", steps[3], steps[5])
+	}
+}
+
+func TestHintFactsReadsTheOutcomeAfterADeadline(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	auth.SetCacheDir("")
+	t.Cleanup(func() { auth.SetCacheDir("") })
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte(`{"task_id":"t1","status":"timeout","outcome":"not_started","late_outcome":{"status":"skipped","outcome":"not_started"}}`))
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+
+	deadline := client.NewSseClient(srv.URL)
+	deadline.LastTaskID = "t1"
+	deadline.LastStatus = "timeout"
+	facts := hintFacts(ctx, deadline, srv.URL, client.ExitTimeout, true)
+	if hits != 1 || facts.TaskOutcome != "not_started" {
+		t.Fatalf("facts = %+v after %d lookups, want the recorded not_started", facts, hits)
+	}
+	if action, ok := nextaction.Hint(client.ExitTimeout, facts); !ok || action.Do != nextaction.DoResend {
+		t.Fatalf("hint = %+v, want resend", action)
+	}
+
+	running := client.NewSseClient(srv.URL)
+	running.LastTaskID = "t1"
+	running.LastOutcome = "unknown"
+	if facts = hintFacts(ctx, running, srv.URL, client.ExitTimeout, true); hits != 1 || facts.TaskOutcome != "unknown" {
+		t.Fatalf("a remembered outcome must not be looked up: %+v after %d lookups", facts, hits)
+	}
+
+	done := client.NewSseClient(srv.URL)
+	done.LastTaskID = "t1"
+	if facts = hintFacts(ctx, done, srv.URL, client.ExitSuccess, true); hits != 1 || facts.TaskOutcome != "" {
+		t.Fatalf("only a deadline is looked up: %+v after %d lookups", facts, hits)
 	}
 }

@@ -203,6 +203,18 @@ func (t taskPayload) answers() (result, receipt json.RawMessage) {
 	return result, receipt
 }
 
+// TaskOutcome returns the outcome the bridge records for a task, as next
+// --task reads it: a late outcome that ended the task outranks the
+// deadline. Empty when the bridge does not answer.
+func TaskOutcome(ctx context.Context, httpClient *http.Client, baseURL, taskID string) string {
+	var task taskPayload
+	if err := getJSON(ctx, httpClient, baseURL, "/api/task/"+url.PathEscape(taskID), &task); err != nil {
+		return ""
+	}
+	_, outcome := task.settled()
+	return outcome
+}
+
 func readTaskFacts(ctx context.Context, httpClient *http.Client, baseURL, path string, facts *nextaction.Facts) error {
 	var task taskPayload
 	if err := getJSON(ctx, httpClient, baseURL, path, &task); err != nil {

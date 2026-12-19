@@ -329,7 +329,7 @@ func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 		if runID != "" {
 			journalStep(base, sent, exit, sseClient)
 		}
-		facts := nextaction.Facts{TaskID: sseClient.LastTaskID, TaskOutcome: sseClient.LastOutcome, ErrorCode: sseClient.LastErrorCode, Write: write}
+		facts := hintFacts(ctx, sseClient, baseURL, exit, write)
 		if action, ok := nextaction.Hint(exit, facts); ok {
 			fmt.Fprintln(os.Stderr, nextaction.HintLine(action))
 		}
@@ -338,6 +338,21 @@ func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 }
 
 const runProbeTimeout = 5 * time.Second
+
+var probeClient = &http.Client{Timeout: runProbeTimeout}
+
+// hintFacts is what the execute path knows of the task for the hint: what
+// the SseClient remembers and, after a deadline, the outcome the bridge
+// records, because the deadline frame carries none.
+func hintFacts(ctx context.Context, sseClient *client.SseClient, baseURL string, exit int, write bool) nextaction.Facts {
+	facts := nextaction.Facts{TaskID: sseClient.LastTaskID, TaskOutcome: sseClient.LastOutcome, ErrorCode: sseClient.LastErrorCode, Write: write}
+	if exit == client.ExitTimeout && facts.TaskID != "" && facts.TaskOutcome == "" {
+		probeCtx, cancel := context.WithTimeout(ctx, runProbeTimeout)
+		defer cancel()
+		facts.TaskOutcome = builtin.TaskOutcome(probeCtx, probeClient, baseURL, facts.TaskID)
+	}
+	return facts
+}
 
 // requestIDFor picks the X-Request-Id of one execute: the step's own id
 // when a run resends it, else --request-id, else the id --fingerprint
@@ -366,11 +381,10 @@ func isWrite(fetcher *discovery.SchemaFetcher, cmd string) bool {
 // probeRun reads the bridge instance and the active document before a
 // journaled execute, so the step line names the model it ran against.
 func probeRun(ctx context.Context, baseURL string) (bridgeInstanceID, documentTitle string) {
-	httpClient := &http.Client{Timeout: runProbeTimeout}
-	if host, err := client.FetchHost(ctx, httpClient, baseURL); err == nil {
+	if host, err := client.FetchHost(ctx, probeClient, baseURL); err == nil {
 		bridgeInstanceID = host.BridgeInstanceID
 	}
-	return bridgeInstanceID, client.FetchDocumentTitle(ctx, httpClient, baseURL)
+	return bridgeInstanceID, client.FetchDocumentTitle(ctx, probeClient, baseURL)
 }
 
 // newStep is the journal line of a step before it is sent, with the units
