@@ -12,8 +12,8 @@ namespace RevitCliBridge.Host
     /// monitor's thread. It reads windows and text and never clicks or
     /// posts anything: the only messages it sends are WM_NULL to the main
     /// window and WM_GETTEXT to a dialog's children. A window that shows
-    /// neither text nor a button comes last among the candidates, because
-    /// Revit keeps a titled helper window on top while a dialog is up.
+    /// neither text nor a button comes last among the candidates, and a
+    /// window with buttons comes first.
     /// </summary>
     public sealed class HostProbe
     {
@@ -83,8 +83,30 @@ namespace RevitCliBridge.Host
                 MainWindow = main,
                 MainWindowEnabled = IsWindowEnabled((IntPtr)main),
                 PumpAnswered = answered,
-                Windows = windows.OrderBy(w => w.Text.Length == 0 && w.Buttons.Count == 0).ToList()
+                Windows = Rank(windows)
             };
+        }
+
+        /// <summary>
+        /// A Revit task dialog is two windows: a native frame that carries
+        /// the title and the buttons, and a content pane placed beside it
+        /// that carries the text. The frame comes first, so the tracker
+        /// names a window that answers to a close, and it borrows the text
+        /// of the first window that has one. A window with neither text
+        /// nor a button comes last.
+        /// </summary>
+        private static List<WindowSighting> Rank(List<WindowSighting> windows)
+        {
+            var ranked = windows
+                .OrderBy(w => w.Buttons.Count == 0)
+                .ThenBy(w => w.Text.Length == 0)
+                .ToList();
+            if (ranked.Count > 1 && ranked[0].Text.Length == 0 && ranked.FirstOrDefault(w => w.Text.Length > 0) is { } content)
+            {
+                var best = ranked[0];
+                ranked[0] = new WindowSighting(best.Hwnd, best.ClassName, best.Title, content.Text, best.Buttons);
+            }
+            return ranked;
         }
 
         /// <summary>
