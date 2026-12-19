@@ -65,6 +65,23 @@ namespace RevitCliBridge.Abstractions
         public string? ExpectedDocument { get; set; }
 
         /// <summary>
+        /// Answers the request declared for dialogs the command may raise:
+        /// Revit's dialog id or a fragment of the message, to a button
+        /// caption or result code. Validated before the task is created.
+        /// Null when the request declared none.
+        /// </summary>
+        [JsonProperty("dialog_answers", NullValueHandling = NullValueHandling.Ignore)]
+        public Dictionary<string, string>? DialogAnswers { get; set; }
+
+        /// <summary>
+        /// How long the bridge holds a dialog the ladder does not answer,
+        /// in seconds. Null means the config default and zero means no
+        /// hold, so the dialog goes native at once.
+        /// </summary>
+        [JsonProperty("dialog_wait_seconds", NullValueHandling = NullValueHandling.Ignore)]
+        public int? DialogWaitSeconds { get; set; }
+
+        /// <summary>
         /// The effective unit per kind, resolved by the units middleware
         /// (explicit map, then project, then canonical) before the handler
         /// runs. Handlers that convert by element spec rather than schema,

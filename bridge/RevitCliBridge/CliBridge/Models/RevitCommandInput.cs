@@ -74,5 +74,24 @@ namespace RevitCliBridge.Models
         /// </summary>
         [JsonProperty("expected_document", NullValueHandling = NullValueHandling.Ignore)]
         public string? ExpectedDocument { get; set; }
+
+        /// <summary>
+        /// Answers declared for dialogs the command may raise: Revit's
+        /// dialog id or a fragment of the message, to a button caption
+        /// such as ok or cancel, commandlink1 to commandlink4, or a result
+        /// code. Validated before the task is created. The deny list wins
+        /// over a declared answer, and a destructive button is never
+        /// declared.
+        /// </summary>
+        [JsonProperty("dialog_answers", NullValueHandling = NullValueHandling.Ignore)]
+        public Dictionary<string, string>? DialogAnswers { get; set; }
+
+        /// <summary>
+        /// How long the bridge holds a dialog nobody answers, in seconds.
+        /// Null uses the config <c>dialog_wait_seconds</c> (15) and zero
+        /// holds nothing, so the dialog goes native at once.
+        /// </summary>
+        [JsonProperty("dialog_wait_seconds", NullValueHandling = NullValueHandling.Ignore)]
+        public int? DialogWaitSeconds { get; set; }
     }
 }

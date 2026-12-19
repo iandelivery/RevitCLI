@@ -41,6 +41,7 @@ namespace RevitCliBridge.Tasks
                 string resultJson = "{}";
                 try
                 {
+                    CliBridgeStateManager.DialogGate?.EnterCommand(queuedCommand);
                     resultJson = CommandRouter.Execute(app, queuedCommand);
                     if (CommandResponse.IsError(resultJson))
                         TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson,
@@ -59,6 +60,10 @@ namespace RevitCliBridge.Tasks
                         $"Command execution failed: {ex.Message}",
                         ex.ToString()).ToJson();
                     TaskRegistry.SetFailed(queuedCommand.TaskId, resultJson, TaskOutcome.Unknown);
+                }
+                finally
+                {
+                    CliBridgeStateManager.DialogGate?.EnterCommand(null);
                 }
             }
 

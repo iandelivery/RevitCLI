@@ -12,6 +12,7 @@
 | GET  | `/api/task/{task_id}` | ✓ | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
 | GET  | `/api/task` | ✓ | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
 | POST | `/api/task/{task_id}/skip` | ✓ | End a pending task with `outcome: "not_started"` and release its request ID. 409 once it has started |
+| POST | `/api/task/{task_id}/answer` | ✓ | Answer the dialog a task is holding, with `{"button": "close"}`. 409 when the task holds no dialog, 400 for an unknown button |
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
@@ -334,6 +335,61 @@ Rules.
 404 when no dialog is open, 504 when the window did not render within three
 seconds. `GET /api/host` answers 503 while the bridge is stopping.
 
+## Dialogs — the ladder
+
+`UIControlledApplication.DialogBoxShowing` is checked in this order, for
+every dialog a bridge command raises:
+
+1. **Deny list.** The data file, the save, the discard and the overwrite
+   family (`DataFile`, `Save`, `Discard`, `Overwrite` in the dialog id or
+   the message). The bridge never answers these, not as a rule, not as a
+   declared answer, not as "always". The dialog goes native and a person
+   decides.
+2. **Rules.** `%LOCALAPPDATA%\revit-cli\dialog_rules.json`, user edited and
+   read again when the file changes: `[{"dialog": "<id or text>", "button":
+   "<caption or code>"}]`. A rule names a dialog by Revit's dialog id or by
+   a fragment of its message, because a task dialog raised through the API
+   has an empty id. A rule with an unknown button is dropped with a
+   `dialog_rule_dropped` log line.
+3. **Declared answers.** The request's `dialog_answers`, validated before
+   the task is created.
+4. **Hold.** The bridge answers nothing, so it holds the dialog: the task
+   parks on `waiting_for_user`, the UI thread waits on a dispatcher frame
+   for `dialog_wait_seconds`, and a client answers through
+   `POST /api/task/{task_id}/answer` with `{"button": "..."}`. The frame
+   pumps, so Revit stays responsive and `last_pump_ms` stays near 0; the
+   host state keeps `dialog.source: "event"` for the whole hold. External
+   events do not run inside the frame, so a queued command waits for the
+   held command. A second dialog raised inside the hold gets the deny list
+   and the rules only.
+5. **Native.** Nobody answered, or the hold is `0`: Revit shows the dialog.
+   The task stays `waiting_for_user` until the person closes it, then
+   resumes; the probe names the window meanwhile.
+
+Destructive buttons (`Delete`, `Overwrite`, `Discard`, `Purge`, `Remove`,
+`Destroy`) are decided by a person only: a rule or a declared answer that
+names one falls through to the hold. The hold's answer endpoint is the
+person's path in this unit; the decision registry that binds it to a grant
+is the next unit.
+
+Buttons. A common button is named by its caption and answers with its
+Windows result code (`ok` 1, `cancel` 2, `abort` 3, `retry` 4, `ignore` 5,
+`yes` 6, `no` 7, `close` 8, `help` 9, `try again` 10, `continue` 11). A
+command link is `commandlink1` to `commandlink4`, which answer 1001 to 1004
+in the order the dialog added them; `GET /api/host` lists the captions once
+the window exists. Any code may also be written as a number.
+
+`POST /api/task/{task_id}/answer` answers 200 with the task payload plus
+`answered: true`, `button` and `code`; the bridge applies the code with
+`OverrideResult` when the frame leaves, so the dialog never shows. 404 for
+an unknown task, 409 `holds no dialog waiting for an answer` once the hold
+ended or never opened, 409 when the hold already holds an answer, 400 for a
+body without `button` or with an unknown button. A closed or cancelled
+dialog is never an answer.
+
+Every decision is a `dialog_ladder` log line with the action, the rung and
+the task; an applied answer is a `task_answered` line.
+
 ## Request Model — `RevitCommandInput`
 
 ```json
@@ -359,6 +415,8 @@ seconds. `GET /api/host` answers 503 while the bridge is stopping.
 | `dry_run` | `bool` | No | `false` | Compile or validate without committing. A top-level key only: a `dry_run` key inside `parameters` answers 400 with "dry_run is a top-level request key. Move it out of parameters." |
 | `units` | `object` or `"project"` | No | canonical | Per-kind unit map or `"project"`; see the units contract |
 | `expected_document` | `string` | No | — | Title or path the request expects to act on; a mismatch refuses the command before it runs. With `require_expected_document` on, every write must carry it |
+| `dialog_answers` | `object` | No | — | Answers for dialogs the command may raise: `{ "<dialog id or message text>": "<button>" }`, checked before the task is created. A button is a common caption (`ok`, `cancel`, `yes`, `no`, `close`, `retry`, `abort`, `ignore`, `help`, `try again`, `continue`), `commandlink1` to `commandlink4`, or a result code. An unknown button answers 400. The deny list wins over a declared answer, and a destructive button is never declared |
+| `dialog_wait_seconds` | `int` | No | `dialog_wait_seconds` setting (15) | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`. `0` holds nothing, so the dialog goes native at once. A negative value answers 400 |
 
 The table above is the complete legal key list. Any other top-level key
 fails the request with 400 and names the key, so a misspelling such as
@@ -441,6 +499,7 @@ noticed the rollback itself and answered an error keeps its own response.
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
 | `default_timeout_seconds` | `int` | `180` | Command timeout in seconds. A timed-out command reports `status: "timeout"` and keeps running until it returns |
 | `hang_threshold_seconds` | `int` | `60` | Seconds of main-window silence behind a running task before `ui_state` reads `unresponsive`. Advisory only: no task is changed. A value of 0 or less falls back to the default at load |
+| `dialog_wait_seconds` | `int` | `15` | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`. A request's `dialog_wait_seconds` overrides it per command |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |

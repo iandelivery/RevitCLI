@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using RevitCliBridge.Models;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Discovery;
+using RevitCliBridge.Dialogs;
 using RevitCliBridge.Hosting;
 using RevitCliBridge.Host;
 
@@ -208,6 +209,12 @@ namespace RevitCliBridge.Transport
                     var taskId = idLength > 0 ? path.Substring("/api/task/".Length, idLength) : string.Empty;
                     await HandleTaskSkipRequestAsync(taskId, response);
                 }
+                else if (path.StartsWith("/api/task/") && path.EndsWith("/answer") && request.HttpMethod == "POST")
+                {
+                    int idLength = path.Length - "/api/task/".Length - "/answer".Length;
+                    var taskId = idLength > 0 ? path.Substring("/api/task/".Length, idLength) : string.Empty;
+                    await HandleTaskAnswerRequestAsync(taskId, request, response);
+                }
                 else if (path.StartsWith("/api/task/") && request.HttpMethod == "GET")
                 {
                     var taskId = path.Substring("/api/task/".Length);
@@ -357,6 +364,14 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
+            if (DialogButtonTable.RequestError(input.DialogAnswers, input.DialogWaitSeconds) is string dialogError)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, dialogError));
+                return;
+            }
+
             bool asyncMode = input.Async ?? false;
 
             var config = CliBridgeConfigLoader.Config;
@@ -400,7 +415,9 @@ namespace RevitCliBridge.Transport
                 DryRun = input.DryRun,
                 RequestId = requestId,
                 Units = input.Units,
-                ExpectedDocument = input.ExpectedDocument
+                ExpectedDocument = input.ExpectedDocument,
+                DialogAnswers = input.DialogAnswers,
+                DialogWaitSeconds = input.DialogWaitSeconds
             };
 
             TaskRegistry.CommandQueue.Enqueue(queuedCommand);
@@ -485,6 +502,62 @@ namespace RevitCliBridge.Transport
 
             CliLogger.Info("task_skipped", ("task_id", taskId), ("command", task.Command));
             await HttpIo.WriteJsonResponseAsync(response, BuildTaskStatusPayload(task));
+        }
+
+        private async Task HandleTaskAnswerRequestAsync(string taskId, HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var task = TaskRegistry.GetTask(taskId);
+            if (task == null)
+            {
+                response.StatusCode = 404;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = $"Task '{taskId}' not found.", hint = TaskRetentionHint() });
+                return;
+            }
+
+            string body = await HttpIo.ReadRequestBodyAsync(request, response);
+            if (string.IsNullOrEmpty(body) && response.StatusCode == 413) return;
+            string? button = null;
+            try
+            {
+                var payload = JsonConvert.DeserializeObject<Dictionary<string, string>>(body);
+                if (payload is not null) payload.TryGetValue("button", out button);
+            }
+            catch (Exception)
+            {
+                button = null;
+            }
+            if (string.IsNullOrWhiteSpace(button))
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "Request body must carry 'button': a common caption such as ok or close, commandlink1 to commandlink4, or a result code." });
+                return;
+            }
+
+            string chosen = button!;
+            var outcome = TaskRegistry.Answer(taskId, chosen);
+            if (outcome == DialogHold.AnswerOutcome.Answered)
+            {
+                DialogButtonTable.TryCode(chosen, out int code);
+                CliLogger.Info("task_answered", ("task_id", taskId), ("button", chosen), ("code", code));
+                var answered = BuildTaskStatusPayload(task);
+                answered["answered"] = true;
+                answered["button"] = chosen;
+                answered["code"] = code;
+                await HttpIo.WriteJsonResponseAsync(response, answered);
+                return;
+            }
+
+            response.StatusCode = outcome == DialogHold.AnswerOutcome.UnknownButton ? 400 : 409;
+            await HttpIo.WriteJsonResponseAsync(response, new
+            {
+                error = outcome switch
+                {
+                    DialogHold.AnswerOutcome.NoHold => $"Task '{taskId}' holds no dialog waiting for an answer.",
+                    DialogHold.AnswerOutcome.UnknownButton => $"Unknown button '{chosen}'. Use a common caption such as ok, cancel, yes, no or close, commandlink1 to commandlink4, or a result code.",
+                    _ => $"Task '{taskId}' already holds an answer."
+                },
+                task = BuildTaskStatusPayload(task)
+            });
         }
 
         private async Task HandleTaskByRequestIdAsync(string requestId, HttpListenerRequest request, HttpListenerResponse response)

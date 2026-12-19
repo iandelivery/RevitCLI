@@ -95,6 +95,7 @@ namespace RevitCliBridge
         private static void OnDialogBoxShowing(object sender, DialogBoxShowingEventArgs e)
         {
             CliBridgeStateManager.HostMonitor?.OnDialogBoxShowing(e.DialogId, (e as TaskDialogShowingEventArgs)?.Message);
+            CliBridgeStateManager.DialogGate?.Handle(e);
         }
 
         private static void OnDocumentChanged(object sender, Autodesk.Revit.DB.Events.DocumentChangedEventArgs e)

@@ -144,6 +144,19 @@ composes the state; both are pure and linked into the unit tests. The rules
 and the payload are in
 [api-reference.md](api-reference.md#host-state--get-apihost).
 
+### DialogGate
+
+**Files**: `CliBridge/Dialogs/DialogGate.cs`, `DialogLadder.cs`, `DialogHold.cs`, `DialogButtonTable.cs`, `DialogDenyList.cs`, `DialogRules.cs`
+
+The `DialogBoxShowing` handler of the running bridge. `DialogLadder` is
+pure and decides in order: the deny list, the user's rules, the declared
+answers, the hold, native. `DialogHold` pushes a dispatcher frame on the
+UI thread for the hold's length; `POST /api/task/{id}/answer` reaches it
+from an HTTP thread through `Dispatcher.BeginInvoke`. The command handler
+tells the gate which command runs, so a dialog finds its declared answers.
+The ladder and its rules are in
+[api-reference.md](api-reference.md#dialogs--the-ladder).
+
 ## CliFailurePreprocessor — Transaction Safety
 
 **File**: `CliBridge/Handlers/CliFailurePreprocessor.cs`

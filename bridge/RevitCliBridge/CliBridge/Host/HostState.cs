@@ -189,6 +189,15 @@ namespace RevitCliBridge.Host
         }
 
         /// <summary>
+        /// Forgets the dialog.
+        /// </summary>
+        public void Clear()
+        {
+            _dialog = null;
+            _missingTicks = 0;
+        }
+
+        /// <summary>
         /// True when the button caption names a destructive answer.
         /// </summary>
         public static bool IsDestructive(string caption)
