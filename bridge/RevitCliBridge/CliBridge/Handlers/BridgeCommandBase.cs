@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using System;
 using System.Collections.Generic;
 using RevitCliBridge.Units;
@@ -87,6 +88,10 @@ namespace RevitCliBridge.Handlers
                 return units.ErrorJson;
 
             UnitsContext.ApplyInputs(cmd, units, Parameters);
+
+            var typeError = ParamConverter.FirstUnconvertible(Parameters, cmd.Parameters as Dictionary<string, object>);
+            if (typeError is not null)
+                return CommandResponse.Error(cmd.TaskId, typeError).ToJson();
 
             var result = Execute(app, cmd);
             return UnitsContext.Finish(this, units, cmd.DryRun ? CommandResponse.MarkDryRun(result) : result);
