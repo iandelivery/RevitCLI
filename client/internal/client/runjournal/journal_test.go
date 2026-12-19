@@ -263,6 +263,56 @@ func TestPlan(t *testing.T) {
 	}
 }
 
+func TestPlanKilledStepKeepsItsSentLine(t *testing.T) {
+	live := map[string]Live{
+		"req-1": {Found: true, Status: nextaction.StatusCompleted, Outcome: nextaction.OutcomeApplied},
+		"req-2": {Found: true, Status: nextaction.StatusWaitingForUser},
+	}
+	var asked []Step
+	lookup := func(s Step) (Live, error) { asked = append(asked, s); return live[s.RequestID], nil }
+	nextID := func() string { return "new" }
+	steps := []Step{
+		{Step: 1, Command: "get_elements", RequestID: "req-1"},
+		{Step: 1, Command: "get_elements", RequestID: "req-1", TaskID: "t1", Status: nextaction.StatusCompleted, Outcome: nextaction.OutcomeApplied, ExitCode: 0},
+		{Step: 2, Command: "execute_raw", RequestID: "req-2", Write: true},
+	}
+
+	plan, err := PlanResume(steps, "b1", lookup, nextID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Steps) != 2 || plan.Steps[0].Disposition != DispositionDone || plan.Steps[1].Disposition != DispositionOpen {
+		t.Fatalf("a step counts by its last line and a killed step stays open: %+v", plan.Steps)
+	}
+	if plan.Next == nil || plan.Next.Step != 2 || plan.Exit != nextaction.ExitWaitingHuman {
+		t.Fatalf("next = %+v exit %d, want the parked step 2 and 5", plan.Next, plan.Exit)
+	}
+	if len(asked) != 1 || asked[0].TaskID != "" || asked[0].RequestID != "req-2" {
+		t.Fatalf("the killed step must be asked for by its request id: %+v", asked)
+	}
+
+	live["req-2"] = Live{Found: true, Status: nextaction.StatusTimeout, Outcome: nextaction.OutcomeUnknown}
+	plan, _ = PlanResume(steps, "b1", lookup, nextID)
+	if plan.Exit != nextaction.ExitTimeout || plan.Steps[1].Status != nextaction.StatusTimeout {
+		t.Fatalf("a step still running after the client died waits for the task: %+v exit %d", plan.Steps[1], plan.Exit)
+	}
+
+	delete(live, "req-2")
+	plan, _ = PlanResume(steps, "b1", lookup, nextID)
+	if plan.Steps[1].Disposition != DispositionResend || plan.Steps[1].ResendRequestID != "new" || plan.Exit != nextaction.ExitNotStarted {
+		t.Fatalf("a step the bridge never held is resent: %+v exit %d", plan.Steps[1], plan.Exit)
+	}
+
+	steps = append(steps,
+		Step{Step: 3, Command: "execute_raw", RequestID: "req-3", ResendOf: 2, Write: true},
+		Step{Step: 3, Command: "execute_raw", RequestID: "req-3", TaskID: "t3", Status: nextaction.StatusCompleted, Outcome: nextaction.OutcomeApplied, ExitCode: 0, ResendOf: 2, Write: true},
+	)
+	plan, _ = PlanResume(steps, "b1", lookup, nextID)
+	if len(plan.Steps) != 3 || plan.Steps[1].Disposition != DispositionDone || plan.Steps[2].Disposition != DispositionDone || plan.Next != nil || plan.Exit != 0 {
+		t.Fatalf("a resend replaces its step once and ends the run: %+v exit %d", plan.Steps, plan.Exit)
+	}
+}
+
 func TestIsOpen(t *testing.T) {
 	cases := []struct {
 		step Step

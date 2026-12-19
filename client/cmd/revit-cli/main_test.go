@@ -271,13 +271,21 @@ func TestJournalStepRecordsWhatTheBridgeReported(t *testing.T) {
 	sse.LastDocumentTitle = "FromReceipt.rvt"
 	ctx := context.WithValue(context.Background(), client.ResendOfKey{}, 3)
 
-	journalStep("demo", "create_wall", map[string]interface{}{"start_x": 0}, "abcd1234", 3, true, "Expected.rvt", "inst-1", "Probed.rvt", ctx, sse)
+	base := newStep("demo", "create_wall", map[string]interface{}{"start_x": 0}, "abcd1234", true, "Expected.rvt", "inst-1", ctx)
+	sent := journalSent(base)
+	journalStep(base, sent, 3, sse)
 
 	steps, err := runjournal.Read("demo")
-	if err != nil || len(steps) != 1 {
+	if err != nil || len(steps) != 2 {
 		t.Fatalf("journal = %+v, %v", steps, err)
 	}
-	got := steps[0]
+	first, got := steps[0], steps[1]
+	if first.Step != 1 || first.RequestID != "abcd1234" || first.TaskID != "" || first.Status != "" || first.ExitCode != 0 || !first.Write || first.ResendOf != 3 {
+		t.Fatalf("sent line = %+v", first)
+	}
+	if first.DocumentTitle != "Expected.rvt" || first.BridgeInstanceID != "inst-1" || first.Timestamp == "" {
+		t.Fatalf("sent line context = %+v", first)
+	}
 	if got.Step != 1 || got.Command != "create_wall" || got.RequestID != "abcd1234" || got.TaskID != "t1" {
 		t.Fatalf("step = %+v", got)
 	}
@@ -289,5 +297,26 @@ func TestJournalStepRecordsWhatTheBridgeReported(t *testing.T) {
 	}
 	if string(got.Parameters) != `{"start_x":0}` {
 		t.Fatalf("parameters = %s", got.Parameters)
+	}
+}
+
+func TestJournalStepRecordsAFreshLineWithoutASentLine(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	ctx := context.Background()
+	sse := client.NewSseClient("http://localhost:1")
+	sse.LastTaskID = "t1"
+	sse.LastStatus = "completed"
+
+	refused := journalSent(newStep("bad id", "ping", nil, "abcd1234", false, "", "", ctx))
+	if refused.RunID != "" || refused.Step != 0 {
+		t.Fatalf("a refused sent line = %+v, want a zero step", refused)
+	}
+
+	base := newStep("demo", "ping", nil, "abcd1234", false, "", "", ctx)
+	journalStep(base, refused, 0, sse)
+
+	steps, err := runjournal.Read("demo")
+	if err != nil || len(steps) != 1 || steps[0].Step != 1 || steps[0].TaskID != "t1" || steps[0].Command != "ping" {
+		t.Fatalf("journal = %+v, %v", steps, err)
 	}
 }

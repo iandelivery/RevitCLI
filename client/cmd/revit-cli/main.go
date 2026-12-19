@@ -315,9 +315,14 @@ func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 			bridgeInstanceID, documentTitle = probeRun(probeCtx, baseURL)
 			cancel()
 		}
+		var base, sent runjournal.Step
+		if runID != "" {
+			base = newStep(runID, cmd, params, requestID, write, firstNonEmpty(documentTitle, expectDocument), bridgeInstanceID, ctx)
+			sent = journalSent(base)
+		}
 		exit := sseClient.Execute(ctx, cmd, params, extra...)
 		if runID != "" {
-			journalStep(runID, cmd, params, requestID, exit, write, expectDocument, bridgeInstanceID, documentTitle, ctx, sseClient)
+			journalStep(base, sent, exit, sseClient)
 		}
 		facts := nextaction.Facts{TaskID: sseClient.LastTaskID, TaskOutcome: sseClient.LastOutcome, ErrorCode: sseClient.LastErrorCode, Write: write}
 		if action, ok := nextaction.Hint(exit, facts); ok {
@@ -363,17 +368,14 @@ func probeRun(ctx context.Context, baseURL string) (bridgeInstanceID, documentTi
 	return bridgeInstanceID, client.FetchDocumentTitle(ctx, httpClient, baseURL)
 }
 
-func journalStep(runID, cmd string, params interface{}, requestID string, exit int, write bool, expectDocument, bridgeInstanceID, documentTitle string, ctx context.Context, sseClient *client.SseClient) {
+// newStep is the journal line of a step before it is sent.
+func newStep(runID, cmd string, params interface{}, requestID string, write bool, documentTitle, bridgeInstanceID string, ctx context.Context) runjournal.Step {
 	step := runjournal.Step{
 		RunID:            runID,
 		Command:          cmd,
 		RequestID:        requestID,
-		TaskID:           sseClient.LastTaskID,
-		Status:           sseClient.LastStatus,
-		Outcome:          sseClient.LastOutcome,
-		ExitCode:         exit,
 		Write:            write,
-		DocumentTitle:    firstNonEmpty(sseClient.LastDocumentTitle, documentTitle, expectDocument),
+		DocumentTitle:    documentTitle,
 		BridgeInstanceID: bridgeInstanceID,
 	}
 	if params != nil {
@@ -382,8 +384,39 @@ func journalStep(runID, cmd string, params interface{}, requestID string, exit i
 	if n, ok := ctx.Value(client.ResendOfKey{}).(int); ok {
 		step.ResendOf = n
 	}
+	return step
+}
+
+// journalSent records a step before the bridge is asked, so a client that
+// dies mid-step leaves the request id a resume looks the step up by. It
+// returns the line as written, or a zero step when the journal refused it.
+func journalSent(step runjournal.Step) runjournal.Step {
+	sent, err := runjournal.Append(step)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Cannot journal the step to run %s: %v\n", step.RunID, err)
+		return runjournal.Step{}
+	}
+	return sent
+}
+
+// journalStep records what the bridge reported for a step on a second
+// line with the number of its sent line, or on a fresh line when the
+// sent one was refused.
+func journalStep(base, sent runjournal.Step, exit int, sseClient *client.SseClient) {
+	step := base
+	if sent.Step > 0 {
+		step = sent
+	}
+	step.Timestamp = ""
+	step.TaskID = sseClient.LastTaskID
+	step.Status = sseClient.LastStatus
+	step.Outcome = sseClient.LastOutcome
+	step.ExitCode = exit
+	if sseClient.LastDocumentTitle != "" {
+		step.DocumentTitle = sseClient.LastDocumentTitle
+	}
 	if _, err := runjournal.Append(step); err != nil {
-		fmt.Fprintf(os.Stderr, "Cannot journal the step to run %s: %v\n", runID, err)
+		fmt.Fprintf(os.Stderr, "Cannot journal the step to run %s: %v\n", step.RunID, err)
 	}
 }
 

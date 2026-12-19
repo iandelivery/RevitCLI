@@ -1,7 +1,9 @@
 // Package runjournal keeps the client's own record of a run: one JSON
-// line per executed step with its request id and task id, appended under
-// a lock so concurrent appends never tear a line. The resume planner
-// reads a journal and decides what every open step needs.
+// line when a step is sent, with its request id, and one when the bridge
+// answers it, with its task id and status, appended under a lock so
+// concurrent appends never tear a line. A client that dies mid-step leaves
+// the sent line, so a resume can ask the bridge about the step. The
+// resume planner reads a journal and decides what every open step needs.
 package runjournal
 
 import (
@@ -19,7 +21,8 @@ import (
 	"revit-cli/internal/client/nextaction"
 )
 
-// Step is one line of a run journal.
+// Step is one line of a run journal. A line without a status was written
+// when the step was sent and nobody has recorded what the bridge did.
 type Step struct {
 	Timestamp        string          `json:"timestamp"`
 	RunID            string          `json:"run_id"`
@@ -212,20 +215,31 @@ type Plan struct {
 // PlanResume marks every step of a run: the finished ones are done, a step the
 // bridge never started is resent with a new request id, an unknown write
 // is read back, a step from an earlier bridge instance is lost, and a
-// step still open keeps its status. Next is the first step that still
-// needs the agent, with the exit code of the contract's table. The lookup
-// answers what the bridge knows for a step's task; a step the bridge
-// does not know is Found false.
+// step still open keeps its status. A step counts by its last line: the
+// line the bridge answered replaces the line written when the step was
+// sent, and a resend replaces the step it names. Next is the first step
+// that still needs the agent, with the exit code of the contract's table.
+// The lookup answers what the bridge knows for a step's task; a step the
+// bridge does not know is Found false.
 func PlanResume(steps []Step, bridgeInstanceID string, live func(Step) (Live, error), newID func() string) (Plan, error) {
 	plan := Plan{Exit: nextaction.ExitSuccess}
-	superseded := map[int]bool{}
-	for _, s := range steps {
-		if s.ResendOf > 0 {
-			superseded[s.ResendOf] = true
+	superseded := make([]bool, len(steps))
+	replaced := make([]bool, len(steps))
+	for i, s := range steps {
+		for _, later := range steps[i+1:] {
+			if s.Step > 0 && later.Step == s.Step {
+				superseded[i], replaced[i] = true, true
+			}
+			if s.Step > 0 && later.ResendOf == s.Step {
+				superseded[i] = true
+			}
 		}
 	}
-	for _, s := range steps {
-		if !IsOpen(s) || superseded[s.Step] {
+	for i, s := range steps {
+		if replaced[i] {
+			continue
+		}
+		if !IsOpen(s) || superseded[i] {
 			s.Disposition = DispositionDone
 			plan.Steps = append(plan.Steps, s)
 			continue
