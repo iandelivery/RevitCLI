@@ -187,6 +187,12 @@ func InstancesDir() string {
 	return filepath.Join(DataDir(), "instances")
 }
 
+// RunsDir returns the directory where the client keeps its run journals,
+// one JSON Lines file per run.
+func RunsDir() string {
+	return filepath.Join(DataDir(), "runs")
+}
+
 // DataDir returns the base revit-cli data directory using a cascading strategy:
 //
 //  1. REVIT_CLI_DATA_DIR environment variable (explicit override for
