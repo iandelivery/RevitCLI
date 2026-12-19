@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Threading;
 using RevitCliBridge.Models;
 
@@ -19,8 +18,11 @@ namespace RevitCliBridge.Host
         /// <summary>False while a modal dialog disables its owner.</summary>
         public bool MainWindowEnabled { get; set; } = true;
 
-        /// <summary>True when the main window answered WM_NULL in time.</summary>
-        public bool PumpAnswered { get; set; } = true;
+        /// <summary>
+        /// Milliseconds since the main window last answered WM_NULL. The
+        /// probe measures it without waiting on the UI thread.
+        /// </summary>
+        public long LastPumpMs { get; set; }
 
         public IReadOnlyList<WindowSighting> Windows { get; set; } = Array.Empty<WindowSighting>();
     }
@@ -77,13 +79,10 @@ namespace RevitCliBridge.Host
         private readonly Func<ProbeResult> _probe;
         private readonly Func<HostTaskFacts> _facts;
         private readonly Func<int> _hangThresholdSeconds;
-        private readonly Func<long> _clockMs;
         private readonly DialogTracker _dialog;
         private readonly HostStateTracker _state = new();
         private readonly ManualResetEvent _stop = new(false);
         private Thread? _thread;
-        private long _lastPumpOkMs;
-        private bool _pumpStarted;
 
         /// <summary>
         /// A new GUID on every bridge load.
@@ -109,16 +108,13 @@ namespace RevitCliBridge.Host
         /// zero or less means <see cref="DefaultHangThresholdSeconds"/>.</param>
         /// <param name="isExcluded">Class and title test for windows that are
         /// never the dialog.</param>
-        /// <param name="clockMs">A monotonic clock in milliseconds.</param>
         public HostMonitor(Func<ProbeResult> probe, Func<HostTaskFacts> facts,
-            Func<int>? hangThresholdSeconds = null, Func<string, string, bool>? isExcluded = null,
-            Func<long>? clockMs = null)
+            Func<int>? hangThresholdSeconds = null, Func<string, string, bool>? isExcluded = null)
         {
             _probe = probe;
             _facts = facts;
             _hangThresholdSeconds = hangThresholdSeconds ?? (() => DefaultHangThresholdSeconds);
             _dialog = new DialogTracker(isExcluded ?? IsNeverADialog);
-            _clockMs = clockMs ?? (() => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency);
         }
 
         /// <summary>
@@ -223,14 +219,8 @@ namespace RevitCliBridge.Host
                         ("hwnd", dialog.Hwnd), ("title", dialog.Title), ("buttons", string.Join("|", dialog.Buttons)));
                 }
 
-                var clock = _clockMs();
                 MainWindowHandle = result.MainWindow;
-                if (!_pumpStarted || result.MainWindow == 0 || result.PumpAnswered)
-                {
-                    _lastPumpOkMs = clock;
-                    _pumpStarted = true;
-                }
-                var pumpMs = Math.Max(0, clock - _lastPumpOkMs);
+                var pumpMs = result.MainWindow == 0 ? 0 : Math.Max(0, result.LastPumpMs);
                 Snapshot = _state.Compose(dialog, facts.ActiveTask, facts.QueueDepth, pumpMs, ThresholdMs(), BridgeInstanceId, now);
                 return Snapshot;
             }

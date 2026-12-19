@@ -12,7 +12,6 @@ namespace RevitCliBridge.Tests
 
         private sealed class Rig
         {
-            public long Clock = 10_000;
             public HostTaskFacts Facts = new(null, 0);
             public int Threshold = 60;
             public readonly HostMonitor Monitor;
@@ -20,14 +19,16 @@ namespace RevitCliBridge.Tests
             public Rig(Func<string, string, bool>? excluded = null)
             {
                 Monitor = new HostMonitor(() => throw new InvalidOperationException("the loop is not under test"),
-                    () => Facts, () => Threshold, excluded, () => Clock);
+                    () => Facts, () => Threshold, excluded);
             }
 
             public ProbeResult Modal(params WindowSighting[] windows) =>
-                new() { MainWindow = 1, MainWindowEnabled = false, PumpAnswered = true, Windows = windows };
+                new() { MainWindow = 1, MainWindowEnabled = false, LastPumpMs = 0, Windows = windows };
 
             public ProbeResult Idle(params WindowSighting[] windows) =>
-                new() { MainWindow = 1, MainWindowEnabled = true, PumpAnswered = true, Windows = windows };
+                new() { MainWindow = 1, MainWindowEnabled = true, LastPumpMs = 0, Windows = windows };
+
+            public ProbeResult Silent(long pumpMs) => new() { MainWindow = 1, LastPumpMs = pumpMs };
         }
 
         private static WindowSighting Dialog(long hwnd, string title) =>
@@ -49,6 +50,7 @@ namespace RevitCliBridge.Tests
             Assert.Equal("t1", state.ActiveTask);
             Assert.Equal(2, state.QueueDepth);
             Assert.Same(state, rig.Monitor.Snapshot);
+            Assert.Equal(1, rig.Monitor.MainWindowHandle);
         }
 
         [Fact]
@@ -88,27 +90,16 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void Tick_PumpSilenceAccumulatesToUnresponsive_ThenRecovers()
+        public void Tick_PumpSilenceReachesUnresponsiveAtTheThreshold_ThenRecovers()
         {
             var rig = new Rig();
             rig.Facts = new HostTaskFacts("t1", 0);
 
-            var running = rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = false }, T0);
-            Assert.Equal(HostUiState.Running, running.UiState);
-            Assert.Equal(0, running.LastPumpMs);
-
-            rig.Clock += 59_000;
-            Assert.Equal(HostUiState.Running, rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = false }, T0).UiState);
-
-            rig.Clock += 1_000;
-            var hung = rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = false }, T0);
+            Assert.Equal(HostUiState.Running, rig.Monitor.Tick(rig.Silent(59_999), T0).UiState);
+            var hung = rig.Monitor.Tick(rig.Silent(60_000), T0);
             Assert.Equal(HostUiState.Unresponsive, hung.UiState);
             Assert.Equal(60_000, hung.LastPumpMs);
-
-            rig.Clock += 500;
-            var back = rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = true }, T0);
-            Assert.Equal(HostUiState.Running, back.UiState);
-            Assert.Equal(0, back.LastPumpMs);
+            Assert.Equal(HostUiState.Running, rig.Monitor.Tick(rig.Silent(0), T0).UiState);
         }
 
         [Fact]
@@ -116,22 +107,18 @@ namespace RevitCliBridge.Tests
         {
             var rig = new Rig();
             rig.Facts = new HostTaskFacts("t1", 0);
-            rig.Clock += 500_000;
 
-            var state = rig.Monitor.Tick(new ProbeResult { MainWindow = 0, PumpAnswered = false, MainWindowEnabled = false }, T0);
+            var state = rig.Monitor.Tick(new ProbeResult { MainWindow = 0, MainWindowEnabled = false, LastPumpMs = 500_000 }, T0);
 
             Assert.Equal(HostUiState.Running, state.UiState);
+            Assert.Equal(0, state.LastPumpMs);
             Assert.Null(state.Dialog);
         }
 
         [Fact]
         public void Tick_SilenceWithoutATask_IsIdleNotUnresponsive()
         {
-            var rig = new Rig();
-            rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = true }, T0);
-            rig.Clock += 120_000;
-
-            var state = rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = false }, T0);
+            var state = new Rig().Monitor.Tick(new Rig().Silent(120_000), T0);
 
             Assert.Equal(HostUiState.Idle, state.UiState);
             Assert.Equal(120_000, state.LastPumpMs);
@@ -140,17 +127,12 @@ namespace RevitCliBridge.Tests
         [Fact]
         public void Tick_ReadsTheHangThreshold_AndFallsBackToSixtySeconds()
         {
-            var rig = new Rig();
-            rig.Facts = new HostTaskFacts("t1", 0);
-            rig.Threshold = 5;
-            rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = true }, T0);
-            rig.Clock += 5_000;
-            Assert.Equal(HostUiState.Unresponsive, rig.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = false }, T0).UiState);
+            var rig = new Rig { Threshold = 5, Facts = new HostTaskFacts("t1", 0) };
+            Assert.Equal(HostUiState.Unresponsive, rig.Monitor.Tick(rig.Silent(5_000), T0).UiState);
 
             var other = new Rig { Threshold = 0, Facts = new HostTaskFacts("t1", 0) };
-            other.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = true }, T0);
-            other.Clock += 59_000;
-            Assert.Equal(HostUiState.Running, other.Monitor.Tick(new ProbeResult { MainWindow = 1, PumpAnswered = false }, T0).UiState);
+            Assert.Equal(HostUiState.Running, other.Monitor.Tick(other.Silent(59_999), T0).UiState);
+            Assert.Equal(HostUiState.Unresponsive, other.Monitor.Tick(other.Silent(60_000), T0).UiState);
         }
 
         [Fact]
@@ -224,7 +206,7 @@ namespace RevitCliBridge.Tests
         public void Start_Stop_PublishesSnapshots_AndEndsTheThread()
         {
             int ticks = 0;
-            var monitor = new HostMonitor(() => { Interlocked.Increment(ref ticks); return new ProbeResult { MainWindow = 1 }; },
+            var monitor = new HostMonitor(() => { Interlocked.Increment(ref ticks); return new ProbeResult { MainWindow = 1, LastPumpMs = 3 }; },
                 () => new HostTaskFacts(null, 0));
 
             monitor.Start();
@@ -235,6 +217,7 @@ namespace RevitCliBridge.Tests
                 first = monitor.Snapshot;
             }
             Assert.NotNull(first);
+            Assert.Equal(3, first!.LastPumpMs);
             Assert.Same(monitor, HostMonitor.Current);
 
             monitor.Stop();
