@@ -182,9 +182,11 @@ Revit ignores both save-local flags when the document open in the session is
 the central model itself. `GET /api/commands` lists the other `doc_sync`
 parameters, `comment`, `relinquish` and `wait_for_lock`.
 
-The response reports the flags the handler applied: `compacted`,
+The response reports the flags that were set on the sync request: `compacted`,
 `saved_local_before`, `saved_local_after` and `relinquished`. `saved_local` is
-the older name of `saved_local_after` and keeps its value.
+the older name of `saved_local_after` and keeps its value. These fields echo
+the request, so `saved_local_before` reads `true` even when the open document
+is the central and Revit skipped the save.
 
 ## Parameter Binding
 
