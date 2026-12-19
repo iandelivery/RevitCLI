@@ -71,6 +71,7 @@ Edit `.config\cli_bridge_setting.json`:
 | `auto_port` | `true` | Dynamically allocate port based on Revit version |
 | `default_timeout_seconds` | `180` | Seconds a command may run before the bridge reports `status: "timeout"`. The report does not stop the command, so read `late_outcome` before you resend |
 | `hang_threshold_seconds` | `60` | Seconds of main-window silence behind a running task before `ui_state` on `GET /api/host` reads `unresponsive`. Advisory only: no task is changed. A value of 0 or less falls back to the default at load |
+| `dialog_wait_seconds` | `15` | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`; after that Revit shows it. A request's `dialog_wait_seconds` overrides it per command |
 | `max_command_queue_size` | `100` | Maximum pending commands |
 | `max_page_size_bytes` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
 | `warning_policy` | `"suppress"` | What a committing transaction does with the warnings and errors Revit posts. `suppress` deletes every warning, resolves every error and commits. `rollback` rolls the transaction back and the command answers exit 4 with `Rolled back by warning_policy=rollback: N warning(s): <texts>`. Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` with a `config_value_invalid` log line, because nobody writes the key to get the default. Restart required |
