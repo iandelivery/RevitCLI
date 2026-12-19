@@ -52,9 +52,13 @@ id, so paging with the same filter walks the list without repeats or gaps. A
 page that returns fewer rows than `limit` with `has_more: false` is the last
 page.
 
-A `limit` outside 1 to 5000, a negative `offset`, or a value that is not an
-integer, such as `5o0`, fails the command. The error names the parameter, the
-accepted range, and the value received, and the client exits with code 4.
+A `limit` outside 1 to 5000 or a negative `offset` fails the command. The error
+names the parameter, the accepted range, and the value received, and the client
+exits with code 4. A value that is not an integer, such as `5o0`, is stopped
+before that check: the client prints `Error: --limit must be an integer` and
+exits 1 without sending, and a raw request gets
+`Parameter 'limit' must be an integer.` with exit 4. The declared type check
+is described in [components.md](components.md).
 
 A page is also cut when its rows weigh more than 4 MiB of JSON. A cut page
 answers `has_more: true`, and the next page starts at `offset + count`. The
