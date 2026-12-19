@@ -283,9 +283,9 @@ published snapshot; none touches a Revit object.
 | `queue_depth` | Tasks waiting for the main thread |
 | `dialog` | The dialog the host is showing, or `null` |
 | `dialog.source` | `event` when `DialogBoxShowing` named it, `probe` when only the window was read |
-| `dialog.dialog_id` | Revit's dialog id; empty for a standard message box or a window only the probe found |
+| `dialog.dialog_id` | Revit's dialog id for a dialog of its own, such as `TaskDialog_Default_Family_Template_File_Invalid`; empty for a message box or a task dialog raised through the API |
 | `dialog.hwnd` | The window handle; `0` when the dialog has no readable window |
-| `dialog.buttons` | Button captions read from the window; empty for a window that exposes none |
+| `dialog.buttons` | Button captions read from the window: the common buttons and the command links of a task dialog, or the buttons of a message box. Empty for a window that exposes none |
 | `dialog.destructive` | A caption names a destructive answer: Delete, Overwrite, Discard, Purge, Remove or Destroy |
 | `dialog.in_command` | The task that was running when the dialog appeared, or `null` |
 | `last_pump_ms` | Milliseconds since the main window last answered `WM_NULL` |
@@ -299,17 +299,27 @@ Rules.
 - `unresponsive` needs a running task, no dialog, and `last_pump_ms` at or
   past `hang_threshold_seconds` (60). It is advisory: it changes what a
   client does next, never the task. A silent main window with no task is
-  `idle`.
+  `idle`. Measured on Revit 2019 with a command that sleeps for 90 s: the
+  state flips about 3 s after the threshold, because Windows answers the
+  last `WM_NULL` up to one tick before the thread stops pumping.
 - A window is the dialog only while the main window is disabled, which is
   what a modal dialog does to its owner. A floating palette or a modeless
   window leaves the main window enabled and is never a dialog.
 - Feeds. `UIControlledApplication.DialogBoxShowing` names a dialog before
   the window exists; the bridge keeps it for three seconds waiting for the
-  window and clears it when no window comes. A background probe reads the
+  window and clears it when no window comes. It is not raised for a
+  `MessageBox`, which the probe alone finds. A background probe reads the
   windows every 250 ms: `EnumWindows` over the Revit UI thread,
-  `IsWindowEnabled` on the main window, `WM_NULL` with a 100 ms timeout, and
-  `WM_GETTEXT` on a dialog's children inside 300 ms. Progress windows,
-  tooltips and the bridge's own windows are never the dialog.
+  `IsWindowEnabled` on the main window, `WM_NULL` through
+  `SendMessageCallback`, so the probe never waits on the UI thread, and
+  `WM_GETTEXT` on a dialog's children inside 300 ms on a bounded reader.
+  Progress windows, tooltips and the bridge's settings window are never
+  the dialog.
+- A Revit task dialog is two windows: a native frame with the title and
+  the buttons, and a content pane beside it with the text. The probe
+  reports the frame, which answers to a close, and borrows the pane's
+  text. Revit prefixes the title with the add-in's name, so a task dialog
+  raised by a bridge command reads `Revit CLI Bridge - <caption>`.
 - Several dialogs at once: the topmost window is the dialog, because it is
   the one to answer first. When it goes, the next one takes its place.
 - Stale windows: a window the probe saw is kept for one more tick after it
