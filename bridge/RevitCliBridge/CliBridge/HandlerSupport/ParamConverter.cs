@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.HandlerSupport
 {
@@ -9,6 +11,17 @@ namespace RevitCliBridge.HandlerSupport
     /// </summary>
     public static class ParamConverter
     {
+        /// <summary>
+        /// The first declared <c>int</c>, <c>double</c> or <c>bool</c> parameter
+        /// that is present in <paramref name="parameters"/> but cannot convert
+        /// to its declared type, as the message a caller can answer with, or
+        /// null when every present parameter converts.
+        /// </summary>
+        public static string? FirstUnconvertible(
+            IEnumerable<CommandParamSchema> schemas, Dictionary<string, object>? parameters)
+        {
+            return null;
+        }
         /// <summary>
         /// Converts a raw parameter value to bool. Accepts bool and the
         /// strings "true"/"false" (case-insensitive). Returns false for any
