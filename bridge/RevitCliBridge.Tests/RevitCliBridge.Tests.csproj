@@ -78,6 +78,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\DimensionRequestValidator.cs" Link="Linked\DimensionRequestValidator.cs" />
   </ItemGroup>
 
   <ItemGroup>
