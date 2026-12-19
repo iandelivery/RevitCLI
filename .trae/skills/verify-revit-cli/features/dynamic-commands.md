@@ -21,7 +21,7 @@
   the bridge: as a typed command name, `wall_create` is "Unknown command"
   client-side (no handler declares it as a schema alias — the full-schema
   fallback DOES match `def.Aliases` since the alias field shipped,
-  main.go:314-333, so a declared alias like `duct_create` resolves
+  main.go:513-532, so a declared alias like `duct_create` resolves
   client-side through the fallback; source-read 2026-12-03, not yet
   driven live).
 - Required validation — every missing required flag → per-param
@@ -41,7 +41,8 @@
   as top-level `units`. A shapeless spec (`bogus`) or a mix of `project`
   with pairs → exit 1 client-side; an unknown kind/unit (`length=yard`,
   `mass=kg`) is **sent** and the bridge's `failed` event → exit 4.
-  (`--units mass kg` is NOT a pair: cobra splits it into `--units mass`
+  (`--units mass kg` is NOT a pair: the arg splitter
+  (`arghelper.go:81-96`) cuts it into `--units mass`
   plus a command named `kg`.) Units errors beat required-flag errors.
 - SSE execution — `accepted` (task_id on stderr) → `progress` →
   `heartbeat` (ignored) → `completed` (result on stdout, exit 0) |
@@ -50,38 +51,55 @@
   `task_id:` on STDOUT and exits 0; `task -ti <id>` is a single
   `GET /api/task/{id}` (no polling loop). `task` also takes
   `--request-id <id>` and `--wait <0-60>` (PRs #292/#298, usage line at
-  `main.go:439`): one held GET to `/api/task?request_id=`/`?wait=N`, exit
+  `main.go:638`; it now reads `... | task answer <id> --button <b>`,
+  `system.go:151`): one held GET to `/api/task?request_id=`/`?wait=N`, exit
   code purely by HTTP status, with stderr hints — `late_outcome`
   completed/failed → "Revit finished after the timeout. The response is
   in late_outcome.result.", bare timeout → "No outcome yet. Do not resend
   until the model is read back. Run again with --wait 30.", a `skipped`
   late outcome → "Never started. The request can be sent again.", and a
   `still_waiting` snapshot prints its own hint
-  (`system.go:206-225`, the last two at `:216-223`; source-read
+  (`system.go:260-279`, the last two at `:274-277`; source-read
   2026-12-17;
   live 2026-12-15 on a real bridge: `task -ti <timed-out-id>` exits **0**
   with the wait hint, `--wait 15` held until the late outcome).
   `--wait` without an id and `--wait` out of range are client-side
-  exit-1 usage errors (`system.go:188-203`). The mock strips query
+  exit-1 usage errors (`system.go:246-252`). The mock strips query
   strings (`mock_bridge.py`), so both flags are only observable against
   a real bridge.
 - `has_more` notice (PRs #252/#253) — a completed/failed/timeout result
   whose `data.has_more` is true prints one stderr line: `has_more: true.
   Run again with --offset <offset+count> for the next page.` (no offset
-  in the response → "with a higher --offset"; `pagenotice.go:11-24`,
+  in the response → "with a higher --offset";
+  `internal/abstractions/pagenotice.go:11-24`,
   wired on the SSE, polling, legacy and `task` paths). Not observable
   against the mock: its served schemas declare no paging params.
+- `next_action:` hint (u6) — every dynamic/raw execute ending 2, 3 or 4
+  prints one stderr line `next_action: <action> | <command>`
+  (`main.go:332-335`, the table in `nextaction.go:186-206`); exit 0
+  prints none. Live 2026-12-19 on the mock: exit 4 gained
+  `next_action: fix_input | revit-cli failures`, exit 3 gained
+  `next_action: wait_for_task | revit-cli task <id> --wait 60` after the
+  `Run 'revit-cli task -ti <id>' later ...` line. Any recipe asserting
+  exact stderr on a failure drive must expect the extra line(s).
 - `--request-id` — sent as `X-Request-Id`; the bridge (and mock) dedups:
   a second request with the same id replays the first task's status as
-  plain JSON instead of executing again.
+  plain JSON instead of executing again. Precedence (`requestIDFor`,
+  `main.go:361-372`): a step's own id (run resume) > `--request-id` >
+  the id `--fingerprint` derives (see features/agent-loop.md) > a fresh
+  random id.
 - `raw -j '<json>'` — send an arbitrary payload: every top-level key other
   than `command`/`parameters` is forwarded (the escape hatch for nested
   object params and exotic top-level fields). In a pwsh script, pass the
   JSON from a file as ONE token (`(Get-Content $file -Raw)`); inline
-  `\"` reaches the exe with literal backslashes.
+  `\"` reaches the exe with literal backslashes. Top-level members the
+  bridge's strict binding does not know are refused as
+  `Invalid JSON: Could not find member '<name>' on object of type
+  'RevitCommandInput'.` — live 2026-12-19 for a body-level `request_id`
+  (the id rides the `X-Request-Id` HEADER, never the body).
 - `execute_raw --dry-run` (PR #269) — the builtin sets `params["dry_run"]=true`
   (`executeraw.go:90-92`) and the payload builder hoists it to a top-level
-  `dry_run` (`sseclient.go:114-122`); no `supports_dry_run` gate applies
+  `dry_run` (`sseclient.go:203-211`); no `supports_dry_run` gate applies
   because `execute_raw` never consults the schema. Live on a real bridge
   2026-12-15: exit 0, `dry_run:true` in the response, no code executed.
 
@@ -142,14 +160,14 @@ Run "timeout" (against a --slow-command mock) # exit 3 ("Revit API execution tim
 
 Run "expect-doc" @("--url","http://127.0.0.1:$PORT","--expect-document","A.rvt","get_units")
 # exit 0 — proves the flag parses and the request goes out (injected by
-#   makeSend for dynamic commands AND built-ins, main.go:265-267); the
+#   makeSend for dynamic commands AND built-ins, main.go:297-305); the
 #   checked-in mock neither echoes nor logs `expected_document`, so the
 #   payload's top-level field is NOT observable here — drive it against a
 #   real bridge (document_mismatch) or trust the client-side injection.
 Run "expect-blank" @("--url","http://127.0.0.1:$PORT","ping","--expect-document")
 # exit 1, "Error: --expect-document requires a value (a document title or
 #   full path)" (main.go:91); a blank inline value exits 1 with
-#   "...requires a non-empty document title or full path" (main.go:135;
+#   "...requires a non-empty document title or full path" (main.go:148;
 #   PR #306 texts, live 2026-12-15, zero HTTP, before URL resolve)
 ```
 
@@ -157,10 +175,14 @@ Run "expect-blank" @("--url","http://127.0.0.1:$PORT","ping","--expect-document"
 
 - The echo oracle proves what the client SENT — model-mutating claims need
   a real bridge (see the bridge skill) or `--dry-run` observation.
-- Validation order for a dynamic command: URL resolve → leading
+- Validation order for a dynamic command: contract-flag pre-validation
+  (u6: `--fingerprint` beside `--request-id`, or a bad `--run` id —
+  `contractFlagError`, `main.go:164-172`, exit 1, zero HTTP, BEFORE URL
+  resolve) → URL resolve → leading
   `--dry-run` check (zero HTTP) → schema GET → `--units` shape (exit 1) →
   unknown parameters (exit 1, PR #168) → required flags (exit 1) →
-  dry-run support (exit 1) → execute. So a bogus spec or a missing flag
+  dry-run support (exit 1) → execute. So a bogus `--run` on a dead port
+  reports the flag error, not `Unknown command`; a bogus spec or a missing flag
   on a dead port reports `Unknown command` instead (the schema GET failed
   first), and an unknown flag beats a missing required flag (live
   2026-12-04: `create_wall --bogus` reports the unknown parameter, not

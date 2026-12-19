@@ -4,7 +4,7 @@ module.exports = {
 	...base,
 	rules: {
 		...base.rules,
-		'body-max-line-length': [0],
-		'footer-max-line-length': [0],
+		'body-max-line-length': [2, 'always', 200],
+		'footer-max-line-length': [2, 'always', 200],
 	},
 };

@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import socket
 import sys
 import threading
@@ -533,7 +534,8 @@ def write_registry(dirpath, version, port):
     info = {"pid": os.getpid(), "version": version, "port": port,
             "document": "MockModel.rvt",
             "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "hostname": socket.gethostname(), "commands_count": len(COMMANDS)}
+            "hostname": socket.gethostname(), "commands_count": len(COMMANDS),
+            "api_key": state["api_key"]}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(info, f)
     state["registry_path"] = path
@@ -555,6 +557,7 @@ def main():
     state["slow_command"] = args.slow_command
     state["log_file"] = args.log_file
     state["serve_documents"] = not args.no_documents
+    state["api_key"] = secrets.token_urlsafe(32)
 
     port = free_port(args.port)
     if port is None:

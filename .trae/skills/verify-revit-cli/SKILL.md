@@ -42,7 +42,33 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > configure/skill side-effect and scope notes, and the cold-cache
 > recipe in schema-discovery; harness note — an in-script
 > `Start-Process` mock dies with its shell command, a mock that must
-> span commands needs a background shell).
+> span commands needs a background shell); maintained 2026-12-19
+> against main `1f4d745` (the dual-skill maintain pass after the u6
+> client wave: all 6 features re-read from source, all 6 re-driven live
+> against the mock, ~60 drives, plus the first live pass over the
+> agent-loop surface. Doc fixes — the exit-code contract grew to 0-7
+> (`--help` hint live-verified; 5/6/7 live in `nextaction.go`, surfaced
+> by `decide`/`wait`/`task answer`, never by the SSE path); the Flags
+> list grew to eight (`--fingerprint`, `--run`); `task answer` subform
+> with its 409→5 / 401→2 mapping; the timeout journeys gained the
+> `Run 'revit-cli task -ti <id>' later ...` and `next_action:` stderr
+> lines (live-captured on exits 3 and 4); the validation order gained
+> the contract-flag pre-validation step BEFORE URL resolve (fp/request-id
+> clash and bad `--run` are zero-HTTP exit 1); `--fingerprint` replays
+> live on the mock (same derived request id, task replayed); the run
+> journal's two-line shape (`sent` line + outcome line under the new
+> `runs\` dir) live-verified; `failures` 401 moved to stderr in table
+> mode (stdout empty), `--json` keeps the body on stdout; the offline
+> `schema` fallback now always emits `read_only` (the Go struct gained
+> the field without omitempty); the new write probe (`isWrite` →
+> `FetchCommand`) can add one schema GET on the builtin path; stale
+> line refs rebased. Harness fix: `helpers/mock_bridge.py` now writes a
+> 43-char `api_key` into its registry file — before this the client
+> could not authenticate against the mock's Bearer-gated
+> `/api/failures` and every failures query 401'd. New feature file:
+> `features/agent-loop.md`. Not re-driven: the 401 text matrix
+> (2026-12-03 stands), the real-bridge late-outcome `--wait` journey
+> (2026-12-15 stands; the bridge pass re-proves the endpoint side)).
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
@@ -191,6 +217,11 @@ Cover the mapped features (one drive each minimum, see `features/`):
 6. `features/failures-builtin.md` — the `failures` builtin:
    journaled-failure queries against the mock's `/api/failures`,
    client-side validation, and the no-key 401 journey.
+7. `features/agent-loop.md` — the u6 unattended loop: `--run` journal +
+   `run resume`, `--fingerprint` request ids, `next`/`decide`/`wait`,
+   `task answer`, the `next_action:` hints on exits 2/3/4 and the
+   exit-5/6/7 contract (decisions need a real bridge; the fingerprint
+   and journal journeys run on the mock).
 
 Against a **real** bridge, the same drives work with `--pid`/`--revit`
 instead of `--url`; only run document-mutating commands with `--dry-run`
@@ -249,7 +280,11 @@ Run this after every failed iteration too.
   `POST /api/execute` — SSE frames `accepted`/`progress`/`heartbeat`/
   `completed`/`failed`, sync JSON when no SSE Accept, `async:true` pending
   receipt, `X-Request-Id` dedup replay, units-contract validation with
-  allowed-list errors, `dry_run` echo without `element_id`.
+  allowed-list errors, `dry_run` echo without `element_id`. Since
+  2026-12-19 the mock writes a random 43-char `api_key` into its
+  registry file, so Bearer-gated routes (`/api/failures`) are drivable;
+  the client picks the key up from the registry like it does for a real
+  bridge.
 
   Command schemas served: `ping`, `create_wall` (unit_kind length params +
   height default 3000 — the live bridge no longer declares that default;

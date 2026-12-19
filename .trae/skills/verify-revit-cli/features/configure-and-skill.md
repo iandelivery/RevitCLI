@@ -29,7 +29,7 @@
   cursor, codex, trae, trae-cn, codebuddy, workbuddy, kimi-work,
   kimi-code), each labeled `installed vX` / `detected` / `not detected`
   (the set is the whole registry, not only detected ones;
-  `skill_registry.go:232-242`); `--json` →
+  `skill_registry.go:233-242`); `--json` →
   `{version,scope,candidates}`; `--project` = cwd scope; a `--target
   <dir>` install pins the scope to `custom` regardless of `--project`
   (`skill.go:244`); the printed `scope` field only ever says
@@ -79,7 +79,8 @@ run.
   authenticated bridge it prints `healthy`. That is the design, not drift.
 - All configure/skill state keys off `REVIT_CLI_DATA_DIR` — but only
   `cache\`, `instances\`, `bin\`, the API-key store
-  (`servers\apikey_*.txt`, `auth\auth.go:30-33`) and
+  (`servers\apikey_*.txt`, `auth\auth.go:72`, the data-dir scoping at
+`auth.go:33`) and
   `skill-installs.json` follow it.
   Skill candidates live under `~\<agent>\skills\revit-cli` (or
   `.<agent>\skills` depending on the agent) and `configure setup/teardown`

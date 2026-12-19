@@ -7,13 +7,13 @@ the lock except `get_element_boxes` and `get_views`. Both carry
 `IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`,
 `GetViewsHandler.cs:10`), and the schema of `get_element_boxes` shows
 `read_only` true (live 2026-12-13). So the router lets them through
-while the lock is on (`CommandRouter.cs:181-187`; `get_element_boxes`
+while the lock is on (`CommandRouter.cs:182-188`; `get_element_boxes`
 source-read, not driven under the lock; `get_views` shares the branch
 with the `get_*` list commands). No write command here carries it, so
 `set_active_view`,
 `zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
 are refused with exit 4 "…is blocked: the bridge is in read-only mode."
-carrying top-level `outcome:"not_started"` (`CommandRouter.cs:185`, the
+carrying top-level `outcome:"not_started"` (`CommandRouter.cs:186`, the
 `blocked.Outcome =` line; live 2026-12-18 for `zoom_to_fit`)
 while the lock is on (see auth-and-config.md). `select_elements`
 carries no marker either, so the lock blocks its read half as well as
@@ -120,7 +120,7 @@ schedules and browser rows fall to the generic refusal.
   guard rework) and top-level `outcome:"not_started"` — every view
   refusal carries it, since each branch funnels through
   `CommandResponse.ViewRejected` (`HandlerUtilities.cs:206-225`,
-  `CommandResponse.cs:170-177`; PR #333). Template source → `View N is a
+  `Abstractions/CommandResponse.cs:178-185`; PR #333). Template source → `View N is a
   view template. Pass a
   view that is not a template.` (the shared TemplateMessage, before the
   cannot-be-duplicated wording); taken name → exit 4
@@ -374,17 +374,26 @@ Run "sel-set"   ($U + @("select_elements","--element_ids","195169,195239"))   # 
 Run "sel-grids" ($U + @("get_selected_elements"))                             # count 2, both class_type "Grid" (live 2026-12-19)
 Run "sel-read"  ($U + @("select_elements","--limit","1"))               # since #202: mode "get", count 1, total_count 2, has_more true; since #294: "Retrieved 1 selected elements. Page shows 1 of 2 elements." (live 2026-12-14)
 Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4, the limit error
-# cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view); live 2026-12-19: delete_element --element_id 1093217 on the created plan → exit 0 (scratch copy, never saved)
+# cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view); live 2026-12-19: delete_element --element_id 1093217 on the created plan → exit 0 (scratch copy, never saved). Since u5 delete_element raises a decision first — allow it via `revit-cli decide` (live 2026-12-19)
 ```
 
 ## Gotchas
 
+- Decision gate drift (u5): `delete_element` and every `execute_raw`
+  probe are decision-gated (`IDestructiveCommand`;
+  `CommandRouter.cs:189-192`) — the recorded cleanup step
+  `delete_element --element_id <id>` and every raw `-j` write now raise
+  a decision (or need `--dry-run`, which skips the gate at `:189`).
+  Live 2026-12-19: a no-wait `delete_element` was allowed via the
+  client `decide` command and then completed. No Views handler
+  implements `IDestructiveCommand` — typed view commands are never
+  gated.
 - Templates fail AT the policy with one shared message (PR #165,
   live 2026-12-03): `View <id> is a view template. Pass a view that is
   not a template.` with `rejection` {kind:"Product",reason:"Template",
   policy, view_type, view_id} and top-level `outcome:"not_started"`, like
   every other view refusal (`CommandResponse.ViewRejected`,
-  `CommandResponse.cs:170-177`; live 2026-12-18 on `set_active_view`).
+  `Abstractions/CommandResponse.cs:178-185`; live 2026-12-18 on `set_active_view`).
   The old per-command wordings
   (`View with ID 9599 not found.`, `... cannot be activated.`, `The
   specified view is a view template.`) are gone; `View with ID N not
@@ -465,11 +474,11 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   `BridgeCommandBase.cs:92` (source-read). The pre-#264 claim that
   `dry_run` appears only for create_view is obsolete. Since PR #332
   `DryRunTransaction.Commit()` throws unless `Transaction.Commit()` left
-  the status Committed (`DryRunTransaction.cs:63-79`), except a rollback
+  the status Committed (`DryRunTransaction.cs:78-79`), except a rollback
   that `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:194-206`; source-read — no drive
+  committed.` (`CommandRouter.cs:199-211`; source-read — no drive
   reproduced a non-Committed status). One visible
   effect remains on `duplicate_view
   --dry-run --activate true`: it SKIPS the activation (`didActivate =
