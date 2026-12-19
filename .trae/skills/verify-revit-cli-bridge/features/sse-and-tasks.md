@@ -10,16 +10,16 @@
   terminal frame `completed|failed {task_id,status,result}` and nothing
   after it (PR #332): the task's own broadcast writes the frame and the
   handler awaits that write before it returns
-  (`SseExecuteHandler.cs:124-128,190`). There is no second "final" frame;
+  (`SseExecuteHandler.cs:132-136,198`). There is no second "final" frame;
   the raw `CommandResponse` (`task_id,status,message,data,units` — the
   units echo, live 2026-12-10) rides inside `result`. A completed stream
   is accepted, progress, one `completed` (live 2026-12-18 against main
   `029b802`). A timeout ends with ONE `failed` frame whose `status` is
   `"timeout"` and whose `result` is the error CommandResponse with
-  message "Revit API execution timed out." (`TaskStateMachine.cs:155-166`).
+  message "Revit API execution timed out." (`TaskStateMachine.cs:156-167`).
   The stream stays OPEN after the terminal frame: the bridge skips
-  `Response.Close` for SSE (`CliHttpServer.cs:187-192,290-296`), so a
-  raw probe needs `--max-time`.
+  `Response.Close` for SSE (`CliHttpServer.cs:187-192,296-302`), so a
+  raw probe needs `--max-time` (a bare `curl -N` never returns).
 - Sync JSON mode (no SSE Accept) — response body is the `CommandResponse`
   itself; a `Failed` task answers HTTP 500 with the error JSON; a sync
   **timeout** answers HTTP **200** with `{status:"error",message:"Revit
@@ -30,15 +30,23 @@
   never reads `async`, so an SSE request carrying `async:true` streams
   normally (live 2026-12-06); poll `GET /api/task/{id}` until terminal;
   the task endpoint
-  returns `{task_id,command,status,progress,outcome?,request_id?,
+  returns `{task_id,command,status,progress,outcome?,receipt?,request_id?,
   progress_message?,started_at?,completed_at?,result?,late_outcome?}`
   (`progress_message` only when a handler set one, e.g. `batch`; `result`
   ONLY when terminal; `outcome` only once the task ends or times out —
   `applied` on a completion, `rolled_back`/`not_started`/`unknown` on a
-  failure, `not_started` or `unknown` on a timeout; `request_id` only
-  while the task still holds it; `late_outcome` only when a timed-out
+  failure, and `applied` on a FAILURE too when the write receipt
+  committed a non-empty change (`CliCommandHandler.cs:45-47` →
+  `OutcomeOf(...).RefinedByReceipt(...)`, `TaskStatus.cs:72-77`:
+  committed and not empty → Applied; live 2026-12-19), `not_started` or
+  `unknown` on a timeout, `unknown` on `lost` — the status a request id
+  reads after a restart while its task was open
+  (`TaskStateMachine.cs:175-187`; see the ledger section below);
+  `receipt` only on a write whose transaction ended (the Write receipt
+  bullet); `request_id` only while the task still holds it;
+  `late_outcome` only when a timed-out
   task later recorded an outcome — see below and the Timeout semantics
-  bullet; `CliHttpServer.cs:507-557`), 404 after
+  bullet; `CliHttpServer.cs:550-603`), 404 after
   retention (completed 900 s = `task_retention_seconds`, failed/timeout
   3600 s fixed); `revit-cli task -ti <unknown>` exits 1 with the 404 body.
   Since PR #291 the endpoint takes `?wait=N` (client `--wait`, 0 to 60,
@@ -57,7 +65,7 @@
   `get_views --json` it is a client exit 1 since PR #168) lists the
   newest 50 top-level as
   `{count,tasks[{task_id,command,status,outcome,progress,created_at}]}`
-  (`outcome` is `null` until the task ends, `CliHttpServer.cs:569`; live
+  (`outcome` is `null` until the task ends, `CliHttpServer.cs:615`; live
   2026-12-18: `applied`, `not_started` and `unknown` rows side by side).
   Cleanup
   runs at the end of the next command execution, so a 404 needs a later
@@ -65,7 +73,10 @@
 - `--request-id` dedup — a repeated `X-Request-Id` replays the retained
   task's status (terminal included) as plain JSON (200,
   `application/json`, no frames) without re-executing; the bridge logs
-  `request_dedup request_id=<id> task_id=<tid>`. Only ACCEPTED requests
+  `request_dedup request_id=<id> task_id=<tid>`. Reserving the id and
+  creating the task is ONE step under the lock `SubmitLock`
+  (`TaskRegistry.Submit`, `TaskRegistry.cs:24,33-41`), so two same-id
+  requests that arrive together run once. Only ACCEPTED requests
   store the id: since PR #245 a queue-full answer on the JSON path
   (`POST /api/execute`, 429 `Command queue is full (N). Try again
   later.`) creates no task and stores no request id, so the 429 body's
@@ -73,14 +84,37 @@
   default cap 100: hold + 100 pings → the 101st answers 429, its
   task_id 404s, `/api/status` shows no extra task), and a retry with the
   same `X-Request-Id` submits fresh instead of replaying a snapshot.
+  Since PR #336 the cap check runs BEFORE `Submit`/dedup on BOTH paths
+  (`CliHttpServer.cs:354-360` then `:365`; `SseExecuteHandler.cs:78-84`
+  then `:89`), so a same-id resend while the queue is full answers 429,
+  not a replay (live 2026-12-19: `max_command_queue_size` hot-reloaded
+  to 1 while an 8 s `execute_raw` hold ran — `X-Request-Id: q-1` → 200
+  pending, `q-1` again → 429 `Command queue is full (1). Try again
+  later.`, `q-2` → 429).
   Before #245 the JSON path created the task before the cap check, so
   the 429's task_id answered 200 `pending` forever and the retry
-  replayed it. A replay of a LIVE task never waits (the dedup paths do
+  replayed it. An arrival line the ledger cannot write creates no task
+  (`TaskRegistry.cs:68`, `LedgerWriteException` `:70-73`): the SSE path
+  answers HTTP 200 `application/json` `{task_id,status:"error",
+  message:"The operation ledger could not record the task. Nothing was
+  run. Try again."}` with zero frames (`SseExecuteHandler.cs:98-103`, no
+  StatusCode set), the JSON path 503 (`CliHttpServer.cs:374-380`). A
+  lookup the registry cannot serve — the task was cleaned up by
+  retention or the bridge restarted — falls back to the operation
+  ledger (`FindByRequestId`, `TaskRegistry.cs:95-104` →
+  `OperationLedger.RebuildTask`, `OperationLedger.cs:126-140`): a kept
+  id answers 200 with the recorded status, an id whose newest line is
+  still open answers 200 `status:"lost"`, `outcome:"unknown"`, result
+  message "Revit restarted while the command was open. Its outcome is
+  unknown.", and a pending-timeout/not_started line or an unknown id
+  answers 404; a resend carrying a lost id replays that lost snapshot
+  instead of running (live 2026-12-19, exit 0). A replay of a LIVE
+  task never waits (the dedup paths do
   not read `wait`); `task --request-id <id> --wait 30` is the way to
   wait for it. The client prints the replayed body (the same task_id as
   the first run) and exits by its status (live 2026-12-14 for `ping`).
   Since PR #332 a PENDING task that times out releases its request id at
-  once (`TaskStateMachine.cs:164`): `GET /api/task?request_id=<id>`
+  once (`TaskStateMachine.cs:165`): `GET /api/task?request_id=<id>`
   answers 404 right after the deadline and a resend with the same
   `X-Request-Id` runs as a NEW task, while a completed or failed task
   keeps its id and the resend reads its snapshot (live 2026-12-18: a
@@ -89,6 +123,22 @@
   accepted, progress, completed under a new task_id, and a completed
   ping's resend answered the plain-JSON snapshot with
   `outcome:"applied"` and the same `request_id`).
+- Write receipt (PR #336, live 2026-12-19) — a write's `receipt` reaches
+  ONLY the task payload (`GET /api/task/{id}`, `?request_id=`, the dedup
+  replay, the skip 200) and the terminal ledger line — never the SSE
+  terminal frame nor the sync body. Shape
+  `{commit_status,transaction_name,dry_run,document_title?,document_path?,
+  created[],deleted[],modified[]}` (`WriteReceipt.cs:12-47`), captured
+  by `DryRunTransaction.cs:54-84` and `WriteReceiptCapture.cs:20-62`
+  from DocumentChanged (`BridgeApp.cs:92-103`) and attached to the task
+  at `CommandRouter.cs:213-215` only when a transaction ended. Live: a
+  committed wall → `commit_status:"committed"`,
+  `transaction_name:"CLI Create Wall"`, `created:[1093204]`,
+  `modified:[86962]`; a dry run → `commit_status:"rolled_back"`,
+  `dry_run:true`, `transaction_name:"[DRY-RUN] CLI Create Wall"`, empty
+  lists, outcome `applied`; a wall rolled back by
+  `warning_policy=rollback` → task `status:"failed"`,
+  `outcome:"rolled_back"`, receipt `commit_status:"rolled_back"`.
 - Validation failures ride the same pipe (PRs #254-#257) — a handler
   refusal such as a paging range error (`limit` 0) is an ordinary failed
   task: SSE `failed`, sync JSON HTTP 500 with the `units` echo, async
@@ -104,7 +154,7 @@
   returns before the stopwatch is NOT counted (unknown command
   `CommandRouter.cs:144`, document mismatch `:152-154`, missing
   `expected_document` `:163-165`), while the read-only block IS counted
-  (`:179-185` reaches `:213`).
+  (`:181-187` reaches `:220`).
 - Pre-queue refusals (PRs #269-#271) — an unknown top-level key
   (`dryRun`, `bogus`, anything unlisted) and a `dry_run` key directly
   under `parameters` are refused before dedup and before the SSE
@@ -130,9 +180,9 @@
   `--timeout` travels as `timeout_seconds` and is enforced by the
   BRIDGE: the task-owned watcher ends it when the budget expires even
   while the handler is still running on the Revit thread
-  (`TaskInfo.cs:183-193`); on the SSE path the handler's own
+  (`TaskInfo.cs:238-248`); on the SSE path the handler's own
   `Task.Delay` is a second enforcer that calls the same `SetTimeout`
-  (`SseExecuteHandler.cs:178-186`), and a terminal transition wins once
+  (`SseExecuteHandler.cs:186-194`), and a terminal transition wins once
   (`TaskStateMachine.cs:38-51`), so the stream still carries ONE
   `failed` frame. Live 2026-12-18: a 6 s raw sleep with
   `timeout_seconds:2` answered accepted, progress, one `failed` with
@@ -143,7 +193,7 @@
   `{task_id,status:"error",message:"Invalid request: 'timeout_seconds'
   must be greater than 0."}` as plain JSON before dedup and before the
   SSE headers, zero frames, and the body's `task_id` answers 404
-  (`RevitCommandInput.cs:46-49`, `CliHttpServer.cs:337-343`,
+  (`RevitCommandInput.cs:46-49`, `CliHttpServer.cs:343-349`,
   `SseExecuteHandler.cs:69-75`; live 2026-12-18, the client printing the
   body and exiting 4 for `--timeout 0`). The client's own
   polling limit is a backstop,
@@ -155,7 +205,7 @@
   `timeout` (first-terminal-wins): `GET /api/task/{id}` then answers
   `status:"timeout"` with `outcome:"unknown"` plus
   `late_outcome:{status:"completed",outcome:"applied",result:{…}}`
-  (`TaskStateMachine.cs:108-122,216-222`; live 2026-12-18, and live
+  (`TaskStateMachine.cs:108-123,217-223`; live 2026-12-18, and live
   2026-12-12: 12 s `execute_raw` sleep with top-level
   `timeout_seconds:2` — the timeout must be the TOP-LEVEL field, not a
   parameter; `request_id` is likewise a HEADER (`X-Request-Id`), not a
@@ -171,15 +221,27 @@
   `still_waiting:true` with exit 0; once the
   late outcome exists the status STAYS `timeout`, the client still exits
   0 (any 2xx), and prints `Revit finished
-  after the timeout. The response is in late_outcome.result.` A queued
+  after the timeout. The response is in late_outcome.result.` Live
+  2026-12-19 (client): `revit-cli --timeout 2 raw -j
+  '{"command":"execute_raw","parameters":{"code":"System.Threading.
+  Thread.Sleep(6000); return 1;"}}'` exits 3 with
+  `{"message":"Revit API execution timed out.","status":"error",
+  "task_id":…}` and the stderr hint "Run 'revit-cli task -ti <id>'
+  later to read the outcome Revit reports."; `task -ti <id>` then
+  answers `status:"timeout"`, `outcome:"unknown"`, the request_id kept,
+  exit 0 and "No outcome yet. Do not resend until the model is read
+  back. Run again with --wait 30."; after the sleep the payload carries
+  `late_outcome:{status:"completed",outcome:"applied",result:{…}}` and
+  the client prints "Revit finished after the timeout. The response is
+  in late_outcome.result." A queued
   command the deadline doomed while still PENDING never runs: it reads
   `outcome:"not_started"` at once and releases its request id
-  (`TaskStateMachine.cs:158-164`), its stream carries accepted then ONE
+  (`TaskStateMachine.cs:159-165`), its stream carries accepted then ONE
   `failed` frame with `status:"timeout"` and no progress, and once the
   dequeue loop drops it the task holds
   `late_outcome:{status:"skipped",outcome:"not_started",message:"skipped,
   never started"}` (`CliCommandHandler.cs:17-24`,
-  `TaskStateMachine.cs:193-198`; live 2026-12-18 for the queued ping
+  `TaskStateMachine.cs:194-199`; live 2026-12-18 for the queued ping
   above). A `waiting` event `{task_id,status:"waiting_for_user"}` exists
   for a task parked on a person (`TaskStateMachine.cs:79-84`) and
   nothing sets it yet; the deadline never ends a waiting task
@@ -194,15 +256,15 @@
   `SseExecuteHandler`: the client omits the SSE Accept header when
   NoWait (`sseclient.go:111-112,139-140`) and sets `async:true`, so
   the bridge routes it to the JSON handler's async branch
-  (`CliHttpServer.cs:390-399`), which arms the SAME task deadline
-  (`CliHttpServer.cs:369`) before returning the receipt; the
-  task-owned watcher (`TaskInfo.cs:183-193`) ends the task at the
+  (`CliHttpServer.cs:404-413`), which arms the SAME task deadline
+  (`CliHttpServer.cs:383`) before returning the receipt; the
+  task-owned watcher (`TaskInfo.cs:238-248`) ends the task at the
   budget even with no waiter attached. On the SSE path a client
   DISCONNECT surfaces as a throwing frame write, which cancels the
   handler's linked token and with it its timeout delay; the handler
   treats that canceled delay as budget expiry: the
   still-running task is marked `timeout` ("Revit API execution timed
-  out."; `SseExecuteHandler.cs:130-141,178-186`).
+  out."; `SseExecuteHandler.cs:138-149,186-194`).
   Live 2026-12-17: a `--no-wait`
   12 s `execute_raw` sleep sent with `--timeout 2` ended
   `status:"timeout"` with `result.message` "Revit API execution timed
@@ -222,12 +284,14 @@ retry key.
 
 ```powershell
 # frame sequence, visible in the raw stream (no client). JSON from a file,
-# bounded with --max-time (the bridge leaves the stream open after the terminal frame):
+# bounded with --max-time (the bridge leaves the stream open after the terminal frame; a bare curl -N never returns):
 '{"command":"ping"}' | Set-Content "$env:TEMP\ping.json" -NoNewline
 curl.exe -s -N --max-time 4 -D "$EV\sse-headers.txt" -X POST "$B/api/execute" `
   -H "Content-Type: application/json" -H "Accept: text/event-stream" `
   -H "Authorization: Bearer $key" --data-binary "@$env:TEMP\ping.json" | Set-Content "$EV\raw-sse.txt"
-# raw-sse.txt: event: accepted / progress / completed — ONE completed frame; result holds the raw CommandResponse incl. units
+# raw-sse.txt (live 2026-12-19): event: accepted data:{"task_id","status":"pending","command":"ping"} → event: progress
+#   data:{"task_id","progress":0,"message":"Execution started"} → event: completed data:{"task_id","status":"completed","result":{…}}
+#   ONE completed frame; result holds the raw CommandResponse incl. units
 # sse-headers.txt: 200, Content-Type: text/event-stream, Cache-Control: no-cache
 
 # heartbeat + timeout (raw, needs an open document for execute_raw). JSON from a file:
@@ -247,6 +311,14 @@ Run "timeout0-404" ($U + @("task","-ti","<BODY_TASK_ID>"))  # 404 "Task '<id>' n
 #   {"command":"ping","timeout_seconds":1} with X-Request-Id: verify-queued → accepted, ONE failed {"status":"timeout"}, no progress
 #   GET /api/task?request_id=verify-queued → 404 right after the deadline; the task itself reads outcome "not_started"
 #   once the hold ends: late_outcome {"status":"skipped","outcome":"not_started",...}; a resend runs as a NEW task_id
+
+# skip (live 2026-12-19): hold the Revit thread with a long execute_raw, then submit a ping (X-Request-Id: skip-1)
+curl.exe -s -X POST "$B/api/task/<PING_TASK_ID>/skip" -H "Authorization: Bearer $key" | Set-Content "$EV\skip.txt"
+# skip.txt: 200 {task_id,command,status:"timeout",progress:0,outcome:"not_started",completed_at,result:{…,"message":"Skipped by the client before it started."}} — no request_id
+#   task -ti <PING_TASK_ID> → "No outcome yet. Do not resend until the model is read back. Run again with --wait 30." exit 0;
+#   after the hold: late_outcome {"status":"skipped","outcome":"not_started",...}; a second skip → 409; GET .../skip → 404 "Task '<id>/skip' not found."
+#   resend with --request-id skip-1 ping → NEW task_id; GET /api/task?request_id=skip-1 answers the new completed task
+# operations ledger: <data root>\operations\<yyyy-MM-dd>.jsonl gains pending then timeout/not_started lines for skip-1 (both request_id:"skip-1")
 
 # no-wait + poll:
 Run "nowait" ($U + @("--no-wait","create_wall","--start-x","0","--start-y","0",
@@ -274,6 +346,57 @@ Run "task-404" ($U + @("task","-ti","00000000-0000-0000-0000-000000000000"))   #
 Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '--bogus' for 'create_wall'" + "Known parameters: start_x, ..."
 ```
 
+## Task skip and the operation ledger (PR #336, live 2026-12-19)
+
+- `POST /api/task/{id}/skip` (route `CliHttpServer.cs:204-209`, handler
+  `:452-479`) on a PENDING task queued behind a running one answers 200
+  `{task_id,command,status:"timeout",progress:0,outcome:"not_started",
+  completed_at,result:{task_id,status:"error",message:"Skipped by the
+  client before it started."}}` with NO `request_id` (released,
+  `TaskStateMachine.cs:165`); `revit-cli task -ti <id>` right after
+  prints "No outcome yet. Do not resend until the model is read back.
+  Run again with --wait 30." and exits 0; once the main thread dequeues
+  it the payload gains `late_outcome:{status:"skipped",
+  outcome:"not_started",message:"skipped, never started"}` and the
+  client prints "Never started. The request can be sent again." A
+  second skip answers 409 `{error:"Task '<id>' cannot be skipped: its
+  status is 'timeout'. Only a pending task can be skipped.",
+  task:{…}}`; an unknown id answers 404 `{error:"Task '<id>' not
+  found.", hint:"Finished tasks are kept for 900 seconds; failed and
+  timed-out tasks for 3600 seconds."}`; `GET /api/task/zzz/skip`
+  falls through to the status route and answers 404 `Task 'zzz/skip'
+  not found.`; a resend with the same `--request-id skip-1 ping` runs
+  as a NEW task and `GET /api/task?request_id=skip-1` answers the new
+  completed task. The SSE handler uses the same `TaskRegistry.Skip`
+  when its `accepted` frame write throws (`SseExecuteHandler.cs:116-122`),
+  so the not-yet-enqueued task never runs.
+- The ledger — append-only JSONL day files
+  `<data root>\operations\<yyyy-MM-dd>.jsonl` (`OperationLedger.cs:28-29`,
+  `:172-173`; data root = `REVIT_CLI_DATA_DIR` else
+  `%LOCALAPPDATA%\revit-cli`, `CliDataDirectory.cs:23-35` — an env var,
+  no config key; day files older than 30 days are purged), one line per
+  transition (`OperationLine.cs:15-46`: version, timestamp, seq,
+  task_id, request_id, command, status, outcome, dry_run,
+  document_title, receipt — nulls omitted). A transition line is
+  written inside `TaskInfo.TrySetStatus` under the task lock BEFORE
+  the frame (`TaskInfo.cs:73`), the arrival line before the task exists
+  (`TaskRegistry.cs:68`; a failure there throws `LedgerWriteException`
+  `:70-73`, so nothing runs unrecorded); a transition line that cannot
+  be written is logged and the task still reports
+  (`OperationLedger.cs:89-101`). Live lines: the skipped task =
+  `pending` then `timeout`/`not_started` (seq 1144-1145, both
+  `request_id:"skip-1"`); a 2 s timeout on a 6 s sleep = `pending`,
+  `running` (adds `document_title`), `timeout`/`unknown`, then the
+  late `completed`/`applied` line (seq 1162-1165); a write's terminal
+  line carries the `receipt`.
+- Startup — every bridge enable appends a `lost`/`unknown` line per
+  open operation and logs `[WARN] operation_ledger_marked_lost count=N`
+  BEFORE "CLI Bridge enabled on port" (`TaskRegistry.MarkLostOnStartup`
+  `TaskRegistry.cs:155-173`, called from `CliBridgeStateManager.cs:185`
+  and `:240-253`, then `PurgeOldDays` `:247`); a failure there logs
+  WARN `operation_ledger_startup_failed` and the listener still
+  starts. Live: count=1 for one planted open line.
+
 ## Gotchas
 
 - A stream carries exactly ONE terminal frame — the task's own broadcast
@@ -282,8 +405,11 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   `timeout`; there is no second "final" frame (PR #332; live
   2026-12-18). Assert on the frame count, not on a "last frame".
 - Sync, async, AND the SSE path return 429 when the queue is at
-  `max_command_queue_size` (PR #218 added the SSE check after dedup,
-  before the headers, so a refused request leaves no task). Live
+  `max_command_queue_size` (PR #218 added the SSE check after dedup;
+  since PR #336 BOTH paths check before `TaskRegistry.Submit`/dedup,
+  still before the headers, so a refused request leaves no task, no
+  request id, and a same-id retry answers 429 rather than a replay —
+  live 2026-12-19, see the dedup bullet). Live
   2026-12-12: a 30 s `execute_raw` sleep DOES hold the Revit main thread
   (pings queue behind it); 130 concurrent async pings during the hold
   answered 98×200 + 30×429, and the SSE probe ping answered exit 4

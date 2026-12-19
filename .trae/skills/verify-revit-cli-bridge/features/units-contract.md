@@ -32,8 +32,8 @@
   (`--expect-document`, `CommandRouter.cs:147-154`), the
   `require_expected_document` refusal (`CommandRouter.cs:156-166`,
   PR #289), the read-only block
-  (`CommandRouter.cs:179-185`; both live 2026-12-14), the
-  `warning_policy=rollback` rewrite (`CommandRouter.cs:211`, PR #299:
+  (`CommandRouter.cs:181-187`; both live 2026-12-14), the
+  `warning_policy=rollback` rewrite (`CommandRouter.cs:218`, PR #299:
   live 2026-12-14, `--units length=ft` on a rolled-back `create_wall`
   answers exit 4 with no `units` key), and any exception
   thrown out of a handler (all built outside `UnitsContext.Finish`; the
@@ -72,7 +72,14 @@
   Allowed kinds: length, area, volume, angle.` and `Unit 'yard' is not
   allowed for kind 'length'. Allowed units: mm, cm, m, ft, in.`
 - `get_units` — `{project, canonical, allowed}`; `project` reflects the
-  document's decimal display units, **null without a document**.
+  document's decimal display units, **null without a document**. Live
+  2026-12-19: a raw `POST /api/execute {"command":"get_units"}` right
+  after a fresh launch, before any `doc_open`, answered
+  `data.project: null` with the canonical and allowed tables; with a
+  document `get_units` answered `project` {length mm, area m2, volume
+  m3, angle deg}. `doc_close` cannot reach the document-less state from
+  the client, because the active document is never closable
+  (document-commands.md covers the two refusals).
 - `get_parameters` reports each parameter's `unit_kind` and converts its
   `value` to the request unit (`raw` when the contract does not convert
   that spec — ids, enums, integers). A 5000 x 2500 mm wall reads
@@ -97,18 +104,20 @@ Run "units-no-doc" ($U + @("get_units"))
 # before doc_open: success with "project": null + full canonical/allowed
 
 # ... doc_open a scratch model first (see document-commands.md) ...
-Run "units-doc" ($U + @("get_units"))       # project matrix populated
+Run "units-doc" ($U + @("get_units"))       # project matrix populated (live 2026-12-19: length mm, area m2, volume m3, angle deg)
 
 Run "units-bad-unit" ($U + @("raw","-j",'{"command":"get_units","units":{"length":"yard"}}'))
-# failed event: "Unit 'yard' is not allowed for kind 'length'. Allowed units: mm, cm, m, ft, in." (exit 4)
+# failed event: "Unit 'yard' is not allowed for kind 'length'. Allowed units: mm, cm, m, ft, in." (exit 4, NO units key — live 2026-12-19)
 Run "units-bad-kind" ($U + @("raw","-j",'{"command":"get_units","units":{"mass":"kg"}}'))
-# "Unknown unit kind 'mass' in 'units'. Allowed kinds: length, area, volume, angle." (exit 4)
+# "Unknown unit kind 'mass' in 'units'. Allowed kinds: length, area, volume, angle." (exit 4; live 2026-12-19)
 
 # input+output round-trip in ft (5000 mm == 16.404 ft):
 Run "wall-ft" ($U + @("--units","length=ft","create_wall","--start-x","0","--start-y","0",
                       "--end-x","16.404","--end-y","0","--level-id","<LEVEL_ID>"))
+# live 2026-12-19: data.height 13.123, data.end_x 16.404, units.length ft
 Run "box-ft"  ($U + @("--units","length=ft","get_element_boxes","--element-ids","<WALL_ID>"))
 # box max_x == 16.404 (request-unit echo both ways); response carries units echo
+# live 2026-12-19: that wall in ft reads max_x 16.404; the same wall re-read in mm reads max_x 4999.939
 Run "undo"    ($U + @("undo"))
 
 # name rewrite keeps units (live 2026-11-26, fixed in PR #123). The client
@@ -129,7 +138,7 @@ Run "undo" ($U + @("undo"))    # one per created wall
 
 # echo-on-error proof (live): a handler-returned error still carries the units map —
 Run "err-echo" ($U + @("--units","length=ft","get_element_by_id","--element_id","99999999"))
-# exit 4 "Element with ID 99999999 not found." + "units":{"length":"ft","area":"m2","volume":"m3","angle":"deg"}
+# exit 4 "Element with ID 99999999 not found." WITH "units":{"length":"ft","area":"m2","volume":"m3","angle":"deg"} (live 2026-12-19: units.length ft)
 # ...but the parse failures above and "project" without a document carry NO units key,
 # and neither do an unknown command or a handler exception.
 
@@ -147,8 +156,8 @@ Run "units-bad-value"  ($U + @("--units","ft","get_units"))           # CLIENT e
 Run "units-dryrun"     ($U + @("get_units","--dry-run"))              # CLIENT exit 1: command 'get_units' does not support --dry-run
 
 # paging keeps the echo, and the flag beats the JSON (live 2026-12-13):
-Run "rooms-paged-ft2" ($U + @("--units","area=ft2","get_rooms","--limit","1"))   # count 1, total_count 14, has_more true, 290.316 ft2 for a 26.971 m2 room
-Run "rooms-bad-ft2"   ($U + @("--units","area=ft2","get_rooms","--limit","0"))   # exit 4 range error, and the error JSON still carries units.area ft2
+Run "rooms-paged-ft2" ($U + @("--units","area=ft2","get_rooms","--limit","1"))   # count 1, total_count 14, has_more true, area 290.316 ft2 (26.971 m2) for room 206 "Master Bedroom" (live 2026-12-19)
+Run "rooms-bad-ft2"   ($U + @("--units","area=ft2","get_rooms","--limit","0"))   # exit 4 "Parameter 'limit' must be an integer from 1 to 5000. Got '0'." and the error JSON still carries the units echo, units.area ft2 (live 2026-12-19)
 Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"length":"yard"}}',"--units","length=mm"))   # exit 0, echo mm
 ```
 
@@ -215,7 +224,8 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
   `QueuedCommand`, so each sub-command's `Prepare` fills its own
   `ResolvedUnits`): with `"units":{"length":"m"}` a `create_wall`
   operation with `end_x: 5` builds a 5 M wall and the sub-result reads
-  `height: 4` under the batch's `"length":"m"` echo (live 2026-12-11;
+  `height: 4` (`results[0].data.height`), `end_x: 5`, under the batch's
+  top-level `"length":"m"` echo (live 2026-12-19;
   `get_element_boxes --units length=m` re-read `max_x: 5`). A
   `$0.data.<field>` reference converts ONCE (the producer's Finish
   already rewrote the field, the consumer's ApplyInputs converts it back

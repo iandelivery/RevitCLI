@@ -249,6 +249,38 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > event nothing sets yet; and line references moved by #329, #332 and
 > #333. The Go client binary was rebuilt with `client\build.ps1` first
 > because the one on disk predated the `failures` builtin).
+> maintained 2026-12-19 against main `0de1e03` (PR #336, the operation
+> ledger, the write receipt and the task skip: all 9 features re-read from
+> source and re-driven live on a disposable Revit 2019 in two launches
+> against the deployed main build whose DLL hash matched, 2019.3.1.0,
+> 867 unit + 13 arch tests green. Doc fixes — the queue-full 429 now runs
+> before the dedup on both execute paths (queue size hot-reloaded to 1: a
+> same-id retry answered 429, not a replay); `POST /api/task/{id}/skip`
+> answers 200 timeout/not_started "Skipped by the client before it
+> started.", 409 once ended, 404 unknown, and a GET falls into the
+> task-id branch; the ledger day files under `operations\` of the data
+> root, one line per transition, the arrival line's 503 on the sync path
+> and HTTP 200 JSON with no frames on the SSE path; the `receipt` on the
+> task payload only; `applied` on a failed answer with a committed
+> receipt; the request-id ledger fallback and lost marking at every enable
+> (`operation_ledger_marked_lost count=1` for one planted open line; a
+> resend replays the lost snapshot); a clean dry run journals no failure
+> record; and line references moved by #336. New product observations
+> recorded, none fixed: a view-filtered visibility guard (the spot
+> elevation) refused a floor a plan view shows after a hide/isolate/clear
+> cycle and a doc_save_as in one session, cleared by a fresh doc_open;
+> api-reference.md says the ledger refusal "answers 503" where the SSE
+> path answers 200 JSON; the "Restart required" marks on two hot-reloaded
+> keys (README.md, api-reference.md) are still open. Not re-driven: SSE
+> heartbeats (no command ran past 15 s; 2026-12-10 stands), the 429
+> stress at the default queue size (2026-12-12), the golden_nugget
+> rollback journey (2026-12-15) and the settings window (2026-12-16).
+> Harness traps: a bare `curl -N` on an SSE stream never returns (the
+> bridge keeps the stream open after the terminal frame; pass
+> `--max-time`); in PowerShell 7 `Invoke-WebRequest`'s
+> `Headers['ETag']` is a string array (join it before `If-None-Match`)
+> and `R`/`Rv` are built-in aliases (`Invoke-History`, `Remove-Variable`),
+> so name drive helpers anything else.)
 > Every feature file was re-read from source and re-driven live on a
 > disposable Revit 2019 in each pass.
 
@@ -262,9 +294,14 @@ any HTTP caller.
 
 - **Routes**: `POST /api/execute` (JSON sync / `async:true` pending /
   SSE when `Accept: text/event-stream`; 400 missing command, 429 queue
-  full, 413 body too large, 500 sync-failed); `GET /api/task[/{id}]`
-  (result only when terminal; 404 past retention — completed 900 s,
-  failed/timeout 3600 s); `/api/status`; `/api/metrics`; `/api/commands`
+  full, 413 body too large, 500 sync-failed, 409 skip of a non-pending
+  task, 503 the operation ledger's arrival line could not be written so
+  nothing ran — on the SSE path that refusal is HTTP 200 JSON with no
+  frames); `GET /api/task[/{id}]` (result only when terminal; 404 past
+  retention — completed 900 s, failed/timeout 3600 s — unless the
+  ledger still holds the id, see Dedup); `POST /api/task/{id}/skip`
+  (200 ends a pending task as timeout/not_started, 409 otherwise, 404
+  unknown); `/api/status`; `/api/metrics`; `/api/commands`
   (ETag = `"{bridgeVersion}:{count}:{sha256}"`, 304 revalidation);
   `/api/commands/{name}` (200/304/404); `/api/catalog`; `/api/llms.txt`;
   `/api/documents`; `/api/identity`; `/api/auth/status`; `/api/raw-mode`
@@ -288,12 +325,18 @@ any HTTP caller.
   ONE `completed|failed {task_id,status,result}` — the raw ResultJson
   (units echo included) rides inside `result`, `status` is `timeout` on
   a timeout, and the bridge keeps the stream open after it (PR #332,
-  sse-and-tasks.md). Task states: Pending → Running →
-  Completed|Failed|Timeout, plus `waiting_for_user` and `lost`, which
-  nothing sets yet; task payloads and refusals carry `outcome` (PR #333).
+  sse-and-tasks.md); the frame never carries the PR #336 `receipt`, the
+  task payload does. Task states: Pending → Running →
+  Completed|Failed|Timeout, plus `waiting_for_user`, which nothing sets
+  yet, and `lost`, which the ledger's startup marking sets (no caller on
+  a live task); task payloads and refusals carry `outcome` (PR #333).
 - **Dedup**: a repeated `X-Request-Id` on `/api/execute` replays the live
-  task's status as plain JSON (200), logged `request_dedup`; the window
-  ends at retention cleanup.
+  task's status as plain JSON (200), logged `request_dedup`; since PR
+  #336 the queue-full 429 runs BEFORE the dedup on both paths, a pending
+  timeout or a skip releases the id so a resend runs as a new task, and
+  an id the registry forgot is rebuilt from the operation ledger (a
+  completed or failed task keeps it; an operation left open by a crash
+  reads `lost`, and a resend replays that snapshot instead of running).
 - **Units contract**: kinds length/area/volume/angle (+raw passthrough);
   canonical mm/m2/m3/deg; allowed length mm,cm,m,ft,in / area m2,mm2,ft2 /
   volume m3,cm3,mm3,ft3,in3,l / angle deg,rad. Request `units` = map or
@@ -334,7 +377,10 @@ any HTTP caller.
 - **Registry/log**: instance file `revit-{year}-{pid}.json` (with
   `api_key`) under `REVIT_CLI_DATA_DIR` → `%LOCALAPPDATA%\revit-cli\
   instances` → `~\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
-  log `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_{date}.log`,
+  the same root holds the operation ledger `operations\<yyyy-MM-dd>.jsonl`
+  (PR #336: one line per task transition, 30-day retention, no config
+  key; every enable marks open operations lost) and the failure journal
+  `failures\`; log `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_{date}.log`,
   AutoFlush, mutex-guarded.
 - **Layout**: `CliBridge/` has one namespace per module directory (`Units`,
   `HandlerSupport`, `Tasks`, `Transport`, `Discovery`, `Hosting`); the
@@ -438,7 +484,9 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    Bearer, 401 + WWW-Authenticate on a protected route, ETag 304
    revalidation, 404s, catalog/commands/llms/documents shapes.
 2. `features/sse-and-tasks.md` — SSE frame sequence, `--no-wait` +
-   `task -ti` polling, `--request-id` dedup replay.
+   `task -ti` polling, `--request-id` dedup replay, a skip of a pending
+   task behind a hold and the ledger lines it leaves, the lost marking
+   after a restart (sse-and-tasks.md has the recipes).
 3. `features/units-contract.md` — `get_units` with and without a
    document, allowed-list errors (yard/mass), an ft round-trip
    (create in ft, re-read geometry), the units echo on success AND error.

@@ -10,7 +10,8 @@
   file (how the client auto-discovers it) and to
   `<addins>\<year>\RevitCliBridge\.config\cli_bridge_setting.json`
   (atomic write); when that persistence FAILS the key is still used for
-  the session only, with a WARN (`CliBridgeConfig.cs:373`). A wrong
+  the session only, with a WARN (`CliBridgeConfig.cs:386`; the method
+  is declared at :373). A wrong
   key → 401 + `WWW-Authenticate: Bearer`; the
   client prints key-sync guidance (`configure setup`) and exits 2 on
   execute paths; `status` and `task` answer the 401 with exit 1, while
@@ -34,8 +35,9 @@
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
   restricts to known subjects when set.
 - Config keys — 16 keys at this head
-  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:35-169`),
-  with defaults: `schema_version` (string, null; declared at lines
+  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:35-169`;
+  PR #336 added no key (no ledger location or retention key)), with
+  defaults: `schema_version` (string, null; declared at lines
   35-36, unread by handlers — the reload coordinator READS and DIFFS
   it, `ConfigReloadCoordinator.cs:248,313`, which is how it lands in
   the restart-only set below), `enabled` true, `port` 5000, `auto_port`
@@ -48,7 +50,8 @@
   request without its own field then times out at once — live
   2026-12-18, a sync `ping` answered HTTP 200 `{status:"error",
   message:"Revit API execution timed out."}` and its request id was
-  released, `CliHttpServer.cs:368-370`, `TaskStateMachine.cs:158-164`),
+  released, `CliHttpServer.cs:382-384`, `TaskStateMachine.cs:159-165`,
+  `RequestId = null` at `:165`),
   `max_command_queue_size` 100 (→ 429), `task_retention_seconds` 900
   (completed tasks only; failed/timeout retention is fixed 3600 s),
   `allow_raw_execution` true, `read_only` false,
@@ -74,27 +77,65 @@
   one session, every reload ~300 ms after the file write). Four
   restart-only keys keep their startup values and log
   `config_key_deferred key=<key> reason=restart_required`
-  (`ConfigReloadCoordinator.cs:248-251`): `schema_version`, `enabled`,
-  `api_key`, `allow_unsigned_plugins`. A parse failure logs
+  (`bridge\RevitCliBridge\CliBridge\Hosting\ConfigReload\ConfigReloadCoordinator.cs:248-251`):
+  `schema_version`, `enabled`, `api_key`, `allow_unsigned_plugins`. A
+  parse failure logs
   `config_reload_failed generation=N reason=parse_failed` and the last
   good snapshot keeps answering — live 2026-12-16: `ping` exit 0 while
   the file held broken JSON — and the failed attempt still consumes the
   generation number. Deleting the file falls back to the defaults. The
   legacy `timeout_seconds` key renames on load with a WARN
   (`CliBridgeConfig.cs:271-282`; live `config_key_renamed key=timeout_seconds
-  use=default_timeout_seconds`). Runtime overrides (`read_only`,
-  `allow_raw_execution`) survive reloads — live 2026-12-16: the read-only
+  use=default_timeout_seconds`). Live 2026-12-19, one session: the
+  legacy `"timeout_seconds": 100` → `config_reloaded generation=3 …
+  changed=-` (renamed with that WARN; 100 was already the live value —
+  the diff is before/after, `ConfigReloadCoordinator.cs:301`);
+  `"enabled": false` → `config_key_deferred key=enabled
+  reason=restart_required` then `config_reloaded generation=4 …
+  changed=-`; `"warning_policy": "rollback"` → `config_reloaded
+  generation=5 … changed=warning_policy`; `max_command_queue_size`
+  reloads live as well (`changed=max_command_queue_size`, and a 429
+  followed in the same session); after the read-only and raw-mode
+  toggles every line carried `overrides=read_only,allow_raw_execution`;
+  the byte-identical restore → generation 6. Runtime overrides
+  (`read_only`, `allow_raw_execution`) survive reloads — live
+  2026-12-16: the read-only
   lock stayed on across a reload, visible as
   `overrides=allow_raw_execution,read_only` on every reload line until
   the settings window's Reset-to-default cleared the list. The instance
   registry keeps the START-TIME `default_timeout_seconds`
-  (`CliBridgeStateManager.cs:214`): reloads do not republish it, so a
+  (`CliBridgeStateManager.cs:215`): reloads do not republish it, so a
   client started later still waits per the value from bridge start
   (live 2026-12-16: registry stayed 180 across 100 and 150 reloads). No
   environment variable overrides any bridge key: the bridge reads only
-  `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, all for the
-  instances folder (`CliBridge\CliDataDirectory.cs:25-55`, reached from
-  `InstanceRegistry.cs:193-194`).
+  `REVIT_CLI_DATA_DIR`, `LOCALAPPDATA` and `USERPROFILE`, and only to
+  resolve the shared data root (`CliBridge\CliDataDirectory.cs:23-56`,
+  the `Resolve` cascade) — which since PR #336 holds three folders, not
+  one: `instances\` (reached from `InstanceRegistry.cs:193-194`),
+  `operations\` (the append-only operation ledger, one
+  `<yyyy-MM-dd>.jsonl` day file per local day,
+  `Operations\OperationLedger.cs:28-29` and `:172-173`, 30-day
+  retention at `:21`, no config key) and `failures\` (the failure
+  journal, `FailureJournal.cs:30`). A scratch `REVIT_CLI_DATA_DIR`
+  captures all three.
+- Startup ledger pass (PR #336) — every bridge enable (`StartBridge`,
+  from Initialize at `CliBridgeStateManager.cs:99` and from the Toggle
+  re-enable at `:122`) marks each ledger operation that was still open
+  as lost and appends its `lost`/`unknown` line
+  (`TaskRegistry.MarkLostOnStartup`, `Tasks\TaskRegistry.cs:155-173`,
+  called at `CliBridgeStateManager.cs:185` and `:240-253`), logs WARN
+  `operation_ledger_marked_lost count=N` (when N > 0) BEFORE "CLI
+  Bridge enabled on port" (`:218`), then purges day files older than 30
+  days (`:247`); any failure there logs WARN
+  `operation_ledger_startup_failed` and the listener still starts. Live
+  2026-12-19: `count=1` for one open line planted before a relaunch.
+  `TaskRegistry.Ledger` defaults to `OperationLedger.Default`
+  (`TaskRegistry.cs:22`). The ledger itself starts in `StartBridge`,
+  not in `BridgeApp`: PR #336's +25 lines there are
+  `DocumentChanged += OnDocumentChanged` →
+  `WriteReceiptCapture.RecordChange` (`BridgeApp.cs:36`, `:92-108`;
+  detached at `:86`), which feeds the write receipt's
+  created/deleted/modified ids.
 - Config validation. Three keys are normalized at load
   (`CliBridgeConfig.cs:306-335`, PRs #290 and #299), each with a WARN line
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
@@ -109,7 +150,7 @@
   Every other key is deserialized as written. Source-read:
   `max_command_queue_size` of 0 or less always answers 429.
   The only refusal is a wrong JSON type or invalid
-  JSON: the exception escapes Initialize and `BridgeApp.cs:74-78` shows
+  JSON: the exception escapes Initialize and `BridgeApp.cs:77-81` shows
   "Failed to start: " with no listener.
 - Paging budget. `max_page_size_bytes` (long, 4194304) is in no shipped
   template. The repo copy
@@ -118,7 +159,7 @@
   `build.ps1:246-253` writes 6, and the client's `configure setup`
   writes 8 (`client\internal\client\builtin\configure.go:517-526`). It
   is documented in `bridge\README.md:59,74`,
-  `bridge\docs\api-reference.md:311,319`, `bridge\docs\commands.md:61`
+  `bridge\docs\api-reference.md:352,360`, `bridge\docs\commands.md:61`
   and `bridge\docs\testing.md:44`. Live 2026-12-13: after the
   feat/240-byte-budget-per-page stack build the deployed file held eight
   keys (`allow_raw_execution`, `api_key`, `auto_port`, `enabled`,
@@ -170,14 +211,22 @@
   `Command '<name>' is blocked: the bridge is in read-only mode.`
   with top-level `outcome:"not_started"` (PR #333; live 2026-12-18 for
   `execute_raw` and `zoom_to_fit`: exit 4, the task row reading the
-  same outcome); client exit 4; the refusal journals NOTHING —
-  `handlerRan` false
-  fails `answeredError`, so `JournalFailure` early-returns,
-  `CommandRouter.cs:225,238-241`; live 2026-12-17: the failures count
+  same outcome); client exit 4; the refusal journals NOTHING in the
+  failure journal — `handlerRan` false
+  fails `answeredError` (:245), so `JournalFailure` early-returns
+  (:246-248; the call at :232 — `CommandRouter.cs:232-248`); live
+  2026-12-17: the failures count
   13→13 across the refusal and only the `command_executed`
-  `status=error` line is logged). It is the THIRD gate, after
+  `status=error` line is logged) — but the task keeps its `accepted`
+  ledger line and ends `pending` → `failed` with outcome `not_started`
+  in `operations\*.jsonl` (the arrival written at
+  `TaskRegistry.cs:68`). A handler-RETURNED error IS journaled in the
+  failure journal: the raw-mode refusal "Raw execution is disabled. Set
+  'allow_raw_execution: true' in cli_bridge_setting.json to enable."
+  (exit 4, units echo present) landed as a `failed` record under
+  `suppress` (live 2026-12-19, seq 102). It is the THIRD gate, after
   `document_mismatch` and `require_expected_document`'s
-  `document_unconfirmed` (`CommandRouter.cs:147-185`): with both keys
+  `document_unconfirmed` (`CommandRouter.cs:147-187`): with both keys
   on, an unpinned write answers the expected_document refusal, and the
   same write pinned with `--expect-document` meets the lock (live
   2026-12-14). 31 read handlers carry the
@@ -276,6 +325,17 @@
   for the tier comment, `:197-225` for `DataDir`) agrees on tiers 1-3
   and ends at `<exe dir>\.revit-cli` (portable mode) instead of
   `%APPDATA%`.
+- Request id (PR #336) — a repeated `X-Request-Id` answers the kept
+  task instead of running again (`request_dedup`,
+  `Transport\CliHttpServer.cs:365-371`). After a restart
+  `GET /api/task?request_id=<id>` rebuilds from the ledger
+  (`Tasks\TaskRegistry.cs:95-104` →
+  `Operations\OperationLedger.cs:126-140`) → 200 `status:"lost"`,
+  `outcome:"unknown"`, result message "Revit restarted while the
+  command was open. Its outcome is unknown."; a resend with that id
+  replays the snapshot (exit 0) instead of running.
+  `POST /api/task/{id}/skip` (`TaskRegistry.cs:51-57`) is covered in
+  sse-and-tasks.md.
 - Client timeout — the Go client sends no `timeout_seconds` field unless
   `--timeout` is passed (`client\internal\client\sseclient.go:48,109`) and
   otherwise waits for the registry's `default_timeout_seconds`, falling
@@ -338,7 +398,7 @@ Run "ro-query"   ($U + @("read-only"))                                  # {"read
 Run "ro-ping"    ($U + @("ping"))                                       # exit 0 (marker)
 Run "ro-levels"  ($U + @("get_levels"))                                 # exit 0 (marker)
 Run "ro-raw"     ($U + @("execute_raw","--code","return doc.Title;"))   # exit 4 "...is blocked: the bridge is in read-only mode."
-Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13) and carries "outcome": "not_started" (every blocked command, `CommandRouter.cs:183`; live 2026-12-18 on execute_raw and zoom_to_fit)
+Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13) and carries "outcome": "not_started" (every blocked command, `CommandRouter.cs:185`; live 2026-12-18 on execute_raw and zoom_to_fit)
 Run "ro-health"  — Invoke-RestMethod "$B/api/health"                    # read_only true
 Run "ro-off"     ($U + @("read-only","--disable"))                      # exit 0, "Read-only mode disabled..."
 Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again
@@ -448,6 +508,6 @@ $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
   before blaming the flag.
 - Product doc gaps (outside this skill), both closed by 2026-12-14:
   `bridge\README.md:77` now says a null or empty `api_key` never
-  disables auth, and `bridge\docs\api-reference.md:318-324` describes
+  disables auth, and `bridge\docs\api-reference.md:359-365` describes
   the three normalized keys instead of a range check (PRs #265, #290,
   #299). Both tables list `warning_policy`.

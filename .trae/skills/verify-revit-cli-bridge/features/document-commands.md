@@ -49,7 +49,16 @@
   answers the SAME "Cannot close the active document via API." refusal
   as a bare `doc_close` (pre-#207 an explicit false was read as true and
   closed-and-saved the other documents; live 2026-12-11 with two
-  documents open, `doc_list` still showed both afterwards).
+  documents open, `doc_list` still showed both afterwards). Live
+  2026-12-19 on the only open document: `doc_close --save false` → exit 4
+  with that same "Cannot close the active document via API. …" refusal
+  (the error JSON still carries the units echo), and `doc_close --all
+  true --save false` → exit 0 `data:{closed_count:0, closed_documents:[],
+  failed_count:0, skipped_active:true}` "No documents were closed." — so
+  `doc_close` never empties the session: the document-less state is
+  reachable only right after a launch, before the first `doc_open`
+  (units-contract.md covers `get_units` there) or through a UI close
+  (Gotchas).
   `doc_save_as --overwrite false` onto an existing path exits 4
   `File already exists: exists.rvt. Use --overwrite to replace.`
   with the BASENAME only (`DocSaveAsHandler.cs:44-50`). The 2026-12-11
@@ -115,7 +124,7 @@
   overlap. …` in 768 ms with no `element_id` and the wall count
   unchanged; a clean wall committed; the same wall with `--dry-run`
   answered the dry-run success (rollback precedes warning posting —
-  `DryRunTransaction.cs:53-57` — an ordering fact, not a dry-run guard
+  `DryRunTransaction.cs:56-61` — an ordering fact, not a dry-run guard
   in the response layer, `CommandResponse.cs:140-155`). The rollback
   error also carries top-level `outcome:"rolled_back"`
   (`CommandResponse.cs:124-131`; live 2026-12-18: exit 4, the wall count
@@ -129,10 +138,11 @@
   `Created N walls.` and per-wall progress events. `--dry-run` supported
   (pinned in `DryRunCommitTests.cs:28`): the message and the pairs look
   IDENTICAL to a real run — no `dry_run` field, no `[DRY-RUN]` marker —
-  so prove the rollback by re-querying a paired id (`CreateWallsHandler.cs`
-  uses a bare `t.Commit()`; the result is built before the commit, so the
-  ids are dangling; live 2026-12-08: re-query → `Element with ID N not
-  found.`).
+  so prove the rollback by re-querying a paired id (its `t` is a
+  `DryRunTransaction`, `CreateWallsHandler.cs:84`, but the handler calls
+  the parameterless `t.Commit()` at `:117` and builds the result before
+  it (`:114`, `:119`), so the ids are dangling; live 2026-12-08:
+  re-query → `Element with ID N not found.`).
 - `undo` — posts Revit's Undo command; reports
   `{steps_requested, steps_posted}`. Revit accepts ONE queued undo per
   call (the loop stops when `CanPostCommand` turns false or the post
@@ -146,15 +156,16 @@
   must NOT exist afterwards. `create_walls` is the exception: its
   response is word-for-word the real-run one (see its bullet).
   `DryRunTransaction.Commit()` throws unless `Transaction.Commit()` left
-  the status Committed (`DryRunTransaction.cs:59-68`), except a RolledBack
+  the status Committed (`DryRunTransaction.cs:63-79`), except a RolledBack
   status that `warning_policy=rollback` asked for — the preprocessor
-  recorded its failures and the router reports them (`:63-65`). The
+  recorded its failures and the router reports them (`:71-76`). The
   router wraps the throw as exit 4 `Command '<cmd>' failed: Revit
   reports transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:192-204`; source-read since PR #332 —
+  committed.` (`CommandRouter.cs:194-206`; source-read since PR #332 —
   no drive reproduced a non-Committed status). `Dispose()` rolls back
   only a started, open transaction and logs a throwing `RollBack()` as
-  `dry_run_transaction_rollback_failed` (`DryRunTransaction.cs:141-156`).
+  `dry_run_transaction_rollback_failed` (`DryRunTransaction.cs:156-174`;
+  since PR #336 the rollback is also recorded in the receipt, `:163`).
   On a
   command that does not support it the client exits 1 first (`Error:
   command 'undo' does not support --dry-run`, PR #168); the bridge's own
@@ -203,6 +214,13 @@ Run "box-h2000"  ($U + @("get_element_boxes","--element_ids","<ID>"))     # max_
 Run "wall-noh"   ($U + @("create_wall",...))                               # no --height
 Run "box-noh"    ($U + @("get_element_boxes","--element_ids","<ID>"))     # max_z 4000 (wall type)
 Run "wall-h0"    ($U + @("create_wall",...,"--height","0"))               # ignored silently -> height 4000 (live 2026-12-06)
+# live 2026-12-19 (Level 1 = 311 on the rac copy): get_levels --limit 1 -> count 1,
+# total_count 6, has_more true + the "has_more: true. Run again with --offset 1 for
+# the next page." stderr notice; create_wall 0,3000 -> 5000,3000 --level-id 311
+# --height 2000 -> element_id 1093204, height 2000; get_element_boxes
+# --element_ids 1093204 -> max_z 2000 (the omitted height still gives 4000);
+# undo, then ~2 s later get_element_by_id --element_id 1093204 -> exit 4
+# "Element with ID 1093204 not found."
 
 # undo --count 2 over two fresh walls (live 2026-11-26):
 Run "undo-2" ($U + @("undo","--count","2"))
@@ -226,6 +244,50 @@ Run "doc-open-second" ($U + @("doc_open","--path","$SCRATCH\rme.rvt"))    # exit
 Run "doc-list-2"     ($U + @("doc_list"))
 Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-activate the rac sample for the next feature
 ```
+
+## The write receipt (PR #336, live 2026-12-19)
+
+- Every write handler that runs inside `DryRunTransaction` records a
+  `WriteReceipt` from the transaction's ending: `Commit()` records
+  `committed` or `rolled_back` (`DryRunTransaction.cs:54-84`) and
+  `Dispose()` records `rolled_back` for a transaction the handler left
+  open (`:156-174`, the record at `:163`).
+  `WriteReceiptCapture.RecordCommit` (`WriteReceiptCapture.cs:25-39`)
+  keeps the commit fields and CLEARS the id lists on a rollback — a
+  rollback raises `DocumentChanged` for the reverted elements too, and a
+  receipt must never claim a change that did not stick; `RecordChange`
+  (`WriteReceiptCapture.cs:53-61`) is fed by `OnDocumentChanged`
+  (`BridgeApp.cs:92-103`). `CommandRouter.Execute` copies the receipt to
+  the task when any commit was recorded (`CommandRouter.cs:171-174`,
+  `:209-210`, `:213-215`).
+- It surfaces ONLY on the task payload — `revit-cli task -ti <id>`,
+  `GET /api/task/{id}`, `?request_id=`, the dedup replay and the skip's
+  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:563-564`)
+  — and on the terminal ledger line; never in the SSE terminal frame nor
+  the sync `/api/execute` body (`TaskInfo.Receipt` is `[JsonIgnore]`,
+  `TaskInfo.cs:49-50`). Shape
+  `{commit_status, transaction_name, dry_run, document_title?,
+  document_path?, created[], deleted[], modified[]}`
+  (`WriteReceipt.cs:17-39`).
+- Live 2026-12-19: `create_wall 0,3000→5000,3000 --level-id 311 --height
+  2000` → `commit_status:"committed"`, `created:[1093204]`,
+  `modified:[86962]`, `transaction_name:"CLI Create Wall"`,
+  `document_title:"model"`, `dry_run:false`, task outcome `applied`. The
+  same with `--dry-run` → `commit_status:"rolled_back"`, `dry_run:true`,
+  `transaction_name:"[DRY-RUN] CLI Create Wall"`, EMPTY lists, outcome
+  still `applied` (a completion is always `applied`,
+  `TaskStateMachine.cs:108-113`), and the echoed element id is gone. A
+  wall rolled back by `warning_policy=rollback` → task `status:"failed"`,
+  `outcome:"rolled_back"`, receipt `commit_status:"rolled_back"`.
+- Outcome refinement: a handler that answers an error AFTER a commit
+  reads `failed` + `applied`, because
+  `OutcomeOf(result).RefinedByReceipt(task.Receipt)`
+  (`CliCommandHandler.cs:45-47`, `TaskStatus.cs:72-77`) turns `unknown`
+  into `applied` when the receipt is committed and not empty; a
+  rolled_back receipt leaves `unknown`. Handlers that use a raw
+  `Transaction` (e.g. `export_view`, `ExportViewHandler.cs:135`), reads
+  and pre-handler refusals record no receipt. `create_walls` records one
+  too — its `t` is a `DryRunTransaction` (`CreateWallsHandler.cs:84`).
 
 ## Gotchas
 
@@ -308,7 +370,9 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   when our Revit exits; never call `doc_save`.
 - A Revit UI dialog (missing links, template warning) blocks the main
   thread and looks like a timeout — sweep dialogs first, then re-drive.
-- Reaching the ZERO-DOCUMENT state needs a UI close — `WM_CLOSE` to the
+- Reaching the ZERO-DOCUMENT state needs a fresh launch before the first
+  `doc_open` (live 2026-12-19) or a UI close — `WM_CLOSE` to the
   MDI child window of an unmodified document (live 2026-12-17);
-  `doc_close` cannot produce it itself, and only that state shows the
-  base `No active document.` refusal.
+  `doc_close` cannot produce it itself (`--all` skips the active
+  document), and only that state shows the base `No active document.`
+  refusal.

@@ -20,7 +20,10 @@ ThreeD, DrawingSheet, Section, Detail, Rendering — and
 `Schedule`/`Report`/browser types left the list (live 2026-12-12:
 `create_dimensions` publishes exactly those seven, and
 `create_dimensions` on 959491 still answers `Product/NotPrintable`
-with the narrowed list in the `rejection`). The table names 11 view
+with the narrowed list in the `rejection`; live 2026-12-19: exit 4
+`View 'Planting Schedule' cannot carry this operation.`,
+`Product/NotPrintable/AnyPrintableView`, `view_type` Schedule, the
+same seven in `eligible_view_types`). The table names 11 view
 types in all (`ViewEligibility.cs:107-130`); every other `ViewType`
 name stays unadvertised. Live 2026-12-13, the schema's
 `eligible_view_types`: `create_text_note` and `tag_rooms` publish
@@ -58,8 +61,11 @@ eligible_view_types[]}`, enums as strings, exit code 4 for every kind,
 and since PR #333 a top-level `outcome:"not_started"` beside them —
 `HandlerUtilities.ViewRejected` builds every one
 (`HandlerUtilities.cs:206-225`, `CommandResponse.cs:170-177`; live
-2026-12-18 for a 3D `create_text_note`: `Product/ThreeD` plus the
-outcome, the `units` echo intact).
+2026-12-19 for `create_text_note --view_id 960621`: exit 4 `Text
+notes cannot be placed in view '{3D}' (ThreeD).` with
+`{kind:"Product", policy:"Annotation2DWithSheet", reason:"ThreeD",
+view_id:960621, view_type:"ThreeD"}`, the nine-name list above as
+`eligible_view_types`, the outcome, the `units` echo intact).
 The resolver has only those two failures, `NotFound` and `NoActiveView`
 (`HandlerUtilities.cs:116-150`, the failures at 133 and 143, source-read).
 A template id is not a
@@ -83,7 +89,9 @@ command's `ViewPolicy`. Live on 2019: spot persp 699851 →
 `Product/NotPrintable/AnyPrintableView`, `view_type ProjectBrowser`;
 template 9599 → `Product/Template` with `view_type CeilingPlan` and the
 template's own `view_id` (live 2026-12-03); id 99999999 →
-`NotFound/None` with no view facts. The
+`NotFound/None` with no view facts (live 2026-12-19 for 999999 on
+`create_text_note`: exit 4 `View with ID 999999 not found.`, no
+`view_type`/`view_id` keys). The
 `units` echo survives on each one (`length: ft` when requested).
 `NoActiveView` is unit-tested only: `doc_open` always activates a view.
 
@@ -107,7 +115,11 @@ there was not driven.
 - `create_detail_lines --view_id --points x,y,z,x,y,z,... [--close
   --line_style]` → `{curve_ids[],count,closed,owner_view_id,view_id,
   segments[{start_x..end_z}],dry_run}`; `points` is a flat `unit_kind`
-  length array (10 ft in → segment `end_x:10` under `length=ft`),
+  length array (10 ft in → segment `end_x:10` under `length=ft`; live
+  2026-12-19: raw `points:[0,5000,0,3000,5000,0,3000,7000,0]` with
+  `close:true` exits 0 "Detail lines created.", while nested
+  `[[0,5000,0],[3000,5000,0]]` answers exit 4 `points must hold at
+  least two x, y, z triplets.`),
   `closed` is the plain `--close` flag echo (defaults `false`);
   coinciding endpoints never set it. With `--close`, the final segment
   closes the loop — but only above two points: `--close` on exactly two
@@ -165,7 +177,22 @@ there was not driven.
   `create_spot_coordinate` → the same fields minus `elevation`, plus
   `lower_value_string` (both value strings empty; live 2026-12-06 keys:
   dry_run, element_id, leader, lower_value_string, spot_id, value_string,
-  view_id, x, y, z).
+  view_id, x, y, z). Live 2026-12-19 on a FRESHLY OPENED copy:
+  `create_spot_elevation --view_id 312 --element_id 176804` (the floor)
+  → "Spot elevation created.", `spot_id` 1093210; the same call in
+  `{3D}` (960621) → `spot_id` 1093239.
+- Gotcha, recorded and not fixed (live 2026-12-19): the visibility guard
+  can refuse an element the view shows. On a scratch copy whose plan
+  312 had earlier been through `hide_elements` + `isolate_elements` +
+  `unhide_elements` + `clear_temporary_isolate` in the same session
+  (each answered success) and after a `doc_save_as`, the guard's
+  `FilteredElementCollector(doc, view.Id).OfCategoryId(...)`
+  (`SpotDimensionSupport.cs:69-77`) answered `Element 176804 is not
+  visible in view 'Level 1'. Pass a view that shows it.` for the floor
+  the plan view shows, while `get_element_boxes --view_id 312` still
+  found it; a fresh `doc_open` of the same file cleared it. Stated as
+  observed: not isolated to one of the four commands, not fixed (the
+  hide/isolate side is in view-commands.md).
 - `tag_rooms --view_id [--tag_type_id] [--room_ids <int[]>]` →
   `{view_id,tag_type_id,total,success_count,fail_count,dry_run,
   results[{room_id,success,tag_id,error?}]}` (PR #209). The default set
@@ -181,6 +208,11 @@ there was not driven.
   rollback proof stays the `OST_RoomTags` count (14 → 20 after a real
   run on plan 312, unchanged after the dry one; live 2026-12-11, not
   re-measured in the 2026-12-13 pass, which counted 6 rooms tagged).
+  Live 2026-12-19 on a scratch copy: "Tag rooms: 3 succeeded, 0
+  failed.", `fail_count` 0, a `tag_id` per room — `ResolveRooms` has
+  no already-tagged filter (`TagRoomsHandler.cs:150-156`), so the count
+  is whatever the view-filtered collector returns; read 6 as the
+  pristine-copy value, not a contract.
   An explicit `--tag_type_id` that is not a `FamilySymbol` exits 4
   `Room tag type with ID N not found.` (`TagRoomsHandler.cs:54-59`;
   live 2026-12-13 on plan 312 with `--tag_type_id 1 --dry-run`); only
@@ -204,7 +236,8 @@ there was not driven.
   referencing grid lines.` `--dry-run` (PR #140) exits 0 with
   `dry_run:true`, the rolled-back `dimension_id` echoed and
   `[DRY-RUN] Dimension validated and rolled back.`; the id is gone on
-  re-query.
+  re-query (live 2026-12-19 for `--view_id 312 --element_ids
+  195169,195239 --dry-run`).
 - `hide_elements` / `unhide_elements --view_id --element_ids` (PR #143:
   two commands, no longer an alias) → `{view_id,view_name,action,count,
   element_ids}` with "Hidden N element(s) in view 'X'." / "Unhidden N
@@ -251,12 +284,17 @@ there was not driven.
   client refuses the flag before any /api/execute call (bullet above).
   Since PR #332 `DryRunTransaction.Commit()` throws unless
   `Transaction.Commit()` left the status Committed
-  (`DryRunTransaction.cs:59-68`), except a rollback that
+  (`DryRunTransaction.cs:63-79`), except a rollback that
   `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:192-204`; source-read — no drive
-  reproduced a non-Committed status).
+  committed.` (`CommandRouter.cs:194-206`; source-read — no drive
+  reproduced a non-Committed status). Since PR #336 every dry-run in
+  this family also records a `WriteReceipt` on the task that ran it
+  (`commit_status:"rolled_back"`, `dry_run:true`,
+  `transaction_name:"[DRY-RUN] …"`, `DryRunTransaction.cs:82-84`,
+  attached at `CommandRouter.cs:213-215`); the response shape is
+  unchanged. document-commands.md has the receipt section.
 
 ## How to get to it (user POV)
 
@@ -268,12 +306,16 @@ re-querying the created element and by undo/dry-run removal.
 
 rac sample ids: Level 1 plan 312, sheet A102 'Plans' 382617, {3D}
 960621, 'Planting Schedule' 959491, Project Browser row 230, grids
-195169 + 195239, a floor-ish element 176804, text type 2.5 mm Arial.
+195169 + 195239 (Grid "1" and "2": `get_selected_elements` after
+`select_elements --element_ids 195169,195239` reads both as
+`class_type:"Grid"`, live 2026-12-19 — grid lines suit the grids-only
+`create_dimensions` and are no spot-elevation target), a floor-ish
+element 176804, text type 2.5 mm Arial.
 
 ```powershell
 Run "tn"     ($U + @("create_text_note","--view_id","312","--text","Kitchen note","--x","3000","--y","2000"))
-# exit 0 "Text note created."; data.text_note_id, x 3000 y 2000, width 0
-Run "tn-q"    ($U + @("get_element_by_id","--element_id","<TEXT_NOTE_ID>"))   # class_type TextNote, name "2.5mm Arial"
+# exit 0 "Text note created."; data.text_note_id 1093237, owner_view_id 312, x 3000 y 2000, width 0, text echoed with a trailing \r (live 2026-12-19)
+Run "tn-q"    ($U + @("get_element_by_id","--element_id","<TEXT_NOTE_ID>"))   # class_type "TextNote", category "Text Notes", name "2.5mm Arial" (live 2026-12-19)
 Run "tn-ft-300" ($U + @("--units","length=ft","create_text_note","--view_id","312","--text","F","--x","10","--y","5","--width","300"))
 # exit 4 "width 300 ft is outside the allowed range 0.001 to 7 ft for text type '2.5mm Arial'."
 Run "tn-ft-1"   ($U + @("--units","length=ft","create_text_note","--view_id","312","--text","F","--x","10","--y","5","--width","1"))
@@ -288,7 +330,7 @@ Run "tn-leader"  ($U + @("create_text_note","--view_id","312","--text","L","--x"
 # (PR #289; live 2026-12-14 for create_text_note and tag_rooms; --expect-document <title> passes).
 # A bad view id beats the leader check (live 2026-12-13):
 Run "tn-badview-leader" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0","--leader","straight"))
-#   "View with ID 999999 not found."; rejection.kind "NotFound". The same call on view 312 reaches the leader check:
+#   "View with ID 999999 not found."; rejection.kind "NotFound", reason "None", no view_type/view_id keys (live 2026-12-19). The same call on view 312 reaches the leader check:
 Run "tn-leaderbad" ($U + @("create_text_note","--view_id","312","--text","x","--x","0","--y","0","--leader","straight"))
 #   "leader_end_x and leader_end_y are required when leader is not none."
 Run "tn-notext"   ($U + @("create_text_note","--view_id","312","--x","0","--y","0"))   # CLIENT exit 1 "Error: --text is required", then "Usage: ..."
@@ -299,9 +341,9 @@ Run "tn-badtype"  ($U + @("create_text_note","--view_id","312","--text","x","--x
 #   "Element <id> is not a text type."
 # view matrix:
 Run "tn-sheet"   ($U + @("create_text_note","--view_id","382617","--text","S","--x","152.4","--y","152.4"))   # exit 0, owner_view_id 382617
-Run "tn-3d"      ($U + @("create_text_note","--view_id","960621","--text","x","--x","0","--y","0"))         # exit 4 "(ThreeD)"; rejection.kind "Product", reason "ThreeD"
+Run "tn-3d"      ($U + @("create_text_note","--view_id","960621","--text","x","--x","0","--y","0"))         # exit 4 "(ThreeD)"; rejection.kind "Product", reason "ThreeD", policy "Annotation2DWithSheet", view_type "ThreeD", outcome not_started (live 2026-12-19)
 Run "tn-tpl"     ($U + @("create_text_note","--view_id","9599","--text","x","--x","0","--y","0"))           # exit 4 "View 9599 is a view template. Pass a view that is not a template."; rejection.kind "Product", reason "Template"
-Run "tn-badview" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0"))        # exit 4 "View with ID 999999 not found."; rejection.kind "NotFound"
+Run "tn-badview" ($U + @("create_text_note","--view_id","999999","--text","x","--x","0","--y","0"))        # exit 4 "View with ID 999999 not found."; rejection.kind "NotFound", reason "None", no view_type/view_id (live 2026-12-19)
 
 Run "dl"      ($U + @("create_detail_lines","--view_id","312","--points","0,0,0,3000,0,0,3000,2000,0,0,0,0"))
 # exit 0 "Detail lines created."; count 3, closed true ONLY with --close
@@ -313,12 +355,14 @@ Run "dl-dryq"  ($U + @("get_element_by_id","--element_id","<DRY_CURVE_ID>"))    
 Run "dl-ft"    ($U + @("--units","length=ft","create_detail_lines","--view_id","312","--points","0,0,0,10,0,0"))  # segment end_x 10
 Run "dl-style" ($U + @("create_detail_lines","--view_id","312","--points","0,0,0,1000,0,0","--line_style","Nope"))  # "Line style 'Nope' not found."
 Run "dl-short" ($U + @("create_detail_lines","--view_id","312","--points","0,0,0"))                              # "points must hold at least two x, y, z triplets."
+Run "dl-flat"   ($U + @("raw","-j",'{"command":"create_detail_lines","parameters":{"view_id":312,"points":[0,5000,0,3000,5000,0,3000,7000,0],"close":true}}'))   # exit 0 "Detail lines created." — points is a FLAT array (live 2026-12-19)
+Run "dl-nested" ($U + @("raw","-j",'{"command":"create_detail_lines","parameters":{"view_id":312,"points":[[0,5000,0],[3000,5000,0]]}}'))                       # exit 4 "points must hold at least two x, y, z triplets." — nested triplets are refused
 Run "dl-sheet" ($U + @("create_detail_lines","--view_id","382617","--points","0,0,0,1000,0,0"))                  # "Detail lines cannot be placed in view 'Plans'. Use a 2D view."
 Run "dl-3d"    ($U + @("create_detail_lines","--view_id","960621","--points","0,0,0,1000,0,0"))                  # "... in view '{3D}'. Use a 2D view."
 
 # filled region: `loops` is a nested array -> raw -j, JSON from a file (see sheet-viewports.md for the quoting rule)
 ('{"command":"create_filled_region","parameters":{"view_id":312,"loops":[[[0,0,0],[4000,0,0],[4000,3000,0],[0,3000,0]]]}}') | Set-Content "$SCRATCH\fr.json" -NoNewline
-Run "fr"       ($U + @("raw","-j",(Get-Content "$SCRATCH\fr.json" -Raw)))   # exit 0 "Filled region created.", boundary_count 0, is_masking false
+Run "fr"       ($U + @("raw","-j",(Get-Content "$SCRATCH\fr.json" -Raw)))   # exit 0 "Filled region created.", boundary_count 0, is_masking false (live 2026-12-19 with loops [[[6000,5000,0],[8000,5000,0],[8000,7000,0]]]: filled_region_id 1093201, boundary_count 0)
 Run "fr-boxes" ($U + @("get_element_boxes","--element_ids","<REGION_ID>"))  # max_x 4000, max_y 3000 — loops convert from the request unit (PR #141); under ft 13.123 x 9.842 -> 3999.89 x 2999.84
 Run "fr-dry"   ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{...},"dry_run":true}'))   # "[DRY-RUN] Filled region validated and rolled back."
 Run "fr-dryq"  ($U + @("get_element_by_id","--element_id","<DRY_REGION_ID>"))                                   # exit 4
@@ -328,7 +372,7 @@ Run "fr-empty" ($U + @("raw","-j",'{"command":"create_filled_region","parameters
 Run "fr-flag"  ($U + @("create_filled_region","--view_id","312","--loops","0,0,0"))                            # "'loops' must be an array of loops."
 Run "fr-sheet" ($U + @("raw","-j",...view_id 382617...))   # "Filled regions cannot be placed in view 'Plans'. Use a 2D view."
 
-Run "spot"    ($U + @("create_spot_elevation","--view_id","312","--element_id","176804"))   # exit 0 "Spot elevation created.", leader false
+Run "spot"    ($U + @("create_spot_elevation","--view_id","312","--element_id","176804"))   # exit 0 "Spot elevation created.", leader false (live 2026-12-19 on a freshly opened copy: spot_id 1093210; in {3D} 960621: spot_id 1093239)
 Run "spot-q"   ($U + @("get_element_by_id","--element_id","<SPOT_ID>"))
 Run "spot-dry" ($U + @("create_spot_elevation","--view_id","312","--element_id","176804","--dry-run"))   # "[DRY-RUN] Spot elevation validated and rolled back."
 Run "spot-leader" ($U + @("create_spot_elevation","--view_id","312","--element_id","176804","--leader","true"))   # leader true
@@ -341,7 +385,7 @@ Run "spot-noparam-raw" ($U + @("raw","-j",'{"command":"create_spot_elevation","p
 Run "coord"    ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804"))   # value_string "" / lower_value_string ""
 Run "coord-dry" ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804","--dry-run"))
 
-Run "tag-plan"      ($U + @("tag_rooms","--view_id","312"))                          # "Tag rooms: 6 succeeded, 0 failed." (not 14: live 2026-12-13 dry run on 312 counted success_count 6, fail_count 0)
+Run "tag-plan"      ($U + @("tag_rooms","--view_id","312"))                          # "Tag rooms: 6 succeeded, 0 failed." (not 14: live 2026-12-13 dry run on 312 counted success_count 6, fail_count 0; live 2026-12-19 on a scratch copy: 3 succeeded, 0 failed, a tag_id per room)
 Run "tag-plan-dry"  ($U + @("tag_rooms","--view_id","312","--dry-run"))              # exit 0 "[DRY-RUN] Room tags validated and rolled back.", dry_run true, total 6, success_count 6, fail_count 0 (live 2026-12-13)
 Run "tag-badorder"  ($U + @("tag_rooms","--view_id","382617","--tag_type_id","1"))   # exit 4 "No rooms found to tag." Rooms are checked BEFORE the tag type (live 2026-12-13)
 Run "tag-badtype"   ($U + @("tag_rooms","--view_id","312","--tag_type_id","1","--dry-run"))   # exit 4 "Room tag type with ID 1 not found." (1 is not a FamilySymbol; live 2026-12-13)
@@ -357,7 +401,7 @@ Run "dim-browser" ($U + @("create_dimensions","--view_id","230","--element_ids",
 Run "dim-one"    ($U + @("create_dimensions","--element_ids","195169"))                           # "Provide at least two element_ids referencing grid lines."
 Run "dim-noview" ($U + @("create_dimensions","--element_ids","195169,195239"))                   # active view; after a doc_open that can be Title Sheet A001 (959510)
 Run "dim-dry"    ($U + @("create_dimensions","--view_id","312","--element_ids","195169,195239","--dry-run"))
-# exit 0, dry_run true, "[DRY-RUN] Dimension validated and rolled back." (PR #140)
+# exit 0, dry_run true, "[DRY-RUN] Dimension validated and rolled back." (PR #140; live 2026-12-19: dimension_id echoed, gone on re-query)
 Run "dim-dryq"   ($U + @("get_element_by_id","--element_id","<DRY_DIMENSION_ID>"))             # exit 4
 
 # re-guarded older commands:
@@ -446,9 +490,14 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 - `create_text_note.width` converts both ways like the other text-note
   lengths since PR #172; before it was millimetres on input in every unit
   mode and converted on output only.
-- Text notes are the only one of the five that accepts a sheet; spot
-  dimensions and dimensions accept 3D; detail lines and filled regions
-  accept neither.
+- Sheets pass the gate for three of the seven commands, not one:
+  `create_text_note` and `tag_rooms` (both `Annotation2DWithSheet` —
+  only ThreeD is refused, and a sheet prints) and `create_dimensions`
+  (`AnyPrintableView`, sheets AND 3D pass; live: a dimension was
+  created on Title Sheet A001 through the default active view). Spot
+  dimensions accept 3D but refuse sheets; detail lines and filled
+  regions accept neither (`Annotation2D`). The policy table above is
+  the source.
 - A view template fails AT the policy with the shared message
   `View <id> is a view template. Pass a view that is not a template.`
   (kind `Product`, reason `Template`, carrying the template's own

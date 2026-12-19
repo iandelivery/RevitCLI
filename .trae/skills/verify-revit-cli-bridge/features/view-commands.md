@@ -7,14 +7,14 @@ the lock except `get_element_boxes` and `get_views`. Both carry
 `IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`,
 `GetViewsHandler.cs:10`), and the schema of `get_element_boxes` shows
 `read_only` true (live 2026-12-13). So the router lets them through
-while the lock is on (`CommandRouter.cs:179-185`; `get_element_boxes`
+while the lock is on (`CommandRouter.cs:181-187`; `get_element_boxes`
 source-read, not driven under the lock; `get_views` shares the branch
 with the `get_*` list commands). No write command here carries it, so
 `set_active_view`,
 `zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
 are refused with exit 4 "…is blocked: the bridge is in read-only mode."
-carrying top-level `outcome:"not_started"` (`CommandRouter.cs:183`; live
-2026-12-18 for `zoom_to_fit`)
+carrying top-level `outcome:"not_started"` (`CommandRouter.cs:185`, the
+`blocked.Outcome =` line; live 2026-12-18 for `zoom_to_fit`)
 while the lock is on (see auth-and-config.md). `select_elements`
 carries no marker either, so the lock blocks its read half as well as
 its write half (live 2026-12-13: `select_elements --limit 1` and
@@ -28,7 +28,12 @@ In it, count is the rows on this page and total_count is every row
 the filter matches. The default `limit` is 500 (live 2026-12-12). Live
 2026-12-13 on a pristine rac_basic: `get_views` answers count 43 equal
 to total_count 43 with has_more false (an earlier pass read 45 after
-that session had duplicated views, inferred). `--limit 2` answers
+that session had duplicated views, inferred; live 2026-12-19 the 45 is
+measured: 43 before, then `create_view --type plan --level_id 311
+--name "Maint 336"` → `element_id` 1093217 "View created
+successfully." and `duplicate_view --view_id 1093217 --name "Maint 336
+dup" --activate true` → `new_view_id` 1093227, `activated:true`, and
+`get_views` answers 45; `--is_template true` still totals 9). `--limit 2` answers
 count 2, total_count 43 and has_more true, and the client prints
 `has_more: true. Run again with --offset 2 for the next page.` on
 stderr (PR #252). `limit` is 1 to 5000 and `offset` is 0 or more
@@ -52,12 +57,17 @@ Shared guard — the temporary-visibility quartet (`hide_elements`,
 resolves its view through `HandlerUtilities.TryResolveView` +
 `ViewEligibility` (see annotation-commands.md for the policy matrix and
 the PR #158 `eligible_view_types` schema field). Every
-`IViewPolicyCommand` publishes `eligible_view_types` — the quartet AND
-`duplicate_view`, `zoom_to_fit`, `export_element_snapshot`,
-`get_element_boxes` (`DuplicateViewHandler.cs:10`, `ZoomToFitHandler.cs:11`,
+`IViewPolicyCommand` publishes `eligible_view_types` — in this family
+the quartet AND `duplicate_view`, `zoom_to_fit`,
+`export_element_snapshot`, `get_element_boxes` (`DuplicateViewHandler.cs:10`, `ZoomToFitHandler.cs:11`,
 `ExportElementSnapshotHandler.cs:13`, `GetElementBoxesHandler.cs:10-12`;
 live schema 2026-12-12: `get_element_boxes` publishes the seven-name
-AnyPrintableView measured table, PR #215); the
+AnyPrintableView measured table, PR #215; eight more implement it
+outside this family — `TagRooms`, `GetSymbolInstances`,
+`CreateDimensions`, `CreateTextNote`, `CreateSpotElevation`,
+`CreateSpotCoordinate`, `CreateFilledRegion`, `CreateDetailLines` —
+and all fifteen are published by the one `BuildDef` branch,
+`CommandSchemaCache.cs:93`); the
 bespoke resolvers below (`set_section_box`, `export_view`,
 `create_view`, `apply_view_template`) do not. Two extra up-front rules
 landed in PR #143: a non-printable target (`CanBePrinted == false`:
@@ -93,7 +103,9 @@ schedules and browser rows fall to the generic refusal.
   and the result still carries the rolled-back `element_id`, `name` and
   `view_type` (the snapshot is evaluated inside the transaction before
   the rollback, PR #180; live 2026-12-08) — the id does NOT exist
-  afterwards, so prove the rollback by re-querying it.
+  afterwards, so prove the rollback by re-querying it. Live 2026-12-19:
+  the dry-run's `name` is "Level 1(1)" (Revit's own auto-name beside the
+  existing Level 1) and the `element_id` is echoed.
 - `duplicate_view --view_id [--mode duplicate|with_detailing|as_dependent
   --name --template_id --activate]` → `{new_view_id,name,mode,activated}`.
   A missing id stops before the view lookup. Typed, the client exits 1
@@ -125,7 +137,8 @@ schedules and browser rows fall to the generic refusal.
   template → `View 9599 is a view template. Pass a view that is not a
   template.` with `rejection` {kind:"Product",reason:"Template",
   view_type:"CeilingPlan",view_id} and `outcome:"not_started"` (live
-  2026-12-18: exit 4, the same template 9599); missing id → `View with
+  2026-12-18 and 2026-12-19: exit 4, the same template 9599, with
+  `policy:"AnyPrintableView"`; 960621 → exit 0); missing id → `View with
   ID N not
   found.` (kind NotFound); a schedule is REFUSED — `View 'Planting
   Schedule' (Schedule) is not a printable view.`
@@ -139,7 +152,10 @@ schedules and browser rows fall to the generic refusal.
 - `zoom_to_fit [--element_id | --element_ids]` → `{zoom_type:"all"}` or
   `{zoom_type:"elements",element_count,element_ids}`; acts on the ACTIVE
   view only in the typed client — the declared parameters are only
-  `element_id`/`element_ids`, but the RAW path also reads a `view_id`
+  `element_id`/`element_ids` (live 2026-12-19: typed `--view_id 312` is
+  a client exit 1 `Error: unknown parameter '--view_id' for
+  'zoom_to_fit'`; bare `zoom_to_fit` answers "Zoomed to fit all
+  elements." on the active view), but the RAW path also reads a `view_id`
   (`HandlerUtilities.cs:128-137`), so
   `raw -j {"command":"zoom_to_fit","parameters":{"view_id":312}}` zooms
   view 312 without activating it (source-read 2026-12-15). Non-graphical active view → `View 'Planting Schedule'
@@ -154,7 +170,9 @@ schedules and browser rows fall to the generic refusal.
   `template_id` even when the caller passed `template_name` (live
   2026-12-13: `--template-name "Architectural Elevation" --view-type
   Elevation` answers `template_id: 9605`, `total: 4`,
-  `success_count: 4`). `all_non_template` is read
+  `success_count: 4`; live 2026-12-19: `--template_id 9599 --view_ids
+  1093224` → "Applied view template: 1 succeeded, 0 failed.",
+  `results[0].view_name` "Maint 336 tpl", `error` null). `all_non_template` is read
   as an alias of `all_views` (live: `--template-id 9599
   --all-non-template true` reports rows for every non-template view).
   Per-view failures are rows, the command stays exit 0. `Element with ID
@@ -186,7 +204,7 @@ schedules and browser rows fall to the generic refusal.
   output_path,file_size,file_type,dpi,fit_direction,zoom_type,resolution,
   export_range,shadow_file_type}` and "View exported successfully."
   (live 2026-12-10, after PR #187: by name it exits 0, `--dpi 72` echoes
-  `dpi:"DPI_72"`, file_size 98225. Live 2026-12-13 the same drive
+  `dpi:"DPI_72"`, file_size 98225. Live 2026-12-13 and 2026-12-19 the same drive
   exits 0 with file_size 98410). The handler checks only `IsTemplate`
   on the view that is ACTIVE when the command starts
   (`ExportViewHandler.cs:43-48` — no `TryResolveView`, no printability
@@ -248,7 +266,11 @@ schedules and browser rows fall to the generic refusal.
   `outcome:"not_started"` (live 2026-12-03; the
   old `The specified view is a view template.` is gone); schedule/browser
   → `View 'Planting Schedule' (Schedule) cannot be exported as an
-  image.`; sheet → `Snapshot export is not supported on sheet views.`; no
+  image.`; sheet → `Snapshot export is not supported on sheet views.`
+  (keyed on the RESOLVED target, `ExportElementSnapshotHandler.cs:119-120`
+  — the active view when no `view_id` is passed; live 2026-12-19: with
+  `--view_id 312` on wall 198694 → "Element snapshot exported
+  successfully.", `file_size` 12230); no
   valid element → `No valid elements found for the given element_ids.`
   The typed `--element_ids 176804` flag works (int[] coercion) — `raw -j`
   is optional; a perspective target exports with `section_box: null`
@@ -271,12 +293,29 @@ schedules and browser rows fall to the generic refusal.
   in view 'X'." — sheets support temporary hide/isolate in 2019, so
   `--view_id 382617` succeeds; `clear_temporary_isolate --view_id` →
   `{view_id,view_name,cleared:true}` ("Temporary hide/isolate cleared in
-  view 'X'."), no dry-run support (client exit 1). A schedule target is
+  view 'X'."), no dry-run support (client exit 1). Live 2026-12-19 on
+  plan 312, real runs in a row: `Isolated 1 element(s) in view 'Level
+  1'.`, `Hidden 2 element(s) in view 'Level 1'.`, `Unhidden 2
+  element(s) in view 'Level 1'.`, then `clear_temporary_isolate`
+  `cleared:true` "Temporary hide/isolate cleared in view 'Level 1'." —
+  see the Gotcha below for what that session did to a later
+  view-filtered check. A schedule target is
   refused by the policy before the isolation code runs: `View 'Planting
   Schedule' cannot carry this operation.`
   {reason:"NotPrintable"} (live 2026-12-03 — the "does not support
   temporary visibility modes" wording is never reached; the guard fires
   first).
+- Gotcha, recorded and not fixed (live 2026-12-19): after
+  `hide_elements` (grids 195169,195239), `isolate_elements` (floor
+  176804), `unhide_elements` and `clear_temporary_isolate` had each
+  answered success on plan 312 — and a `doc_save_as` in the same
+  session — a later view-filtered visibility check, the spot-elevation
+  guard's `FilteredElementCollector(doc, view.Id)`
+  (`SpotDimensionSupport.cs:69-77`), refused the floor as `Element
+  176804 is not visible in view 'Level 1'. Pass a view that shows it.`
+  while `get_element_boxes --view_id 312` still returned it; a fresh
+  `doc_open` of the same file cleared it. Not isolated to one of
+  hide/unhide/isolate/clear, not fixed (annotation-commands.md).
 
 ## How to get to it (user POV)
 
@@ -296,41 +335,46 @@ alternative.
 foreach ($t in 'plan','ceiling_plan','structural_plan','area_plan','section','3d') {
   Run "cv-$t" ($U + @("create_view","--type",$t,"--level_id","311"))   # 3d needs no level; exit 0, view_type per type, dry_run false
 }
-Run "cv-dry"   ($U + @("create_view","--type","plan","--level_id","311","--dry-run"))   # dry_run true, "[DRY-RUN] View validated and rolled back."
+Run "cv-dry"   ($U + @("create_view","--type","plan","--level_id","311","--dry-run"))   # dry_run true, "[DRY-RUN] View validated and rolled back.", name "Level 1(1)", element_id echoed (live 2026-12-19)
 Run "cv-bad"   ($U + @("create_view","--type","plan"))                                  # "Failed to create view. Check level_id and view type."
 Run "cv-tpl-bad"  ($U + @("create_view","--type","plan","--level_id","311","--template_id","999999999"))   # exit 4 "Element with ID 999999999 is not a view template." (no view left, PR #243)
 Run "cv-tpl-lvl"  ($U + @("create_view","--type","plan","--level_id","311","--template_id","311"))         # exit 4 "Element with ID 311 is not a view template." (a level, not a template)
 Run "dup-tpl-bad" ($U + @("duplicate_view","--view_id","312","--template_id","999999999"))                # exit 4, same refusal (PR #243)
 Run "avt-name" ($U + @("apply_view_template","--template_name","Architectural Elevation","--view_type","Elevation"))   # exit 0, template_id 9605, total 4
 Run "avt-all"   ($U + @("apply_view_template","--template_id","9599","--all_non_template","true"))                     # exit 0, rows for every non-template view
-Run "avt"      ($U + @("apply_view_template","--template_id","9599","--view_ids","<NEW_CEILING_PLAN_ID>"))   # typed int[] flag works (raw -j with "view_ids":[...] is equivalent) — success_count 1
+Run "avt"      ($U + @("apply_view_template","--template_id","9599","--view_ids","<NEW_CEILING_PLAN_ID>"))   # typed int[] flag works (raw -j with "view_ids":[...] is equivalent) — success_count 1; live 2026-12-19 with view_ids 1093224: "Applied view template: 1 succeeded, 0 failed.", results[0].view_name "Maint 336 tpl", error null
 Run "dup"      ($U + @("duplicate_view","--view_id","312","--name","ZT dup","--activate","true"))   # activated true
 Run "dup-bogus" ($U + @("duplicate_view","--view_id","999999999"))                                  # exit 4 "View with ID 999999999 not found." + NotFound rejection
 Run "dup-taken" ($U + @("duplicate_view","--view_id","312","--name","ZT dup"))                     # exit 4 "Name must be unique."
-Run "sav-3d"   ($U + @("set_active_view","--view_id","960621"))       # ThreeD
-Run "sav-tpl"  ($U + @("set_active_view","--view_id","9599"))         # exit 4 "View 9599 is a view template. Pass a view that is not a template." + Template rejection
+Run "sav-3d"   ($U + @("set_active_view","--view_id","960621"))       # ThreeD (exit 0, live 2026-12-19)
+Run "sav-tpl"  ($U + @("set_active_view","--view_id","9599"))         # exit 4 "View 9599 is a view template. Pass a view that is not a template." + Template rejection (policy "AnyPrintableView", view_type "CeilingPlan", outcome not_started; live 2026-12-19)
 Run "sav-sched" ($U + @("set_active_view","--view_id","959491"))      # exit 4 "not a printable view" (schedules are refused before activation)
-Run "sav-plan" ($U + @("set_active_view","--view_id","312")); Run "zoom-plan" ($U + @("zoom_to_fit"))           # zoom_type all
-Run "sb-set"   ($U + @("set_section_box","--view_id","960621","--element_ids","176804"))   # source elements, active true
+Run "sav-plan" ($U + @("set_active_view","--view_id","312")); Run "zoom-plan" ($U + @("zoom_to_fit"))           # zoom_type all, "Zoomed to fit all elements." (live 2026-12-19)
+Run "zoom-bad" ($U + @("zoom_to_fit","--view_id","312"))                                                              # CLIENT exit 1 "Error: unknown parameter '--view_id' for 'zoom_to_fit'" — the schema declares only element_id/element_ids (live 2026-12-19)
+Run "sb-set"   ($U + @("set_section_box","--view_id","960621","--element_ids","176804"))   # source elements, active true, view_name "{3D}" (live 2026-12-19)
 Run "sb-plan"  ($U + @("set_section_box","--view_id","312"))                              # "Element with ID 312 is not a 3D view."
-Run "sb-off"   ($U + @("toggle_section_box","--view_id","960621","--enable","false"))    # "Section box disabled."
+Run "sb-off"   ($U + @("toggle_section_box","--view_id","960621","--enable","false"))    # "Section box disabled." (live 2026-12-19)
 Run "snap-3d"  ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":960621,"output_path":"<SCRATCH>\\s.png","dpi":"72"}}'))   # section_box non-null, file written
+Run "snap-plan" ($U + @("export_element_snapshot","--element_ids","198694","--view_id","312","--output_path","<SCRATCH>\\w.png"))   # exit 0 "Element snapshot exported successfully.", file_size 12230 (typed flags work; live 2026-12-19)
 Run "snap-tpl" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":9599}}'))      # exit 4 "View 9599 is a view template. ..." + Template rejection
 Run "snap-sched" ($U + @("raw","-j",'{"command":"export_element_snapshot","parameters":{"element_ids":[176804],"view_id":959491}}'))  # "cannot be exported as an image."
-Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72"))   # live 2026-12-10 (main 187bca7): exit 0, "View exported successfully.", view_name "Level 1", file_size > 0 — and the previous ACTIVE view is restored (read it back with execute_raw)
+Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72"))   # live 2026-12-10 (main 187bca7) and 2026-12-19: exit 0, "View exported successfully.", view_name "Level 1", file_size 98410 — and the previous ACTIVE view is restored (read it back with execute_raw)
 Run "ev-miss"   ($U + @("export_view","--view_name","nope"))                    # exit 4 "View 'nope' not found in the document."
 Run "ev-sched"  ($U + @("export_view","--view_name","Planting Schedule"))        # exit 4 "Failed to export view: The current view cannot be exported as an image ..."; the active view still survives
 Run "ev-dry"    ($U + @("export_view","--view_name","Level 1","--dry-run"))     # CLIENT exit 1 "command 'export_view' does not support --dry-run"
-Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s)"
+Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
 Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312"))              # "... cannot hide itself ..."
-Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s)"
+Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
 Run "iso"      ($U + @("isolate_elements","--view_id","382617","--element_ids","176804"))     # exit 0 on a sheet too
+Run "iso-plan" ($U + @("isolate_elements","--view_id","312","--element_ids","176804"))        # "Isolated 1 element(s) in view 'Level 1'." (live 2026-12-19)
 Run "clear"    ($U + @("clear_temporary_isolate","--view_id","382617"))                      # cleared true
+Run "clear-plan" ($U + @("clear_temporary_isolate","--view_id","312"))                       # cleared true, "Temporary hide/isolate cleared in view 'Level 1'." (live 2026-12-19)
 Run "sel-empty" ($U + @("select_elements"))                              # with nothing selected: mode "get", count 0, total_count 0, has_more false, "No elements selected." (live 2026-12-14)
-Run "sel-set"   ($U + @("select_elements","--element_ids","195169,195239"))   # mode "set", selected_count 2, element_ids echoed, "Selected 2 elements.", no paging keys (live 2026-12-14)
+Run "sel-set"   ($U + @("select_elements","--element_ids","195169,195239"))   # mode "set", selected_count 2, element_ids echoed, "Selected 2 elements.", no paging keys (live 2026-12-14 and 2026-12-19)
+Run "sel-grids" ($U + @("get_selected_elements"))                             # count 2, both class_type "Grid" (live 2026-12-19)
 Run "sel-read"  ($U + @("select_elements","--limit","1"))               # since #202: mode "get", count 1, total_count 2, has_more true; since #294: "Retrieved 1 selected elements. Page shows 1 of 2 elements." (live 2026-12-14)
 Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4, the limit error
-# cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view)
+# cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view); live 2026-12-19: delete_element --element_id 1093217 on the created plan → exit 0 (scratch copy, never saved)
 ```
 
 ## Gotchas
@@ -421,11 +465,11 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   `BridgeCommandBase.cs:92` (source-read). The pre-#264 claim that
   `dry_run` appears only for create_view is obsolete. Since PR #332
   `DryRunTransaction.Commit()` throws unless `Transaction.Commit()` left
-  the status Committed (`DryRunTransaction.cs:59-68`), except a rollback
+  the status Committed (`DryRunTransaction.cs:63-79`), except a rollback
   that `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:192-204`; source-read — no drive
+  committed.` (`CommandRouter.cs:194-206`; source-read — no drive
   reproduced a non-Committed status). One visible
   effect remains on `duplicate_view
   --dry-run --activate true`: it SKIPS the activation (`didActivate =
