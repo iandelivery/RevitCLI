@@ -32,10 +32,11 @@ namespace RevitCliBridge.Host
     /// </summary>
     public readonly struct HostTaskFacts
     {
-        public HostTaskFacts(string? activeTask, int queueDepth)
+        public HostTaskFacts(string? activeTask, int queueDepth, bool taskWaiting = false)
         {
             ActiveTask = activeTask;
             QueueDepth = queueDepth;
+            TaskWaiting = taskWaiting;
         }
 
         /// <summary>The id of the running task, or null.</summary>
@@ -43,6 +44,13 @@ namespace RevitCliBridge.Host
 
         /// <summary>The number of tasks waiting to run.</summary>
         public int QueueDepth { get; }
+
+        /// <summary>
+        /// True while a task is parked on a person with no window to show
+        /// for it, as a destructive decision is: the state then reads
+        /// <c>waiting_for_user</c> as it does for a dialog.
+        /// </summary>
+        public bool TaskWaiting { get; }
     }
 
     /// <summary>
@@ -154,15 +162,24 @@ namespace RevitCliBridge.Host
 
         /// <summary>
         /// Windows that are never the dialog: Revit's progress windows,
-        /// tooltips and the bridge's own settings window.
+        /// tooltips, the bridge's own settings window and its decision
+        /// window, which is modeless and shows a person a question while
+        /// Revit itself stays enabled.
         /// </summary>
         public static bool IsNeverADialog(string className, string title)
         {
             var text = title ?? string.Empty;
             return text.IndexOf("progress", StringComparison.OrdinalIgnoreCase) >= 0
                 || text.StartsWith(SettingsWindowTitlePrefix, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(text, DecisionWindowTitle, StringComparison.Ordinal)
                 || className == "tooltips_class32";
         }
+
+        /// <summary>
+        /// The title of the bridge's decision window, mirrored here because
+        /// the host module may not reference the decisions module.
+        /// </summary>
+        public const string DecisionWindowTitle = "Revit CLI Bridge Decision";
 
         public void Start()
         {
@@ -252,7 +269,7 @@ namespace RevitCliBridge.Host
 
                 MainWindowHandle = result.MainWindow;
                 var pumpMs = result.MainWindow == 0 ? 0 : Math.Max(0, result.LastPumpMs);
-                Snapshot = _state.Compose(dialog, facts.ActiveTask, facts.QueueDepth, pumpMs, ThresholdMs(), BridgeInstanceId, now);
+                Snapshot = _state.Compose(dialog, facts.ActiveTask, facts.QueueDepth, pumpMs, ThresholdMs(), BridgeInstanceId, now, facts.TaskWaiting);
                 return Snapshot;
             }
         }

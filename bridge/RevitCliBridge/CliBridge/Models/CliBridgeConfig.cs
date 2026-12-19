@@ -39,6 +39,16 @@ namespace RevitCliBridge.Models
         public const int DefaultDialogWaitSeconds = 15;
 
         /// <summary>
+        /// Default of <see cref="DecisionTtlSeconds"/>: five minutes.
+        /// </summary>
+        public const int DefaultDecisionTtlSeconds = 300;
+
+        /// <summary>
+        /// Default of <see cref="NotifyCommand"/>: off.
+        /// </summary>
+        public const string DefaultNotifyCommand = "";
+
+        /// <summary>
         /// Schema version for future config format migrations.
         /// Current version: 1.
         /// </summary>
@@ -97,6 +107,24 @@ namespace RevitCliBridge.Models
         /// </summary>
         [JsonProperty("dialog_wait_seconds")]
         public int DialogWaitSeconds { get; set; } = DefaultDialogWaitSeconds;
+
+        /// <summary>
+        /// How long a raised decision waits for an answer when its caller
+        /// names none, in seconds. A destructive command parks on a person
+        /// for this long before it fails not started. The loader replaces a
+        /// value of 0 or less with the default.
+        /// </summary>
+        [JsonProperty("decision_ttl_seconds")]
+        public int DecisionTtlSeconds { get; set; } = DefaultDecisionTtlSeconds;
+
+        /// <summary>
+        /// An outbound command run once for every raised decision, with the
+        /// decision on its stdin and <c>REVIT_CLI_DECISION_ID</c> in its
+        /// environment. It is killed after ten seconds and never retried.
+        /// Null or empty turns the hook off. Default: off.
+        /// </summary>
+        [JsonProperty("notify_command", NullValueHandling = NullValueHandling.Ignore)]
+        public string? NotifyCommand { get; set; }
 
         [JsonProperty("allow_raw_execution")]
         public bool AllowRawExecution { get; set; }
@@ -209,6 +237,8 @@ namespace RevitCliBridge.Models
             TaskRetentionSeconds = 900;
             HangThresholdSeconds = DefaultHangThresholdSeconds;
             DialogWaitSeconds = DefaultDialogWaitSeconds;
+            DecisionTtlSeconds = DefaultDecisionTtlSeconds;
+            NotifyCommand = DefaultNotifyCommand;
             AllowRawExecution = true;
             AutoPort = true;
             MaxRequestBodySizeBytes = DefaultMaxRequestBodySizeBytes;
@@ -278,6 +308,7 @@ namespace RevitCliBridge.Models
             ValidateSizeLimits(config);
             ValidateWarningPolicy(config);
             ValidateHangThreshold(config);
+            ValidateDecisionTtl(config);
             if (string.IsNullOrEmpty(config.ApiKey) && !string.IsNullOrEmpty(previousApiKey))
             {
                 CliLogger.Info("config_api_key_carried_over");
@@ -368,6 +399,23 @@ namespace RevitCliBridge.Models
                     ("value", config.HangThresholdSeconds),
                     ("fallback", CliBridgeConfig.DefaultHangThresholdSeconds));
                 config.HangThresholdSeconds = CliBridgeConfig.DefaultHangThresholdSeconds;
+            }
+        }
+
+        /// <summary>
+        /// Replaces a non-positive <see cref="CliBridgeConfig.DecisionTtlSeconds"/>
+        /// with its default and logs a warning that names the key and the
+        /// replaced value.
+        /// </summary>
+        public static void ValidateDecisionTtl(CliBridgeConfig config)
+        {
+            if (config.DecisionTtlSeconds <= 0)
+            {
+                CliLogger.Warn("config_value_invalid",
+                    ("key", "decision_ttl_seconds"),
+                    ("value", config.DecisionTtlSeconds),
+                    ("fallback", CliBridgeConfig.DefaultDecisionTtlSeconds));
+                config.DecisionTtlSeconds = CliBridgeConfig.DefaultDecisionTtlSeconds;
             }
         }
 

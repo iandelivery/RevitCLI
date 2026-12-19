@@ -7,10 +7,12 @@ using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Windows.Threading;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
 using RevitCliBridge.Discovery;
 using RevitCliBridge.Dialogs;
+using RevitCliBridge.Decisions;
 using RevitCliBridge.Host;
 
 namespace RevitCliBridge.Hosting
@@ -29,9 +31,11 @@ namespace RevitCliBridge.Hosting
         private static int _revitVersion;
         private static int _actualPort;
         private static UIApplication? _uiApp;
+        private static Thread? _uiThread;
         private static ConfigReloadCoordinator? _configReload;
         private static HostMonitor? _hostMonitor;
         private static DialogGate? _dialogGate;
+        private static DecisionHost? _decisions;
 
         /// <summary>
         /// Get if CLI Bridge is enabled.
@@ -77,6 +81,13 @@ namespace RevitCliBridge.Hosting
         public static DialogGate? DialogGate => _dialogGate;
 
         /// <summary>
+        /// The decision service of the running bridge, or null while it is
+        /// stopped. The HTTP threads raise, list and answer through it and
+        /// the router asks it before a destructive command runs.
+        /// </summary>
+        public static DecisionHost? Decisions => _decisions;
+
+        /// <summary>
         /// Store the UIApplication reference for use by endpoints that need
         /// access to the active document (e.g. /api/llms.txt).
         /// Called by CliCommandHandler.Execute on each wake-up.
@@ -102,6 +113,7 @@ namespace RevitCliBridge.Hosting
                 }
 
                 _revitVersion = revitVersion;
+                _uiThread = Thread.CurrentThread;
                 var config = CliBridgeConfigLoader.Config;
                 StartConfigReload();
 
@@ -192,6 +204,7 @@ namespace RevitCliBridge.Hosting
                 InstanceRegistry.CleanupStale();
                 PurgeFailureJournal();
                 MarkLostOperations();
+                StartDecisions();
 
                 var handler = new CliCommandHandler();
                 _cliExternalEvent = ExternalEvent.Create(handler);
@@ -210,17 +223,22 @@ namespace RevitCliBridge.Hosting
 
                 DialogLadder.Active = new DialogLadder(CurrentRules, () => TimeSpan.FromSeconds(CliBridgeConfigLoader.Config.DialogWaitSeconds));
                 _dialogGate = new DialogGate(DialogLadder.Active);
-                _dialogGate.HoldOpened = taskId =>
+                _dialogGate.HoldOpened = (taskId, dialogId, message, hold) =>
                 {
                     TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(taskId));
                     _hostMonitor?.SetHold(true);
+                    _decisions?.Raise(DecisionKind.Dialog, taskId, null, DecisionGate.HoldQuestion(dialogId, message),
+                        DecisionGate.HoldOptions, hold, FingerprintOfRunning(taskId), window: true, answered: _decisions.ApplyAnswer);
                 };
                 _dialogGate.HoldClosed = (taskId, code) =>
                 {
                     _hostMonitor?.SetHold(false);
-                    if (code == 0) return;
-                    _hostMonitor?.ClearDialog();
-                    TaskRegistry.SetRunning(taskId);
+                    if (code != 0)
+                    {
+                        _hostMonitor?.ClearDialog();
+                        TaskRegistry.SetRunning(taskId);
+                    }
+                    _decisions?.HoldEnded(taskId);
                 };
 
                 var pluginDir = System.IO.Path.Combine(
@@ -251,13 +269,36 @@ namespace RevitCliBridge.Hosting
             {
                 _hostMonitor?.Stop();
                 _hostMonitor = null;
+                _decisions?.CloseAll();
+                _decisions = null;
                 CliLogger.Error($"Failed to enable CLI Bridge: {ex.Message}");
                 return false;
             }
         }
 
+        /// <summary>
+        /// The registry of the running bridge. Decisions a crash left
+        /// pending are cancelled in the journal, because their tasks are
+        /// lost; the journal is purged like the failure journal.
+        /// </summary>
+        private static void StartDecisions()
+        {
+            var journal = DecisionJournal.Default;
+            var registry = new DecisionRegistry(journal: journal);
+            int lost = registry.MarkLostOnStartup();
+            if (lost > 0) CliLogger.Warn("decisions_marked_lost", ("count", lost));
+            journal.PurgeOldDays(DateTime.Today);
+            _decisions = new DecisionHost(registry, Dispatcher.FromThread(_uiThread!) ?? Dispatcher.CurrentDispatcher);
+        }
+
+        private static string? FingerprintOfRunning(string taskId)
+        {
+            var document = _uiApp?.ActiveUIDocument?.Document;
+            return document is null ? null : DocumentFingerprint.Of(document.Title, document.PathName);
+        }
+
         private static HostTaskFacts HostFacts() =>
-            new(TaskRegistry.ActiveTaskId(), TaskRegistry.PendingCount());
+            new(TaskRegistry.ActiveTaskId(), TaskRegistry.PendingCount(), TaskRegistry.WaitingTaskId() is not null);
 
         private static DateTime _rulesStamp = DateTime.MinValue;
         private static DialogRules _rules = DialogRules.Empty;
@@ -349,6 +390,8 @@ namespace RevitCliBridge.Hosting
             {
                 DialogLadder.Active = null;
                 _dialogGate = null;
+                _decisions?.CloseAll();
+                _decisions = null;
                 _hostMonitor?.Stop();
                 _hostMonitor = null;
                 InstanceRegistry.Unregister();

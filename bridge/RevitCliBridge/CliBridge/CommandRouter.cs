@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Discovery;
+using RevitCliBridge.Decisions;
 using RevitCliBridge.Hosting;
 using RevitCliBridge.Models;
 namespace RevitCliBridge
@@ -185,6 +186,10 @@ namespace RevitCliBridge
                     blocked.Outcome = CommandResponse.OutcomeNotStarted;
                     resultJson = blocked.ToJson();
                 }
+                else if (handler is IDestructiveCommand destructive && !queuedCommand.DryRun && destructive.IsDestructive(queuedCommand))
+                {
+                    resultJson = AuthorizeDestructive(app, queuedCommand, handler, active, ref handlerRan);
+                }
                 else
                 {
                     handlerRan = true;
@@ -231,6 +236,53 @@ namespace RevitCliBridge
                 ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
             JournalFailure(handlerFailure, handlerRan, resultJson, queuedCommand, active?.Title, capture);
             return CommandResponse.WithResolvedFailures(resultJson, capture.ResolvedErrors);
+        }
+
+        /// <summary>
+        /// The destructive gate, on the UI thread. A request whose
+        /// fingerprint names another document than the active one is
+        /// refused before a person is asked. Otherwise the decision service
+        /// raises a destructive decision unless a live grant covers the
+        /// task and the document, waits for the answer, and the handler
+        /// runs only when the answer allowed it and the document is still
+        /// the one the grant covers. Every refusal carries outcome
+        /// not_started and an error code. Sets <paramref name="handlerRan"/>
+        /// when the handler ran.
+        /// </summary>
+        private static string AuthorizeDestructive(UIApplication app, QueuedCommand queuedCommand, IBridgeCommand handler,
+            Autodesk.Revit.DB.Document? active, ref bool handlerRan)
+        {
+            string Refused(string message, string errorCode)
+            {
+                var response = CommandResponse.Error(queuedCommand.TaskId, message);
+                response.Outcome = CommandResponse.OutcomeNotStarted;
+                response.ErrorCode = errorCode;
+                return response.ToJson();
+            }
+
+            string command = queuedCommand.Command;
+            var activeFingerprint = DocumentFingerprint.Of(active?.Title, active?.PathName);
+            if (queuedCommand.Fingerprint is not null && queuedCommand.Fingerprint != activeFingerprint)
+                return Refused(
+                    $"Command '{command}' is destructive and its document_fingerprint names another document than the active one. Read document_info again; a grant is bound to the document it was given for.",
+                    "document_mismatch");
+
+            var decisions = CliBridgeStateManager.Decisions;
+            if (decisions is null)
+                return Refused(
+                    $"Command '{command}' is destructive and the decision service is not running, so nobody could allow it.",
+                    "decision_service_down");
+
+            var (verdict, record) = decisions.AuthorizeDestructive(queuedCommand.TaskId, command, active?.Title, activeFingerprint);
+            if (verdict != DecisionGate.Verdict.Allowed)
+                return DecisionGate.Refusal(queuedCommand.TaskId, command, verdict, record).ToJson();
+            if (DocumentFingerprint.Of(active?.Title, active?.PathName) != activeFingerprint)
+                return Refused(
+                    $"Command '{command}' was allowed for the document that was active when the decision was raised, and that document changed while the decision was pending.",
+                    "document_mismatch");
+
+            handlerRan = true;
+            return handler.Handle(app, queuedCommand);
         }
 
         private static void JournalFailure(Exception? failure, bool handlerRan, string resultJson,

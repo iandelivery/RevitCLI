@@ -90,6 +90,29 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void IsNeverADialog_ExcludesTheDecisionWindow_AndNothingElseOfTheBridges()
+        {
+            Assert.True(HostMonitor.IsNeverADialog("HwndWrapper", HostMonitor.DecisionWindowTitle));
+            Assert.False(HostMonitor.IsNeverADialog("HwndWrapper", "Revit CLI Bridge Decision "));
+            Assert.False(HostMonitor.IsNeverADialog("HwndWrapper", "Revit CLI Bridge Decisions"));
+            Assert.False(HostMonitor.IsNeverADialog("#32770", "Revit CLI Bridge Decision - Revit"));
+        }
+
+        [Fact]
+        public void Tick_AParkedTaskReadsWaitingForUser_WithoutAnyDialog()
+        {
+            var rig = new Rig();
+            rig.Facts = new HostTaskFacts("t1", 0, taskWaiting: true);
+
+            var parked = rig.Monitor.Tick(rig.Idle(), T0);
+            Assert.Equal(HostUiState.WaitingForUser, parked.UiState);
+            Assert.Null(parked.Dialog);
+
+            rig.Facts = new HostTaskFacts("t1", 0);
+            Assert.Equal(HostUiState.Running, rig.Monitor.Tick(rig.Idle(), T0.AddSeconds(1)).UiState);
+        }
+
+        [Fact]
         public void Tick_PumpSilenceReachesUnresponsiveAtTheThreshold_ThenRecovers()
         {
             var rig = new Rig();

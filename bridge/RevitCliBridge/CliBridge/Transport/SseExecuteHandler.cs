@@ -84,6 +84,21 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
+            if (input.FingerprintError() is string fingerprintError)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, fingerprintError));
+                return;
+            }
+
+            if (CliHttpServer.RefusedWhileWaiting(input, out var pendingDecision))
+            {
+                response.StatusCode = 409;
+                await HttpIo.WriteJsonResponseAsync(response, CliHttpServer.WaitingRefusal(input, pendingDecision!).ToJson());
+                return;
+            }
+
             var config = CliBridgeConfigLoader.Config;
             if (TaskRegistry.CommandQueue.Count >= config.MaxCommandQueueSize)
             {
@@ -174,7 +189,8 @@ namespace RevitCliBridge.Transport
                 Units = input.Units,
                 ExpectedDocument = input.ExpectedDocument,
                 DialogAnswers = input.DialogAnswers,
-                DialogWaitSeconds = input.DialogWaitSeconds
+                DialogWaitSeconds = input.DialogWaitSeconds,
+                Fingerprint = input.Fingerprint
             };
             TaskRegistry.CommandQueue.Enqueue(queuedCommand);
             TaskRegistry.RevitEvent?.Raise();
@@ -222,15 +238,18 @@ namespace RevitCliBridge.Transport
         }
 
         /// <summary>
-        /// What every heartbeat carries: the running task and the published
-        /// host state, so a parked caller reads what it waits behind and
-        /// whether a person is needed, without another request.
+        /// What every heartbeat carries: the running task, the published
+        /// host state and the pending decision, so a parked caller reads
+        /// what it waits behind and whether a person is needed, without
+        /// another request.
         /// </summary>
         internal static string HeartbeatPayload() =>
             JsonConvert.SerializeObject(new
             {
                 active_task = TaskRegistry.ActiveTaskId(),
-                host = HostMonitor.Current?.Snapshot is { } state ? HostStateTracker.ToPayload(state) : null
+                host = HostMonitor.Current?.Snapshot is { } state ? HostStateTracker.ToPayload(state) : null,
+                pending_decisions = CliHttpServer.PendingDecisions(),
+                decision = CliHttpServer.DecisionSummary()
             });
     }
 }

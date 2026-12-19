@@ -19,13 +19,13 @@ namespace RevitCliBridge.ArchTests
     {
         private static readonly Dictionary<Module, Module[]> Allowed = new()
         {
-            [Module.Root] = new[] { Module.Abstractions, Module.Models, Module.Units, Module.Tasks, Module.Discovery, Module.Hosting, Module.Host, Module.Dialogs },
+            [Module.Root] = new[] { Module.Abstractions, Module.Models, Module.Units, Module.Tasks, Module.Discovery, Module.Hosting, Module.Host, Module.Dialogs, Module.Decisions },
             [Module.HandlerSupport] = new[] { Module.Abstractions, Module.Models },
             [Module.Units] = new[] { Module.Abstractions, Module.Models },
             [Module.Tasks] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Dialogs },
-            [Module.Transport] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Tasks, Module.Discovery, Module.Host, Module.Dialogs },
+            [Module.Transport] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Tasks, Module.Discovery, Module.Host, Module.Dialogs, Module.Decisions },
             [Module.Discovery] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.Handlers },
-            [Module.Hosting] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Units, Module.Tasks, Module.Transport, Module.Discovery, Module.Host, Module.Dialogs },
+            [Module.Hosting] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Units, Module.Tasks, Module.Transport, Module.Discovery, Module.Host, Module.Dialogs, Module.Decisions },
             [Module.Host] = new[] { Module.Abstractions, Module.Models, Module.Root },
             [Module.Dialogs] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.Host },
             [Module.Decisions] = new[] { Module.Abstractions, Module.Models, Module.Root },

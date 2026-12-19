@@ -174,6 +174,12 @@ namespace RevitCliBridge
                 "无人应答的对话框为此秒数保留等待应答，通过任务应答接口回答；超时后由 Revit 显示。请求中的 dialog_wait_seconds 可覆盖；0 表示不保留。单位：秒。",
                 "無人應答的對話方塊會保留此秒數等待應答，透過工作應答介面回答；逾時後由 Revit 顯示。要求中的 dialog_wait_seconds 可覆寫；0 表示不保留。單位：秒。",
                 "誰も応答しないダイアログを、タスク応答エンドポイントからの応答を待つために保持する秒数です。経過後は Revit がダイアログを表示します。要求の dialog_wait_seconds が優先され、0 は保持しません。単位：秒。"),
+            ["setting.decision_ttl_seconds.title"] = E("Decision time to live", "决定有效期", "決定有效期", "決定の有効期間"),
+            ["setting.decision_ttl_seconds.desc"] = E(
+                "How long a raised decision waits for an answer when the caller names none, in seconds; a destructive command waits this long for a person before it fails not started. Unit: seconds (300 is five minutes). Zero or less means the default.",
+                "调用方未指定时，决定等待回答的时长，单位为秒；破坏性命令在失败为未开始之前最多等待人工回答这么久。单位：秒（300 即五分钟）。0 或负数表示默认值。",
+                "呼叫端未指定時，決定等待回答的時長，單位為秒；破壞性命令在失敗為未開始之前最多等待人工回答這麼久。單位：秒（300 即五分鐘）。0 或負數表示預設值。",
+                "呼び出し元が指定しない場合に決定が回答を待つ時間（秒）です。破壊的なコマンドは、開始されずに失敗するまでこの時間だけ人の回答を待ちます。単位：秒（300は5分）。0以下の場合は既定値が使用されます。"),
             ["setting.max_request_body_size_bytes.title"] = E("Max request body", "最大请求体", "要求本文大小上限", "リクエスト本文の最大サイズ"),
             ["setting.max_request_body_size_bytes.desc"] = E(
                 "A larger request body answers 413. Unit: bytes (10485760 is 10 MiB). Zero or less means the default.",
@@ -205,6 +211,12 @@ namespace RevitCliBridge
                 "允许 execute_raw 运行针对 Revit API 的临时 C# 代码。",
                 "允許 execute_raw 對 Revit API 執行臨機操作的 C# 程式碼。",
                 "execute_raw による、Revit APIを使用した任意のC#コードの実行を許可します。"),
+            ["setting.notify_command.title"] = E("Notify command", "通知命令", "通知命令", "通知コマンド"),
+            ["setting.notify_command.desc"] = E(
+                "A command run once for every raised decision, with the decision on its stdin and REVIT_CLI_DECISION_ID in its environment. Off when empty. Killed after 10 seconds; never retried.",
+                "每提出一个决定运行一次的命令，决定内容通过标准输入传入，环境变量 REVIT_CLI_DECISION_ID 提供其编号。留空则关闭。10 秒后终止；不重试。",
+                "每提出一個決定執行一次的命令，決定內容透過標準輸入傳入，環境變數 REVIT_CLI_DECISION_ID 提供其識別碼。留空則關閉。10 秒後終止；不重試。",
+                "決定が作成されるたびに1回実行されるコマンドです。決定の内容は標準入力、識別子は環境変数 REVIT_CLI_DECISION_ID で渡されます。空欄なら無効。10秒後に強制終了し、再試行はしません。"),
             ["setting.port.title"] = E("Port", "端口", "連接埠", "ポート番号"),
             ["setting.port.desc"] = E("Fallback TCP port number when ports are not allocated by Revit version, or when the Revit version is unknown. Unit: port number.",
                 "未按 Revit 版本分配端口，或 Revit 版本未知时使用的 TCP 端口。单位：端口号。",

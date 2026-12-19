@@ -12,7 +12,11 @@
 | GET  | `/api/task/{task_id}` | ✓ | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
 | GET  | `/api/task` | ✓ | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
 | POST | `/api/task/{task_id}/skip` | ✓ | End a pending task with `outcome: "not_started"` and release its request ID. 409 once it has started |
-| POST | `/api/task/{task_id}/answer` | ✓ | Answer the dialog a task is holding, with `{"button": "close"}`. 409 when the task holds no dialog, 400 for an unknown button |
+| POST | `/api/task/{task_id}/answer` | ✓ | Answer the dialog a task is holding, with `{"button": "close"}`. 409 when the task holds no dialog, 400 for an unknown button. The answer is recorded on the hold's decision |
+| POST | `/api/decisions` | ✓ | Raise a decision: `{"kind", "question", "options", "task_id", "run_id", "ttl_seconds", "document_fingerprint"}`. 201 with the record and its single-use token |
+| GET  | `/api/decisions` | ✓ | The newest decisions, `?state=` and `?limit=`. With `?wait=N` (0 to 60), the long poll that answers the oldest pending decision or `still_waiting: true` |
+| GET  | `/api/decisions/{decision_id}` | ✓ | One decision record. 404 unknown |
+| POST | `/api/decisions/{decision_id}/decide` | ✓ | Answer a decision with `{"choice", "note", "grant", "by", "channel", "token"}`. The API key or the decision's token authenticates. 409 for a decided, expired or cancelled decision |
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
@@ -62,9 +66,10 @@ frame every 15 s, a `waiting` frame with `status: "waiting_for_user"` when
 the task parks on a person, and one terminal `completed` or `failed` frame.
 `accepted` is `{"task_id", "status": "pending", "command", "queue_position"}`,
 where `queue_position` is how many tasks are ahead: the running one plus
-every other pending one. Every `heartbeat` carries `active_task` and the
-`host` state of `GET /api/host`, so a queued caller reads what it waits
-behind without another request. The terminal frame is
+every other pending one. Every `heartbeat` carries `active_task`, the
+`host` state of `GET /api/host` and the oldest pending `decision`, so a
+queued caller reads what it waits behind and whether a person is needed
+without another request. The terminal frame is
 `{"task_id", "status", "result"}`, with `status: "timeout"` when the task
 timed out. The bridge keeps the stream open after that frame. The Go client
 closes it at the first terminal frame.
@@ -296,7 +301,8 @@ published snapshot; none touches a Revit object.
 Rules.
 
 - `waiting_for_user` wins over every other state, because a dialog holds the
-  main thread.
+  main thread, or because a task is parked on a person with no dialog to
+  show for it, as a destructive decision is.
 - `unresponsive` needs a running task, no dialog, and `last_pump_ms` at or
   past `hang_threshold_seconds` (60). It is advisory: it changes what a
   client does next, never the task. A silent main window with no task is
@@ -368,9 +374,10 @@ every dialog a bridge command raises:
 
 Destructive buttons (`Delete`, `Overwrite`, `Discard`, `Purge`, `Remove`,
 `Destroy`) are decided by a person only: a rule or a declared answer that
-names one falls through to the hold. The hold's answer endpoint is the
-person's path in this unit; the decision registry that binds it to a grant
-is the next unit.
+names one falls through to the hold. Every hold also raises a `dialog`
+decision, so the same answer reaches it from the decision window, from
+`POST /api/decisions/{id}/decide` or from a tunnel with the token; see
+[Decisions](#decisions--what-a-person-owes).
 
 Buttons. A common button is named by its caption and answers with its
 Windows result code (`ok` 1, `cancel` 2, `abort` 3, `retry` 4, `ignore` 5,
@@ -389,6 +396,154 @@ dialog is never an answer.
 
 Every decision is a `dialog_ladder` log line with the action, the rung and
 the task; an applied answer is a `task_answered` line.
+
+## Decisions — what a person owes
+
+Four reasons need a person: a dialog the ladder holds, a destructive
+command, an unknown outcome, a change to review. Each is one record, kept
+in one registry and journaled under
+`%LOCALAPPDATA%\revit-cli\decisions\<date>.jsonl` with a 30-day retention:
+
+```json
+{
+  "decision_id": "d_3f9c1d2e5b7a4c6d8e0f1a2b3c4d5e6f",
+  "task_id": "abc-123",
+  "run_id": null,
+  "kind": "destructive",
+  "question": "Command 'delete_element' can destroy or overwrite work in 'Project1'. Allow it?",
+  "options": [
+    { "id": "allow_once", "label": "Allow once", "destructive": true },
+    { "id": "allow_for_task", "label": "Allow for this task", "destructive": true },
+    { "id": "decline", "label": "Decline", "destructive": false }
+  ],
+  "state": "pending",
+  "choice": null,
+  "note": null,
+  "decided_by": null,
+  "channel": null,
+  "grant": "none",
+  "document_fingerprint": "9a8e0a7c7a4d1e7f8ff1d0f6c6d3a5e3c3e4c9a5a4b8e2a7f1b3d6e0c5a9e2b4a",
+  "token_burned": false,
+  "follow_up": null,
+  "created_at": "2026-12-19T01:02:03.0000000+08:00",
+  "expires_at": "2026-12-19T01:07:03.0000000+08:00",
+  "decided_at": null
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `kind` | `dialog`, `destructive`, `unknown_outcome` or `review` |
+| `state` | `pending` is the only state a person can still answer; `decided`, `expired` and `cancelled` are final |
+| `options` | The answers a person may choose; a refusal is an option like any other. `destructive` marks the options a rule may not choose without a live task grant |
+| `decided_by`, `channel` | Who answered, `human` or `rule`, and where it came from, `revit` (the window), `cli` or `remote` (a tunnel) |
+| `grant` | `none`, `once`, or `task`: a task grant lets a rule answer a destructive decision of the same task and the same document for five minutes. Nothing lasts longer |
+| `document_fingerprint` | The lowercase hex SHA-256 of `title|path` of the document the decision is about; a grant is bound to it |
+| `token_burned` | The single-use token was used, or burned by five failures |
+
+The token hash and the failure count stay in the registry; no client
+reads them.
+
+**Raised by the bridge.** A hold raises a `dialog` decision for its task:
+the message is the question, the buttons the bridge can apply are the
+options, and the hold's length is the time to live. A destructive command
+raises a `destructive` decision and parks its task on `waiting_for_user`
+for `decision_ttl_seconds` (300). A command is destructive when its
+handler carries `IDestructiveCommand` and says so for the request:
+`delete_element`, `execute_raw`, `doc_save_as` with `overwrite`,
+`doc_close` without `save`. A dry run never meets the gate, and a live
+grant lets the command through without a decision. The decision window
+opens on the Revit thread for every decision the bridge raises, with the
+question, the choices and the time left. Closing it is not an answer: the
+close is refused while the decision is pending, and the window closes by
+itself once the decision is answered or expires. While a task is parked,
+the closing guard refuses closing its document, so a hold cannot lose it.
+
+**Answered.** `POST /api/decisions/{id}/decide`:
+
+```json
+{ "choice": "allow_once", "note": "Looked at the diff", "grant": "once" }
+```
+
+`choice` is the id of one of the options. `grant` is optional and
+defaults to none. `"by": "rule"` marks an answer a rule gave, and
+`"channel": "remote"` one that traveled through a tunnel. The caller
+needs the API key or the decision's single-use token, as the bearer of
+the request or in the body as `token`; the token answers that one
+decision once and nothing else. The first answer wins.
+
+| Status | `outcome` | `error_code` | When |
+|---|---|---|---|
+| 200 | `decided` | — | The answer was recorded |
+| 409 | `conflict` | `decision_conflict` | Already decided; the record carries the first choice |
+| 409 | `expired` | `decision_expired` | The time to live passed before the answer |
+| 409 | `cancelled` | `decision_cancelled` | The decision's task was lost |
+| 401 | `token_rejected` | `token_rejected` | The token does not match; the fifth failure burns it |
+| 409 | `token_burned` | `token_burned` | The token was used or burned |
+| 400 | `unknown_choice` | `unknown_choice` | The choice names no option; nothing changed and no token was spent |
+| 403 | `destructive_needs_human` | `destructive_needs_human` | A rule chose a destructive option without a live task grant |
+| 404 | `unknown_decision` | `decision_not_found` | No decision has the id |
+
+A person may always decide a destructive option. A refusal is a choice
+like any other: `decline` ends the task `failed` with
+`outcome: "not_started"` and `error_code: "declined_by_human"`; a
+decision that expires ends it with `error_code: "decision_expired"`. A
+settled dialog decision is applied to its hold at once, so the frame
+leaves and Revit gets the button's code. `POST /api/task/{id}/answer`
+does the same and also records the answer on the hold's decision.
+
+**Listed and waited for.** `GET /api/decisions` lists the newest records
+with `?state=` and `?limit=` (50 by default, 500 at most) and a
+`pending` count. `GET /api/decisions?wait=N` (0 to 60) holds the request
+until a decision is pending and answers the oldest one as `decision` with
+`waited_seconds`, or `decision: null` with `still_waiting: true` after
+the wait: the long poll behind `revit-cli wait --human`.
+`GET /api/decisions/{id}` answers one record.
+
+**Raised by a client.** `POST /api/decisions`:
+
+```json
+{ "kind": "review", "question": "The three new walls are placed. Accept?",
+  "options": [ { "id": "accept", "label": "Accept" }, { "id": "reject", "label": "Reject" } ],
+  "task_id": "abc-123", "run_id": "run-7", "ttl_seconds": 300 }
+```
+
+`task_id`, `run_id`, `ttl_seconds` (1 to 3600, 300 by default) and
+`document_fingerprint` are optional; `kind`, `question` and at least one
+option with distinct non-blank ids and labels are not. An unknown key
+answers 400. The answer is 201 with the record and the `token`, which is
+shown here and nowhere else. The window opens for a client-raised decision
+too, and the notify hook runs.
+
+**Pile-up.** While a decision is pending, `POST /api/execute` refuses a
+write with 409, `error_code: "host_waiting_for_user"` and the decision
+id; reads and dry runs still pass.
+
+**Fingerprint.** `document_fingerprint` is the lowercase hex SHA-256 of
+`title|path`, as `document_info` reports them. A grant is bound to the
+task and the fingerprint, so a grant given for one document never covers
+another, and a Save As changes it, so the grants die with the old name. A
+request may carry `document_fingerprint` to name the document it
+believes it acts on. The gate refuses a destructive command whose
+fingerprint is not the active document's before a person is asked, and
+one whose document changed while its decision was pending after.
+
+**Notify.** `notify_command` runs once for every raised decision, through
+`cmd.exe /c`, with the record (no token hash) on stdin and
+`REVIT_CLI_DECISION_ID`, `REVIT_CLI_DECISION_KIND` and
+`REVIT_CLI_DECISION_STATE` in its environment. It is killed after ten
+seconds and never retried: the window and the long poll are the primary
+channels, so a failed hook costs a notification and nothing else. A hook
+that must not act twice dedupes on the id.
+
+**After a restart.** The registry is in memory and the tasks are gone, so
+a decision whose last journal line is `raised` or `token_burned` gets a
+`cancelled` line when the bridge starts again.
+
+`GET /api/health` carries `pending_decisions` and the oldest pending
+`decision` (`decision_id`, `kind`, `task_id`, `expires_at`), and so does
+every heartbeat. Every event is a `decision_raised`, `decision_decide`,
+`decision_applied` or `destructive_gate` log line.
 
 ## Request Model — `RevitCommandInput`
 
@@ -417,6 +572,7 @@ the task; an applied answer is a `task_answered` line.
 | `expected_document` | `string` | No | — | Title or path the request expects to act on; a mismatch refuses the command before it runs. With `require_expected_document` on, every write must carry it |
 | `dialog_answers` | `object` | No | — | Answers for dialogs the command may raise: `{ "<dialog id or message text>": "<button>" }`, checked before the task is created. A button is a common caption (`ok`, `cancel`, `yes`, `no`, `close`, `retry`, `abort`, `ignore`, `help`, `try again`, `continue`), `commandlink1` to `commandlink4`, or a result code. An unknown button answers 400. The deny list wins over a declared answer, and a destructive button is never declared |
 | `dialog_wait_seconds` | `int` | No | `dialog_wait_seconds` setting (15) | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`. `0` holds nothing, so the dialog goes native at once. A negative value answers 400 |
+| `document_fingerprint` | `string` | No | the active document's | The sha256 of `title|path` of the document the request believes it acts on, 64 lowercase hex characters from `document_info`. A destructive grant given for it covers the request; a grant for another fingerprint does not. A destructive command whose fingerprint is not the active document's is refused before a person is asked. Any other shape answers 400 |
 
 The table above is the complete legal key list. Any other top-level key
 fails the request with 400 and names the key, so a misspelling such as
@@ -441,6 +597,15 @@ fails the request with 400 and names the key, so a misspelling such as
 UNC, `file:///`, POSIX home) is reduced to its last segment, so a file
 name stays readable while directories, user names, and shares drop out.
 The unredacted text is kept in the bridge log under `command_failed`.
+
+A refusal the bridge made before the handler ran carries `outcome:
+"not_started"` and, when a client needs to tell refusals apart, an
+`error_code`: `declined_by_human` when a person declined the command's
+destructive decision, `decision_expired` when nobody answered in time,
+`document_mismatch` when the document changed under a grant or the
+request's `document_fingerprint` named another document, and
+`host_waiting_for_user` for the 409 of a write sent while a person is
+needed. The task's `result` carries the same fields.
 
 A success whose transaction had errors the failure preprocessor resolved
 carries `resolved_failures`, the resolved descriptions, and a message suffix
@@ -500,6 +665,8 @@ noticed the rollback itself and answered an error keeps its own response.
 | `default_timeout_seconds` | `int` | `180` | Command timeout in seconds. A timed-out command reports `status: "timeout"` and keeps running until it returns |
 | `hang_threshold_seconds` | `int` | `60` | Seconds of main-window silence behind a running task before `ui_state` reads `unresponsive`. Advisory only: no task is changed. A value of 0 or less falls back to the default at load |
 | `dialog_wait_seconds` | `int` | `15` | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`. A request's `dialog_wait_seconds` overrides it per command |
+| `decision_ttl_seconds` | `int` | `300` | How long a raised decision waits for an answer when its caller names none; a destructive command parks on a person for this long before it fails `not_started`. A value of 0 or less falls back to the default at load |
+| `notify_command` | `string?` | `null` | A command run once for every raised decision with the record on stdin and `REVIT_CLI_DECISION_ID` in its environment; killed after 10 s, never retried. Empty turns it off |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |

@@ -56,6 +56,19 @@ namespace RevitCliBridge.Dialogs
         }
 
         /// <summary>
+        /// The first common caption that names <paramref name="code"/> in
+        /// the table's order, or null when none does.
+        /// </summary>
+        public static string? CaptionOf(int code)
+        {
+            foreach (var pair in Common)
+            {
+                if (pair.Value == code) return pair.Key;
+            }
+            return null;
+        }
+
+        /// <summary>
         /// The rejection for the dialog keys of a request, or null when
         /// they are accepted. <paramref name="waitSeconds"/> null means the
         /// config default, zero means no hold, and a negative value is

@@ -182,6 +182,20 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Compose_WaitingForUser_ForATaskParkedOnAPersonWithoutADialog()
+        {
+            var tracker = new HostStateTracker();
+            var parked = tracker.Compose(null, "t1", 0, 40, 60_000, "inst-1", T0, taskWaiting: true);
+
+            Assert.Equal(HostUiState.WaitingForUser, parked.UiState);
+            Assert.Null(parked.Dialog);
+            Assert.Equal("t1", parked.ActiveTask);
+            var resumed = tracker.Compose(null, "t1", 0, 40, 60_000, "inst-1", T0.AddSeconds(5));
+            Assert.Equal(HostUiState.Running, resumed.UiState);
+            Assert.Equal(T0.AddSeconds(5), resumed.Since);
+        }
+
+        [Fact]
         public void Compose_RespectsTheHangThresholdItIsGiven()
         {
             var tracker = new HostStateTracker();

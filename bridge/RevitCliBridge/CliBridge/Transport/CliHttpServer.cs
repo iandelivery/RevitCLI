@@ -16,6 +16,7 @@ using RevitCliBridge.Models;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Discovery;
 using RevitCliBridge.Dialogs;
+using RevitCliBridge.Decisions;
 using RevitCliBridge.Hosting;
 using RevitCliBridge.Host;
 
@@ -169,16 +170,23 @@ namespace RevitCliBridge.Transport
                     var authHeader = request.Headers["Authorization"];
                     if (!CliBridgeConfigLoader.ValidateToken(authHeader))
                     {
-                        CliLogger.Warn("auth_rejected",
-                            ("request_id", requestId), ("path", path));
-                        response.StatusCode = 401;
-                        response.AddHeader("WWW-Authenticate", "Bearer");
-                        await HttpIo.WriteJsonResponseAsync(response, new
+                        bool tokenPath = AuthPolicy.AcceptsDecisionToken(path, request.HttpMethod)
+                            && !string.IsNullOrWhiteSpace(authHeader);
+                        if (!tokenPath)
                         {
-                            error = "Unauthorized. Provide 'Authorization: Bearer <api_key>' header.",
-                            auth_enabled = CliBridgeConfigLoader.IsAuthEnabled
-                        });
-                        return;
+                            CliLogger.Warn("auth_rejected",
+                                ("request_id", requestId), ("path", path));
+                            response.StatusCode = 401;
+                            response.AddHeader("WWW-Authenticate", "Bearer");
+                            await HttpIo.WriteJsonResponseAsync(response, new
+                            {
+                                error = "Unauthorized. Provide 'Authorization: Bearer <api_key>' header.",
+                                auth_enabled = CliBridgeConfigLoader.IsAuthEnabled
+                            });
+                            return;
+                        }
+                        CliLogger.Info("auth_decision_token",
+                            ("request_id", requestId), ("path", path));
                     }
                 }
 
@@ -219,6 +227,25 @@ namespace RevitCliBridge.Transport
                 {
                     var taskId = path.Substring("/api/task/".Length);
                     await HandleCliTaskStatusRequestAsync(taskId, request, response);
+                }
+                else if (path == "/api/decisions" && request.HttpMethod == "POST")
+                {
+                    await HandleDecisionRaiseRequestAsync(request, response);
+                }
+                else if (path == "/api/decisions" && request.HttpMethod == "GET")
+                {
+                    await HandleDecisionsRequestAsync(request, response);
+                }
+                else if (path.StartsWith("/api/decisions/") && path.EndsWith("/decide") && request.HttpMethod == "POST")
+                {
+                    int idLength = path.Length - "/api/decisions/".Length - "/decide".Length;
+                    var decisionId = idLength > 0 ? path.Substring("/api/decisions/".Length, idLength) : string.Empty;
+                    await HandleDecisionDecideRequestAsync(decisionId, request, response);
+                }
+                else if (path.StartsWith("/api/decisions/") && request.HttpMethod == "GET")
+                {
+                    var decisionId = path.Substring("/api/decisions/".Length);
+                    await HandleDecisionRequestAsync(decisionId, response);
                 }
                 else if (path == "/api/failures" && request.HttpMethod == "GET")
                 {
@@ -372,6 +399,21 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
+            if (input.FingerprintError() is string fingerprintError)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, fingerprintError));
+                return;
+            }
+
+            if (RefusedWhileWaiting(input, out var pendingDecision))
+            {
+                response.StatusCode = 409;
+                await HttpIo.WriteJsonResponseAsync(response, WaitingRefusal(input, pendingDecision!).ToJson());
+                return;
+            }
+
             bool asyncMode = input.Async ?? false;
 
             var config = CliBridgeConfigLoader.Config;
@@ -417,7 +459,8 @@ namespace RevitCliBridge.Transport
                 Units = input.Units,
                 ExpectedDocument = input.ExpectedDocument,
                 DialogAnswers = input.DialogAnswers,
-                DialogWaitSeconds = input.DialogWaitSeconds
+                DialogWaitSeconds = input.DialogWaitSeconds,
+                Fingerprint = input.Fingerprint
             };
 
             TaskRegistry.CommandQueue.Enqueue(queuedCommand);
@@ -539,6 +582,7 @@ namespace RevitCliBridge.Transport
             {
                 DialogButtonTable.TryCode(chosen, out int code);
                 CliLogger.Info("task_answered", ("task_id", taskId), ("button", chosen), ("code", code));
+                CliBridgeStateManager.Decisions?.RecordAnswer(taskId, DialogButtonTable.CaptionOf(code) ?? chosen);
                 var answered = BuildTaskStatusPayload(task);
                 answered["answered"] = true;
                 answered["button"] = chosen;
@@ -576,6 +620,311 @@ namespace RevitCliBridge.Transport
 
             await WriteTaskStatusAsync(task, request, response);
         }
+
+        /// <summary>
+        /// True when a person is needed and <paramref name="input"/> is a
+        /// write, so the request is refused instead of queued behind the
+        /// decision. A dry run and a read-only command still pass. The
+        /// pending decision comes back through <paramref name="pending"/>.
+        /// </summary>
+        internal static bool RefusedWhileWaiting(RevitCommandInput input, out DecisionRecord? pending)
+        {
+            pending = LiveRegistry()?.FirstPending();
+            if (pending is null || input.DryRun) return false;
+            return CommandRouter.GetHandler(input.Command) is not IReadOnlyCommand;
+        }
+
+        /// <summary>
+        /// The 409 of a write refused while a person is needed.
+        /// </summary>
+        internal static CommandResponse WaitingRefusal(RevitCommandInput input, DecisionRecord pending)
+        {
+            var response = CommandResponse.Error(input.TaskId,
+                $"A person is needed for decision '{pending.DecisionId}' ({pending.Kind.ToWire()}) before another write runs. " +
+                "Answer it with POST /api/decisions/{id}/decide or wait for it.");
+            response.Outcome = CommandResponse.OutcomeNotStarted;
+            response.ErrorCode = DecisionHttp.WaitingForUser;
+            return response;
+        }
+
+        /// <summary>
+        /// The pending decision a health or heartbeat payload names, or
+        /// null when nobody is needed: the oldest pending decision's id,
+        /// kind, task and expiry.
+        /// </summary>
+        internal static object? DecisionSummary()
+        {
+            var registry = LiveRegistry();
+            var first = registry?.FirstPending();
+            return first is null ? null : new
+            {
+                decision_id = first.DecisionId,
+                kind = first.Kind.ToWire(),
+                task_id = first.TaskId,
+                expires_at = first.ExpiresAt.ToString("o")
+            };
+        }
+
+        /// <summary>
+        /// How many decisions wait for a person, or 0 while the bridge is
+        /// stopping.
+        /// </summary>
+        internal static int PendingDecisions() => LiveRegistry()?.PendingCount() ?? 0;
+
+        /// <summary>
+        /// The registry with its expired records marked, or null while the
+        /// bridge is stopping.
+        /// </summary>
+        private static DecisionRegistry? LiveRegistry()
+        {
+            var registry = CliBridgeStateManager.Decisions?.Registry;
+            registry?.Expire();
+            return registry;
+        }
+
+        /// <summary>
+        /// POST /api/decisions — raises a decision. 201 with the record and
+        /// the single-use token, which is shown here and nowhere else. The
+        /// window opens on the Revit thread and the notify hook runs. 400
+        /// for a body that names no kind, question or option, an unknown
+        /// key, a time to live outside 1 to 3600 seconds, or a fingerprint
+        /// that is not a sha256.
+        /// </summary>
+        private async Task HandleDecisionRaiseRequestAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            string body = await HttpIo.ReadRequestBodyAsync(request, response);
+            if (string.IsNullOrEmpty(body) && response.StatusCode == 413) return;
+
+            DecisionRaiseRequest? raise;
+            try
+            {
+                raise = JsonConvert.DeserializeObject<DecisionRaiseRequest>(body);
+            }
+            catch (Exception ex)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = $"Invalid JSON: {ex.Message}" });
+                return;
+            }
+            if (raise is null)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "Invalid request: the body must be a JSON object." });
+                return;
+            }
+            if (raise.Error() is string error)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new { error, task_id = raise.TaskId });
+                return;
+            }
+            var host = CliBridgeStateManager.Decisions;
+            if (host is null)
+            {
+                response.StatusCode = 503;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "The bridge is stopping; no decision can be raised." });
+                return;
+            }
+
+            DecisionEnums.Parse(raise.Kind, out DecisionKind kind);
+            var ttl = raise.TtlSeconds is int seconds ? TimeSpan.FromSeconds(seconds) : DecisionRegistry.DefaultTtl;
+            var (record, token) = host.Raise(kind, raise.TaskId, raise.RunId, raise.Question.Trim(), raise.Options!,
+                ttl, raise.DocumentFingerprint, window: true, answered: host.ApplyAnswer);
+            response.StatusCode = 201;
+            await HttpIo.WriteJsonResponseAsync(response, new
+            {
+                decision = DecisionHttp.PublicPayload(record),
+                token,
+                hint = "The token answers this one decision once, through POST /api/decisions/{id}/decide, and is not shown again."
+            });
+        }
+
+        /// <summary>
+        /// POST /api/decisions/{id}/decide — folds one answer into the
+        /// decision. The caller needs the API key or the decision's
+        /// single-use token, as the bearer of the request or in the body.
+        /// 200 decided; 409 for a decision already decided, expired or
+        /// cancelled, with the recorded choice; 401 for a rejected token;
+        /// 400 for a choice that is not an option; 403 for a rule that
+        /// chose a destructive option without a grant; 404 unknown id. A
+        /// decided dialog decision is applied to its hold at once.
+        /// </summary>
+        private async Task HandleDecisionDecideRequestAsync(string decisionId, HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var host = CliBridgeStateManager.Decisions;
+            if (host is null)
+            {
+                response.StatusCode = 503;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "The bridge is stopping; no decision can be answered." });
+                return;
+            }
+
+            string body = await HttpIo.ReadRequestBodyAsync(request, response);
+            if (string.IsNullOrEmpty(body) && response.StatusCode == 413) return;
+            string? bearer = BearerOf(request.Headers["Authorization"]);
+            var (parsed, token, error) = DecisionHttp.ParseDecide(body, CliBridgeConfigLoader.ValidateToken(bearer) ? null : bearer);
+            if (error is not null || parsed is null)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new { error });
+                return;
+            }
+
+            DecisionEnums.Parse(parsed.By, out DecidedBy by);
+            DecisionEnums.Parse(parsed.Channel, out Channel channel);
+            DecisionEnums.Parse(parsed.Grant, out DecisionGrant grant);
+            host.Registry.Expire();
+            var outcome = host.Registry.Decide(decisionId, parsed.Choice, parsed.Note, by, channel, grant, token);
+            var record = host.Registry.Get(decisionId);
+            CliLogger.Info("decision_decide",
+                ("decision_id", decisionId), ("outcome", outcome.ToString().ToLowerInvariant()),
+                ("choice", record?.Choice ?? "-"), ("decided_by", record?.DecidedBy?.ToWire() ?? "-"),
+                ("channel", record?.Channel?.ToWire() ?? "-"), ("grant", record?.Grant.ToWire() ?? "-"));
+            if (outcome == DecideOutcome.Decided && record is not null) host.ApplyAnswer(record);
+
+            response.StatusCode = DecisionHttp.StatusOf(outcome);
+            if (outcome == DecideOutcome.TokenRejected) response.AddHeader("WWW-Authenticate", "Bearer");
+            var payload = new Dictionary<string, object?>
+            {
+                ["outcome"] = OutcomeWire(outcome),
+                ["decision"] = record is null ? null : DecisionHttp.PublicPayload(record)
+            };
+            if (outcome != DecideOutcome.Decided)
+            {
+                payload["error_code"] = DecisionHttp.ErrorCodeOf(outcome);
+                payload["error"] = DescribeDecide(outcome, decisionId, record);
+            }
+            await HttpIo.WriteJsonResponseAsync(response, payload);
+        }
+
+        /// <summary>
+        /// GET /api/decisions — the newest records, newest first, at most
+        /// <c>?limit=</c> (50 by default, 500 at most) and only those in
+        /// <c>?state=</c> when given. With <c>?wait=N</c>, 0 to
+        /// <see cref="MaxTaskWaitSeconds"/>, the HTTP thread waits until a
+        /// decision is pending and answers the oldest one, or
+        /// <c>decision: null</c> with <c>still_waiting: true</c> after the
+        /// wait. GET /api/decisions/{id} answers one record, 404 unknown.
+        /// </summary>
+        private async Task HandleDecisionsRequestAsync(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            var host = CliBridgeStateManager.Decisions;
+            if (host is null)
+            {
+                response.StatusCode = 503;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "The bridge is stopping; no decision can be read." });
+                return;
+            }
+
+            string? rawWait = request.QueryString["wait"];
+            if (rawWait is null)
+            {
+                DecisionState? state = null;
+                if (request.QueryString["state"] is string stateText)
+                {
+                    if (!DecisionEnums.Parse(stateText, out DecisionState parsedState))
+                    {
+                        response.StatusCode = 400;
+                        await HttpIo.WriteJsonResponseAsync(response, new { error = "Invalid request: state must be pending, decided, expired or cancelled." });
+                        return;
+                    }
+                    state = parsedState;
+                }
+                int limit = DecisionJournal.DefaultLimit;
+                if (request.QueryString["limit"] is string rawLimit
+                    && (!int.TryParse(rawLimit, out limit) || limit < 1 || limit > 500))
+                {
+                    response.StatusCode = 400;
+                    await HttpIo.WriteJsonResponseAsync(response, new { error = "Invalid request: limit must be an integer from 1 to 500." });
+                    return;
+                }
+                host.Registry.Expire();
+                var records = host.Registry.List(state, limit).Select(DecisionHttp.PublicPayload).ToList();
+                await HttpIo.WriteJsonResponseAsync(response, new
+                {
+                    decisions = records,
+                    count = records.Count,
+                    pending = host.Registry.PendingCount()
+                });
+                return;
+            }
+
+            if (!int.TryParse(rawWait, out int waitSeconds))
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response, new
+                {
+                    error = $"Invalid request: wait must be an integer from 0 to {MaxTaskWaitSeconds}."
+                });
+                return;
+            }
+            waitSeconds = Math.Max(0, Math.Min(MaxTaskWaitSeconds, waitSeconds));
+            var sw = Stopwatch.StartNew();
+            await host.Registry.WaitForPending(TimeSpan.FromSeconds(waitSeconds));
+            host.Registry.Expire();
+            var first = host.Registry.FirstPending();
+            var payload = new Dictionary<string, object?>
+            {
+                ["decision"] = first is null ? null : DecisionHttp.PublicPayload(first),
+                ["waited_seconds"] = Math.Round(sw.Elapsed.TotalSeconds, 1)
+            };
+            if (first is null) payload["still_waiting"] = true;
+            await HttpIo.WriteJsonResponseAsync(response, payload);
+        }
+
+        private async Task HandleDecisionRequestAsync(string decisionId, HttpListenerResponse response)
+        {
+            var host = CliBridgeStateManager.Decisions;
+            if (host is null)
+            {
+                response.StatusCode = 503;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = "The bridge is stopping; no decision can be read." });
+                return;
+            }
+            var record = host.Registry.Get(decisionId);
+            if (record is null)
+            {
+                response.StatusCode = 404;
+                await HttpIo.WriteJsonResponseAsync(response, new { error = $"No decision has the id '{decisionId}'." });
+                return;
+            }
+            await HttpIo.WriteJsonResponseAsync(response, DecisionHttp.PublicPayload(record));
+        }
+
+        private static string? BearerOf(string? header)
+        {
+            if (string.IsNullOrWhiteSpace(header)) return null;
+            string text = header!.Trim();
+            if (text.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) text = text.Substring("Bearer ".Length).Trim();
+            return text.Length == 0 ? null : text;
+        }
+
+        private static string OutcomeWire(DecideOutcome outcome) => outcome switch
+        {
+            DecideOutcome.Decided => "decided",
+            DecideOutcome.Conflict => "conflict",
+            DecideOutcome.Expired => "expired",
+            DecideOutcome.Cancelled => "cancelled",
+            DecideOutcome.UnknownDecision => "unknown_decision",
+            DecideOutcome.UnknownChoice => "unknown_choice",
+            DecideOutcome.TokenRejected => "token_rejected",
+            DecideOutcome.TokenBurned => "token_burned",
+            DecideOutcome.DestructiveNeedsHuman => "destructive_needs_human",
+            _ => outcome.ToString().ToLowerInvariant()
+        };
+
+        private static string DescribeDecide(DecideOutcome outcome, string decisionId, DecisionRecord? record) => outcome switch
+        {
+            DecideOutcome.Conflict => $"Decision '{decisionId}' was already answered with '{record?.Choice}'. The first answer stands.",
+            DecideOutcome.Expired => $"Decision '{decisionId}' expired before the answer arrived.",
+            DecideOutcome.Cancelled => $"Decision '{decisionId}' was cancelled with its task.",
+            DecideOutcome.UnknownDecision => $"No decision has the id '{decisionId}'.",
+            DecideOutcome.UnknownChoice => "The choice is not one of the decision's options; nothing changed.",
+            DecideOutcome.TokenRejected => "The token does not match this decision. Five failures burn it.",
+            DecideOutcome.TokenBurned => "The token was already used or burned.",
+            DecideOutcome.DestructiveNeedsHuman => "A rule may not choose a destructive option without a live task grant; a person decides.",
+            _ => $"The answer was refused: {outcome}."
+        };
 
         private static string TaskRetentionHint() =>
             $"Finished tasks are kept for {CliBridgeConfigLoader.Config.TaskRetentionSeconds} seconds; " +
@@ -746,7 +1095,9 @@ namespace RevitCliBridge.Transport
                 status = "ok",
                 timestamp = DateTime.Now.ToString("o"),
                 read_only = CliBridgeConfigLoader.Config.ReadOnly,
-                host = HostPayload()
+                host = HostPayload(),
+                pending_decisions = PendingDecisions(),
+                decision = DecisionSummary()
             };
             await HttpIo.WriteJsonResponseAsync(response, health);
         }

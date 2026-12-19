@@ -157,6 +157,49 @@ tells the gate which command runs, so a dialog finds its declared answers.
 The ladder and its rules are in
 [api-reference.md](api-reference.md#dialogs--the-ladder).
 
+### Decisions
+
+**Files**: `CliBridge/Decisions/DecisionRecord.cs`, `DecisionToken.cs`, `DecisionJournal.cs`, `DecisionRegistry.cs`, `DecisionHttp.cs`, `DecisionGate.cs`, `DecisionWait.cs`, `DecisionWindow.cs`, `DecisionNotifier.cs`, `CliBridge/Hosting/DecisionHost.cs`
+
+`DecisionRegistry` is pure and owns the records: it raises a decision
+with a single-use token, folds the first answer in and refuses the later
+ones by outcome, burns a token after five failures, binds a task grant to
+the task and the document fingerprint for five minutes, expires and
+cancels, answers the pending count and the oldest pending decision, and
+wakes a long poll on every raise. `DecisionJournal` appends one line per
+event under a named mutex; `DecisionToken` hashes the token so the
+registry never stores it. `DecisionHttp` maps every outcome to a status
+and an error code, strips the token hash from the record a client reads,
+and validates the raise and decide bodies. `DecisionGate` is the
+destructive gate's pure core: it raises the decision with allow once,
+allow for this task and decline, parks and resumes the task through
+callbacks and reads the settled record through an injected wait.
+`DecisionWait` pushes a dispatcher frame on the UI thread until the
+decision settles; `DecisionWindow` is the modeless window that shows the
+question and the choices, answers through the registry on channel revit,
+refuses a close while the decision is pending and closes by itself once
+it is settled. `DecisionNotifier` spawns the configured hook with the
+record on stdin and kills it after ten seconds. `DecisionHost`, in
+Hosting, owns the registry for the running bridge: it raises, announces,
+shows the window, applies a settled dialog decision to its hold and
+closes the windows when the bridge stops. The wire contract is in
+[api-reference.md](api-reference.md#decisions--what-a-person-owes).
+
+`CommandRouter` asks the gate before a handler that carries
+`IDestructiveCommand` and says the request is destructive; the four
+handlers and the refusal codes are listed in the reference. The
+architecture tests keep the gate honest: no handler calls another
+handler's `Handle` directly, and every write handler is either
+destructive or listed safe with its reason.
+
+### DocumentClosingGuard
+
+**File**: `CliBridge/Tasks/DocumentClosingGuard.cs`
+
+Refuses closing the document a parked or running command recorded as
+its document, so a hold cannot lose its document while it waits for a
+person. `BridgeApp` forwards `DocumentClosing` to it.
+
 ## CliFailurePreprocessor — Transaction Safety
 
 **File**: `CliBridge/Handlers/CliFailurePreprocessor.cs`
