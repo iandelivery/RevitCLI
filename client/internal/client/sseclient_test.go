@@ -197,3 +197,38 @@ func TestHandleLegacyResponse_ServerErrorStillExitsCommandFail(t *testing.T) {
 		t.Fatalf("expected exit code %d for a 500, got %d", ExitCommandFail, code)
 	}
 }
+
+func TestHandleSSEEvent_RecordsTheTaskFacts(t *testing.T) {
+	c := NewSseClient("http://localhost:1")
+	last := -1
+	captureStderr(t, func() { c.handleSSEEvent("accepted", `{"task_id":"t1","status":"pending"}`, &last) })
+	if c.LastTaskID != "t1" || c.LastStatus != "" {
+		t.Fatalf("after accepted = %+v", c)
+	}
+	captureStderr(t, func() {
+		if _, done := c.handleSSEEvent("failed", `{"task_id":"t1","status":"timeout","result":{"status":"error","message":"Revit API execution timed out.","outcome":"unknown","receipt":{"document_title":"A.rvt","created":[],"deleted":[],"modified":[]}}}`, &last); !done {
+			t.Fatal("failed frame is not terminal")
+		}
+	})
+	if c.LastStatus != "timeout" || c.LastOutcome != "unknown" || !c.LastReceiptPresent || !c.LastReceiptEmpty || c.LastDocumentTitle != "A.rvt" {
+		t.Fatalf("after the terminal frame = %+v", c)
+	}
+
+	c.handleSSEEvent("completed", `{"task_id":"t2","status":"completed","result":{"status":"success","error_code":"document_mismatch"}}`, &last)
+	if c.LastTaskID != "t2" || c.LastStatus != "completed" || c.LastErrorCode != "document_mismatch" {
+		t.Fatalf("after completed = %+v", c)
+	}
+}
+
+func TestHandleLegacyResponse_RecordsTheTaskFacts(t *testing.T) {
+	resp := newLegacyResponse(t, 200, `{"task_id":"t1","status":"failed","outcome":"rolled_back","result":{"status":"error","message":"nope"}}`)
+	c := NewSseClient("http://localhost:1")
+	captureStdout(t, func() {
+		if code, err := c.handleLegacyResponse(resp); err != nil || code != ExitCommandFail {
+			t.Fatalf("handleLegacyResponse = %d, %v", code, err)
+		}
+	})
+	if c.LastTaskID != "t1" || c.LastStatus != "failed" || c.LastOutcome != "rolled_back" || c.LastReceiptPresent {
+		t.Fatalf("facts = %+v", c)
+	}
+}

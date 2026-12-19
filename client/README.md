@@ -144,11 +144,13 @@ If only one Revit instance is running, it is auto-selected. If multiple instance
 | `--timeout <seconds>` | bridge default | Per-command budget sent as `timeout_seconds`. Without the flag nothing is sent and the bridge applies its `default_timeout_seconds` (180 unless configured; the client then waits that long, or 120 s for a bridge that publishes none). Reports `timeout`; cannot stop the command |
 | `--no-wait` | off | Submit, print `task_id`, exit 0; poll later with `task -ti <id> --wait 30` |
 | `--request-id <id>` | random | Stable retry key; the bridge returns the existing task on a repeat |
+| `--fingerprint <key>` | — | Derive the request id from the key, the command name, its canonical parameters and its top-level request fields such as `--units` (SHA-256, 8 hex chars), so a re-run of the same logical step replays the bridge's task while a changed request runs anew. Conflicts with `--request-id` (exit 1) |
+| `--run <id>` | — | Journal every execute to `<data dir>/runs/<id>.jsonl`: one line when the step is sent (request id, parameters, units, top-level request fields, document, bridge instance) and one when the bridge answers it (task id, status, outcome, exit code). A client killed mid-step leaves the sent line, so `run resume` and `run continue` still find the step by its request id |
 | `--units <kind=unit \| project>` | canonical | Request units for the invocation, repeatable (`--units length=ft`); see [Units](#units) |
 | `--expect-document <title or full path>` | — | Refuse the command with exit 4 unless the active document's title or full path matches (`document_info` reports both); the file name alone (`model.rvt`) is neither |
 | `--help`, `-h` | — | Show help (dynamic commands answer from their schema) |
 
-Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out, `4` command failed. stdout carries the result JSON only; progress, `task_id`, errors, and a `has_more: true. Run again with --offset <n> …` notice on a cut page go to stderr.
+Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out and the command still runs, `4` command failed, rolled back or an unknown write, `5` waiting for a human, `6` not started (resend with a new request id), `7` host unresponsive. After a command exits 2, 3 or 4 the client prints one stderr line, `next_action: <do> | <command>`, naming the one next step; `revit-cli next` answers the same for a task or the host. stdout carries the result JSON only; progress, `task_id`, errors, and a `has_more: true. Run again with --offset <n> …` notice on a cut page go to stderr.
 
 Server-side config is read from `.config/cli_bridge_setting.json`. The client also reads instance registry files from the revit-cli data directory (see cascading strategy below) for auto-discovery.
 
@@ -162,6 +164,11 @@ Server-side config is read from `.config/cli_bridge_setting.json`. The client al
 | `status` | Show bridge server status |
 | `health` | Health check |
 | `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome. After the body, one stderr line explains `late_outcome` or `still_waiting` |
+| `task answer <id> --button <b>` | Answer the dialog a task holds open (`ok`, `cancel`, `yes`, `no`, `close`, `commandlink1`…`4`, or a result code). 200 exits 0, 400 and 404 exit 1, 409 (no hold, or an answer already held) exits 5, 401 and 503 exit 2 |
+| `next [--task <id> \| --request-id <id>]` | Print `{exit_code, next_action: {do, run}, facts}` for the host, a task and the oldest pending decision, and exit with that code. Without a task it judges the host alone |
+| `decide <id> <choice> [--note <text>] [--grant once\|task] [--token]` | Answer a pending decision through `POST /api/decisions/{id}/decide`. `--token` sends `REVIT_CLI_DECISION_TOKEN` as the bearer instead of the API key. 200 exits 0, 400 and 404 exit 1, 401 and 503 exit 2, 403 (a rule without a grant) and 409 (already decided, expired, cancelled) exit 5 |
+| `wait --human [--wait <seconds>]` | Long-poll `GET /api/decisions` until the first pending decision (exit 5, decision printed) or `--wait` seconds pass (exit 0, `still_waiting: true`). Default 300. Without `--human`: usage error |
+| `run <journal\|resume\|continue> <run_id>` | `journal` prints the run journal; `resume` is read-only and names the next step with the table's exit code (2 when the bridge cannot be asked; finished steps skipped, not started steps resent with a new request id, unknown writes read back, steps from an earlier bridge instance lost); `continue` resends from there with the recorded parameters, units and request fields, `expected_document` set to the recorded document, and stops at the first step that needs the agent |
 | `failures [--since <rfc3339>] [--command <name>] [-c <name>] [--outcome <value>] [--limit <n>] [-l <n>] [--json] [-j]` | List journaled command failures, newest first. A record exists for each command that warned, resolved a failure, rolled back, threw or answered with an error. `--since` takes an RFC 3339 timestamp with a UTC offset, `--limit` is 1 to 500, `--json` prints the envelope |
 | `commands [--refresh]` | List all commands (with local cache) |
 | `schema <name>` | Show command parameter details |
@@ -220,7 +227,8 @@ revit-cli.exe execute_raw --lang csharp --code "return doc.Title;"
 
 The CLI client mirrors the C# `RevitCliClient` architecture:
 
-- **Built-in commands** (16) — always available without server contact
+- **Built-in commands** (20) — always available without server contact
+- **The agent contract** — one table in `internal/client/nextaction` maps the facts of the host, a task and the pending decisions to the one next action and its exit code; `next` and the `next_action:` stderr line both answer from it (see [ARCHITECTURE.md](ARCHITECTURE.md#10-the-agent-contract))
 - **Instance discovery** — reads registry files from the revit-cli data directory (resolved via cascading strategy)
 - **Lazy schema discovery** — schema fetched only when a non-built-in command is invoked; dynamic commands answer `--help` from the schema, and unknown names get "Did you mean" suggestions (offline via the stale cache)
 - **Local cache** — schema cached with 30-min TTL, stale fallback on network error

@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"revit-cli/internal/abstractions"
+	"revit-cli/internal/client"
 	"revit-cli/internal/client/auth"
 )
 
@@ -133,7 +134,8 @@ func (h HealthHandler) Handle(ctx context.Context, args []string, send abstracti
 // TaskHandler queries task status. With a task ID, fetches a single task;
 // with --request-id, the task that carries that request ID; with neither,
 // lists recent tasks. --wait <seconds> holds a single-task request open
-// until the task's next outcome or the wait ends. Mirrors C#
+// until the task's next outcome or the wait ends. `task answer <id>
+// --button <b>` answers the dialog a task holds open. Mirrors C#
 // RevitCliClient.BuiltIn.TaskHandler.
 type TaskHandler struct {
 	BaseURL string
@@ -145,8 +147,8 @@ const taskWaitMaxSeconds = 60
 func (h TaskHandler) Metadata() abstractions.CommandMetadata {
 	return abstractions.CommandMetadata{
 		Name:        "task",
-		Description: "Query task status",
-		Usage:       "task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json]",
+		Description: "Query task status or answer a held dialog",
+		Usage:       "task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json] | task answer <id> --button <b>",
 		Category:    abstractions.CategorySystem,
 		Examples: []string{
 			"revit-cli.exe task",
@@ -154,11 +156,15 @@ func (h TaskHandler) Metadata() abstractions.CommandMetadata {
 			"revit-cli.exe task -ti abc123 --wait 30",
 			"revit-cli.exe task --request-id req-7",
 			"revit-cli.exe task -ti abc123 --json",
+			"revit-cli.exe task answer abc123 --button close",
 		},
 	}
 }
 
 func (h TaskHandler) Handle(ctx context.Context, args []string, send abstractions.SendCommandFunc) int {
+	if name, rest := abstractions.FirstPositional(args); name == "answer" {
+		return h.answer(ctx, rest)
+	}
 	path, err := taskPath(args)
 	if err != nil {
 		printErr("Error: " + err.Error())
@@ -172,6 +178,54 @@ func (h TaskHandler) Handle(ctx context.Context, args []string, send abstraction
 	fmt.Println(out)
 	printTaskHint(os.Stderr, out)
 	return code
+}
+
+// answer posts the button that answers the dialog a task holds open:
+// POST /api/task/{id}/answer with {"button": ...}. 200 answered, 400 an
+// unknown button or a body without one, 404 an unknown task, 409 a task
+// that holds no dialog or already holds an answer, 401 and 503 the
+// contract's exit 2 for a refused key or a bridge that is stopping.
+func (h TaskHandler) answer(ctx context.Context, rest []string) int {
+	id := taskIDBefore(rest, "--button")
+	button, hasButton := abstractions.FindArg(rest, "--button")
+	if id == "" || !hasButton || button == "" {
+		printErr("Error: task answer needs a task id and --button <b>: revit-cli task answer <id> --button ok")
+		return 1
+	}
+	body, status, err := postJSON(ctx, h.Client, h.BaseURL, "/api/task/"+url.PathEscape(id)+"/answer", map[string]string{"button": button}, "")
+	if err != nil {
+		printErr(fmt.Sprintf("Cannot answer task %s: %v", id, err))
+		return client.ExitConnect
+	}
+	printPretty(body)
+	switch status {
+	case http.StatusOK:
+		return 0
+	case http.StatusBadRequest, http.StatusNotFound:
+		return 1
+	case http.StatusConflict:
+		return 5
+	case http.StatusUnauthorized, http.StatusServiceUnavailable:
+		return client.ExitConnect
+	}
+	return 4
+}
+
+// taskIDBefore returns the first positional token of args that is not a
+// flag and not the value of skip, a flag that takes one.
+func taskIDBefore(args []string, skip string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == skip {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return a
+	}
+	return ""
 }
 
 func taskPath(args []string) (string, error) {

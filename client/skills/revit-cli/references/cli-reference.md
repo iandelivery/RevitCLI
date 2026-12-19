@@ -11,6 +11,9 @@ revit-cli.exe [--url <url> | --pid <pid> | --revit <version>] <command> [argumen
 - `--url <url>` — talk to an explicit bridge URL
 - `--pid <pid>` — target a specific Revit process (e.g. `--pid 5678`)
 - `--revit <version>` — target a Revit version (e.g. `--revit 2022`)
+- `--timeout <seconds>`, `--no-wait`, `--request-id <id>`, `--units <spec>`, `--expect-document <title or path>` — execution flags, see the SKILL.md section on exit codes
+- `--fingerprint <key>` — derive `X-Request-Id` from the key, the command name, the canonical JSON of its parameters and of its top-level request fields such as `units`, `expected_document` or a raw payload's `dry_run` (SHA-256 hex, 8 characters, the length the bridge mints). Re-running the same step replays the bridge's task; a changed request runs anew. Conflicts with `--request-id`: exit 1
+- `--run <id>` — journal every execute to `%LOCALAPPDATA%\revit-cli\runs\<id>.jsonl`: one line when the step is sent (timestamp, run id, step number, command, parameters, units, top-level request fields, request id, write, document title, bridge instance id) and one with the same step number when the bridge answers (task id, status, outcome, exit code). A client killed mid-step leaves the sent line. The run id is 1 to 64 letters, digits, dots, underscores or dashes
 
 Instance registry files are stored under `%AppData%\revit-cli\instances\`, one JSON per running Revit (`revit-<year>-<pid>.json`).
 
@@ -24,6 +27,13 @@ Instance registry files are stored under `%AppData%\revit-cli\instances\`, one J
 | `status` | Show bridge server status |
 | `health` | Health check |
 | `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome |
+| `task answer <id> --button <b>` | Answer the dialog a task holds open: `ok`, `cancel`, `yes`, `no`, `close`, `abort`, `retry`, `ignore`, `help`, `try again`, `continue`, `commandlink1`…`commandlink4`, or a result code. 200 exits 0; 400 (unknown button) and 404 exit 1; 409 (no hold, or an answer already held) exits 5; 401 and 503 exit 2 |
+| `next [--task <id> \| --request-id <id>]` | The one next action for the host, a task and the oldest pending decision, printed as `{exit_code, next_action: {do, run}, facts}`; exits with that code. Without a task it judges the host alone |
+| `decide <id> <choice> [--note <text>] [--grant once\|task] [--token]` | Answer a pending decision (`POST /api/decisions/{id}/decide`). `--token` sends the decision's single-use token from the environment variable `REVIT_CLI_DECISION_TOKEN` as the bearer instead of the API key; the token never appears in an argument. 200 exits 0; 400 (choice not an option) and 404 exit 1; 401 (token rejected) and 503 exit 2; 403 (a rule without a grant) and 409 (already decided, expired, cancelled) exit 5 |
+| `wait --human [--wait <seconds>]` | Long-poll `GET /api/decisions?wait=N` (N from `--wait`, default 300, in spans of at most 60) for the first pending decision. The decision is printed and the command exits 5; when the wait passes with none, `still_waiting: true` and exit 0. Without `--human`: usage error, exit 1 |
+| `run journal <run_id>` | Print the run journal |
+| `run resume <run_id>` | Read-only. Asks the bridge for every open step, a step with only its sent line by request id: finished steps are `done` (a `late_outcome` of `completed` or `failed` counts as finished), steps the bridge never started are `resend` with a new request id, an unknown write is `read_back`, a step from an earlier `bridge_instance_id` is `lost`. Prints the plan and the next step, exits with the table's code, or 2 when the bridge cannot be asked |
+| `run continue <run_id>` | Executes from the next step: resends in order with the new request id, the recorded parameters, units and request fields, and the recorded document as `expected_document` (a closed document fails with `document_mismatch` instead of running on another model), stops at the first step that needs the agent or fails |
 | `failures [--since <rfc3339>] [--command <name> \| -c <name>] [--outcome <value>] [--limit <n> \| -l <n>] [--json \| -j]` | List journaled command failures, newest first. A record exists for each command that warned, resolved a failure, rolled back, threw or answered with an error. `--since` takes an RFC 3339 timestamp with a UTC offset, `--outcome` is `committed`, `rolled_back`, `dry_run` or `failed`, `--limit` is 1 to 500. A bad `--limit` or an offset-less `--since` fails before any request. The default output is a table (TIME, OUTCOME, COMMAND, TASK_ID, TEXT). `--json` prints the envelope |
 | `commands [--refresh]` | List all commands (with local cache) |
 | `schema <name>` | Show command parameter details |
@@ -34,6 +44,36 @@ Instance registry files are stored under `%AppData%\revit-cli\instances\`, one J
 | `skill <install\|show\|update\|uninstall>` | Install and manage the AI agent skill (SKILL.md); see the Skill Installation section in SKILL.md |
 
 Beyond these, the bridge exposes **70+ high-level commands** (walls/doors/windows, cable trays, ducts, pipes, element queries, parameter modification, view export, document management). The full set is only discoverable at runtime via `commands`.
+
+## Exit Codes and the Next Action
+
+Exit codes: `0` success, `1` usage, `2` unreachable or auth refused, `3` timed out (the command still runs, outcome unknown), `4` failed or rolled back, or an unknown outcome the payload names, `5` waiting for a human, `6` not started (resend with a new request id), `7` host unresponsive.
+
+One table in the client maps what the agent sees to the one next action. It is read top to bottom and the first row that matches wins. `revit-cli.exe next` prints the answer as JSON and exits with the code; after a command exits 2, 3 or 4 the client prints the same answer as one stderr line, `next_action: <do> | <command>`.
+
+| The agent sees | Exit | The one next action |
+|---|---|---|
+| `GET /api/health` refused | 2 | `revit-cli list`. If Revit is gone, stop or ask the human. Never kill an instance the bridge did not start |
+| several instances, none pinned | 2 | `revit-cli list`, then `--pid <n>` |
+| `pending` behind another task | 6 | `revit-cli task skip <id>` and plan around it, or wait |
+| `running`, pump alive (or `timeout` with `unknown`, no `late_outcome` yet) | 3 | `revit-cli task <id> --wait 60` until `late_outcome`. Never resend. A `late_outcome` of `completed` or `failed` settles the task: `next --task` judges it by that outcome |
+| `running`, `ui_state: unresponsive` | 7 | stop enqueueing, wait, then ask the human |
+| dialog, a rule or a declared answer covers it (`answered_by`) | 0 | nothing; the bridge answered |
+| dialog, no rule, hold open | 5 | `revit-cli decide <id> <choice>` or `revit-cli task answer <id> --button <b>` inside the hold |
+| destructive dialog or operation, no grant | 5 | a human decides |
+| foreign window, seen by the probe only | 5 | a human closes it in Revit |
+| `waiting_for_user` | 5 | `revit-cli wait --human`, or end the turn and `revit-cli run resume` |
+| the CLI died, the agent restarted | 0 | `revit-cli run resume <run_id>` |
+| `bridge_instance_id` differs from the run journal | 0 | the call runs; `revit-cli run resume` marks the earlier open steps `lost`. Read back or ask the human |
+| write with `outcome: unknown` | 4 | read back through the receipt (`revit-cli task <id>`), else a decision. Never resend |
+| `failed`, `outcome: rolled_back` | 4 | read the warnings (`revit-cli failures`), fix the input, do not loop on the same input |
+| completed with an empty receipt | 0 | record it as a no-op and continue |
+
+The `next_action.do` codes, in that order: `list_instances`, `pin_instance`, `skip_or_wait`, `resend`, `wait_for_task`, `host_unresponsive`, `answered_by_bridge`, `decide`, `human_decides`, `human_closes_window`, `wait_for_human`, `resume_run`, `bridge_restarted`, `read_back`, `fix_input`, `no_op`; the zero state is `ready`.
+
+**Decisions and the token.** The bridge raises a decision (`dialog`, `destructive`, `unknown_outcome` or `review`) when a person is owed an answer, and shows its single-use token once, where it was raised. A caller without the API key answers with `revit-cli decide <id> <choice> --token` after setting `REVIT_CLI_DECISION_TOKEN` to that token; the client sends it as `Authorization: Bearer <token>`, never in an argument or the body. `revit-cli wait --human` returns the oldest pending decision (`decision_id`, `kind`, `question`, `options[].id`); the `choice` of a decide is an option id.
+
+**The run journal.** `--run <id>` makes every execute append two lines to `%LOCALAPPDATA%\revit-cli\runs\<id>.jsonl` (`REVIT_CLI_DATA_DIR` moves the root): one when the step is sent, with its request id, and one with the same step number when the bridge answers, with the task id and status. A client killed mid-step leaves the sent line. `revit-cli run journal <id>` prints it. `revit-cli run resume <id>` is read-only and prints, per step, a `disposition` of `done`, `resend` (with `resend_request_id`), `read_back`, `lost` or `open`, plus `bridge_restarted`, `next_step`, `next_action` and the exit code. `revit-cli run continue <id>` resends from there.
 
 ## Units
 
