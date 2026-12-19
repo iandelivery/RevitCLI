@@ -303,7 +303,7 @@ func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 				expectDocument = v
 			}
 		}
-		requestID, err := requestIDFor(ctx, opts, cmd, params)
+		requestID, err := requestIDFor(ctx, opts, cmd, params, topLevel(extra))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Error: "+err.Error())
 			return client.ExitUsage
@@ -356,8 +356,9 @@ func hintFacts(ctx context.Context, sseClient *client.SseClient, baseURL string,
 
 // requestIDFor picks the X-Request-Id of one execute: the step's own id
 // when a run resends it, else --request-id, else the id --fingerprint
-// derives, else a fresh random id.
-func requestIDFor(ctx context.Context, opts globalOptions, cmd string, params interface{}) (string, error) {
+// derives from the command, its parameters and its top-level request
+// fields, else a fresh random id.
+func requestIDFor(ctx context.Context, opts globalOptions, cmd string, params interface{}, topLevel map[string]interface{}) (string, error) {
 	if v, ok := ctx.Value(client.RequestIDKey{}).(string); ok && v != "" {
 		return v, nil
 	}
@@ -365,7 +366,7 @@ func requestIDFor(ctx context.Context, opts globalOptions, cmd string, params in
 		return opts.requestID, nil
 	}
 	if opts.fingerprint != "" {
-		return fingerprint.Derive(opts.fingerprint, cmd, params)
+		return fingerprint.Derive(opts.fingerprint, cmd, params, topLevel)
 	}
 	return generateRequestID(), nil
 }

@@ -12,7 +12,7 @@ revit-cli.exe [--url <url> | --pid <pid> | --revit <version>] <command> [argumen
 - `--pid <pid>` — target a specific Revit process (e.g. `--pid 5678`)
 - `--revit <version>` — target a Revit version (e.g. `--revit 2022`)
 - `--timeout <seconds>`, `--no-wait`, `--request-id <id>`, `--units <spec>`, `--expect-document <title or path>` — execution flags, see the SKILL.md section on exit codes
-- `--fingerprint <key>` — derive `X-Request-Id` from the key, the command name and the canonical JSON of its parameters (SHA-256 hex, 8 characters, the length the bridge mints). Re-running the same step replays the bridge's task. Conflicts with `--request-id`: exit 1
+- `--fingerprint <key>` — derive `X-Request-Id` from the key, the command name, the canonical JSON of its parameters and of its top-level request fields such as `units`, `expected_document` or a raw payload's `dry_run` (SHA-256 hex, 8 characters, the length the bridge mints). Re-running the same step replays the bridge's task; a changed request runs anew. Conflicts with `--request-id`: exit 1
 - `--run <id>` — journal every execute to `%LOCALAPPDATA%\revit-cli\runs\<id>.jsonl`: one line when the step is sent (timestamp, run id, step number, command, parameters, units, top-level request fields, request id, write, document title, bridge instance id) and one with the same step number when the bridge answers (task id, status, outcome, exit code). A client killed mid-step leaves the sent line. The run id is 1 to 64 letters, digits, dots, underscores or dashes
 
 Instance registry files are stored under `%AppData%\revit-cli\instances\`, one JSON per running Revit (`revit-<year>-<pid>.json`).

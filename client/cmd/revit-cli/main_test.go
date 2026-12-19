@@ -212,26 +212,30 @@ func TestParseGlobalOptions_FingerprintAndRun(t *testing.T) {
 
 func TestRequestIDFor(t *testing.T) {
 	ctx := context.Background()
-	if id, err := requestIDFor(ctx, globalOptions{}, "ping", nil); err != nil || len(id) != 8 {
+	if id, err := requestIDFor(ctx, globalOptions{}, "ping", nil, nil); err != nil || len(id) != 8 {
 		t.Fatalf("random id = %q, %v", id, err)
 	}
-	if id, _ := requestIDFor(ctx, globalOptions{requestID: "req-7"}, "ping", nil); id != "req-7" {
+	if id, _ := requestIDFor(ctx, globalOptions{requestID: "req-7"}, "ping", nil, nil); id != "req-7" {
 		t.Fatalf("--request-id id = %q", id)
 	}
 	params := map[string]interface{}{"start_x": 0}
-	id, err := requestIDFor(ctx, globalOptions{fingerprint: "step-1"}, "create_wall", params)
+	fields := map[string]interface{}{"units": map[string]interface{}{"length": "ft"}}
+	id, err := requestIDFor(ctx, globalOptions{fingerprint: "step-1"}, "create_wall", params, fields)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, _ := fingerprint.Derive("step-1", "create_wall", params)
+	want, _ := fingerprint.Derive("step-1", "create_wall", params, fields)
 	if id != want {
 		t.Fatalf("fingerprint id = %q, want %q", id, want)
 	}
+	if bare, _ := fingerprint.Derive("step-1", "create_wall", params, nil); bare == id {
+		t.Fatal("the request fields did not change the fingerprint id")
+	}
 	withCtx := context.WithValue(ctx, client.RequestIDKey{}, "fresh01")
-	if id, _ := requestIDFor(withCtx, globalOptions{requestID: "req-7", fingerprint: "k"}, "create_wall", params); id != "fresh01" {
+	if id, _ := requestIDFor(withCtx, globalOptions{requestID: "req-7", fingerprint: "k"}, "create_wall", params, nil); id != "fresh01" {
 		t.Fatalf("a resend must carry its own id, got %q", id)
 	}
-	if _, err := requestIDFor(ctx, globalOptions{fingerprint: "k"}, "ping", make(chan int)); err == nil {
+	if _, err := requestIDFor(ctx, globalOptions{fingerprint: "k"}, "ping", make(chan int), nil); err == nil {
 		t.Fatal("an unserializable parameter was accepted")
 	}
 }
