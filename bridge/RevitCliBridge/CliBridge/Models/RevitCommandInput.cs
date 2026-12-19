@@ -93,5 +93,26 @@ namespace RevitCliBridge.Models
         /// </summary>
         [JsonProperty("dialog_wait_seconds", NullValueHandling = NullValueHandling.Ignore)]
         public int? DialogWaitSeconds { get; set; }
+
+        /// <summary>
+        /// The document the request believes it acts on, as the sha256 of
+        /// the title and the path (64 lowercase hex characters) that
+        /// <c>document_info</c> reports. A destructive grant the person
+        /// gave for that fingerprint covers this request; a grant for
+        /// another fingerprint, or for the document before a Save As, does
+        /// not. Absent means the bridge computes it from the active
+        /// document.
+        /// </summary>
+        [JsonProperty("document_fingerprint", NullValueHandling = NullValueHandling.Ignore)]
+        public string? Fingerprint { get; set; }
+
+        /// <summary>
+        /// The rejection for a <see cref="Fingerprint"/> the bridge
+        /// refuses, or null when it is absent or well formed.
+        /// </summary>
+        public string? FingerprintError() =>
+            Fingerprint is null || DocumentFingerprint.IsValid(Fingerprint)
+                ? null
+                : "Invalid request: 'document_fingerprint' must be the sha256 of the document's title and path, 64 lowercase hex characters.";
     }
 }

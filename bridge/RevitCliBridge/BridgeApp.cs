@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using RevitCliBridge.Hosting;
+using RevitCliBridge.Tasks;
 
 namespace RevitCliBridge
 {
@@ -35,6 +36,7 @@ namespace RevitCliBridge
                 CliBridgeStateManager.Initialize(revitVersion);
 
                 application.ControlledApplication.DocumentChanged += OnDocumentChanged;
+                application.ControlledApplication.DocumentClosing += OnDocumentClosing;
                 application.DialogBoxShowing += OnDialogBoxShowing;
 
                 try
@@ -86,6 +88,7 @@ namespace RevitCliBridge
         public Result OnShutdown(UIControlledApplication application)
         {
             application.ControlledApplication.DocumentChanged -= OnDocumentChanged;
+            application.ControlledApplication.DocumentClosing -= OnDocumentClosing;
             application.DialogBoxShowing -= OnDialogBoxShowing;
             CliBridgeStateManager.Cleanup();
             AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
@@ -96,6 +99,13 @@ namespace RevitCliBridge
         {
             CliBridgeStateManager.HostMonitor?.OnDialogBoxShowing(e.DialogId, (e as TaskDialogShowingEventArgs)?.Message);
             CliBridgeStateManager.DialogGate?.Handle(e);
+        }
+
+        private static void OnDocumentClosing(object sender, Autodesk.Revit.DB.Events.DocumentClosingEventArgs e)
+        {
+            if (!DocumentClosingGuard.Refuse(e.Document?.Title)) return;
+            e.Cancel();
+            CliLogger.Warn("document_close_refused", ("title", e.Document?.Title ?? "-"));
         }
 
         private static void OnDocumentChanged(object sender, Autodesk.Revit.DB.Events.DocumentChangedEventArgs e)

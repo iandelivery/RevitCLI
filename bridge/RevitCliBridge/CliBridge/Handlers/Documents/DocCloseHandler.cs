@@ -7,11 +7,14 @@ using System.Linq;
 
 namespace RevitCliBridge.Handlers.Documents
 {
-    public class DocCloseHandler : DocumentCommandBase
+    public class DocCloseHandler : DocumentCommandBase, IDestructiveCommand
     {
         public override string CommandName => "doc_close";
         public override string Description => "Closes documents (cannot close the active document via API)";
         public override string Category => "Document";
+
+        public bool IsDestructive(QueuedCommand command) =>
+            HandlerUtilities.GetBoolOrNull(command.Parameters as Dictionary<string, object>, "save") != true;
 
         public override CommandParamSchema[] Parameters => new[]
         {

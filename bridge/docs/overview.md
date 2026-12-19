@@ -72,12 +72,13 @@ revit-cli-opensource/
 │   │       │   └── DryRunTransaction.cs
 │   │       ├── Units/                    # UnitContracts, UnitsJson, UnitsContext
 │   │       ├── HandlerSupport/           # Pure helpers the handlers share
-│   │       ├── Tasks/                    # TaskRegistry, TaskStateMachine, TaskInfo, CliCommandHandler
+│   │       ├── Tasks/                    # TaskRegistry, TaskStateMachine, TaskInfo, CliCommandHandler, closing guard
 │   │       ├── Transport/                # CliHttpServer, SSE, HTTP I/O, auth
 │   │       ├── Discovery/                # CommandSchemaCache, LlmsTxtGenerator
-│   │       ├── Hosting/                  # State, ports, instance registry, plugin loader, metrics
+│   │       ├── Hosting/                  # State, ports, instance registry, plugin loader, metrics, decision host
 │   │       ├── Host/                     # Host state, window probe, dialog screenshot
 │   │       ├── Dialogs/                  # Dialog ladder, button table, rules, the hold
+│   │       ├── Decisions/                # Decision record, registry, journal, gate, window, wait, notify
 │   │       ├── CommandRouter.cs          # Routing (delegates to CommandNameResolver)
 │   │       └── CliLogger.cs              # Structured file logger
 │   │
@@ -109,13 +110,14 @@ entry files).
 | `Units` | `Abstractions`, `Models` |
 | `HandlerSupport` | `Abstractions`, `Models` |
 | `Tasks` | `Abstractions`, `Models`, root, `HandlerSupport` |
-| `Transport` | `Abstractions`, `Models`, root, `HandlerSupport`, `Tasks`, `Discovery`, `Host`, `Dialogs` |
+| `Transport` | `Abstractions`, `Models`, root, `HandlerSupport`, `Tasks`, `Discovery`, `Host`, `Dialogs`, `Decisions` |
 | `Discovery` | `Abstractions`, `Models`, root, `Handlers` (schema metadata) |
-| `Hosting` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks`, `Transport`, `Discovery`, `Host`, `Dialogs` |
+| `Hosting` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks`, `Transport`, `Discovery`, `Host`, `Dialogs`, `Decisions` |
 | `Host` | `Abstractions`, `Models`, root |
 | `Dialogs` | `Abstractions`, `Models`, root, `Host` |
+| `Decisions` | `Abstractions`, `Models`, root |
 | `Handlers` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks` |
-| root | `Abstractions`, `Models`, `Units`, `Tasks`, `Discovery`, `Hosting`, `Host`, `Dialogs` |
+| root | `Abstractions`, `Models`, `Units`, `Tasks`, `Discovery`, `Hosting`, `Host`, `Dialogs`, `Decisions` |
 
 Three dependencies point the other way and are pinned to the type that
 carries them: `UnitsContext` reads a handler's response field kinds,

@@ -7,11 +7,14 @@ using System.IO;
 
 namespace RevitCliBridge.Handlers.Documents
 {
-    public class DocSaveAsHandler : DocumentCommandBase
+    public class DocSaveAsHandler : DocumentCommandBase, IDestructiveCommand
     {
         public override string CommandName => "doc_save_as";
         public override string Description => "Saves the active document to a new file path";
         public override string Category => "Document";
+
+        public bool IsDestructive(QueuedCommand command) =>
+            HandlerUtilities.GetBoolOrNull(command.Parameters as Dictionary<string, object>, "overwrite") == true;
 
         public override CommandParamSchema[] Parameters => new[]
         {

@@ -82,6 +82,15 @@ namespace RevitCliBridge.Abstractions
         public int? DialogWaitSeconds { get; set; }
 
         /// <summary>
+        /// The document the request believes it acts on, as the sha256 of
+        /// its title and path, when the request named one. A destructive
+        /// grant is bound to it. Null means the router computes it from
+        /// the active document.
+        /// </summary>
+        [JsonProperty("document_fingerprint", NullValueHandling = NullValueHandling.Ignore)]
+        public string? Fingerprint { get; set; }
+
+        /// <summary>
         /// The effective unit per kind, resolved by the units middleware
         /// (explicit map, then project, then canonical) before the handler
         /// runs. Handlers that convert by element spec rather than schema,

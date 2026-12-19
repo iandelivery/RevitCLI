@@ -22,11 +22,12 @@ namespace RevitCliBridge.Dialogs
         }
 
         /// <summary>
-        /// Raised on the UI thread when a hold opens, with the task id.
-        /// The task parks on a person and the host monitor keeps the
-        /// dialog while the hold is open.
+        /// Raised on the UI thread when a hold opens: the task id, the
+        /// dialog id, the message and how long the hold waits. The task
+        /// parks on a person, the host monitor keeps the dialog while the
+        /// hold is open, and the bridge raises a dialog decision for it.
         /// </summary>
-        public Action<string>? HoldOpened { get; set; }
+        public Action<string, string, string, TimeSpan>? HoldOpened { get; set; }
 
         /// <summary>
         /// Raised on the UI thread when a hold ends, with the task id and
@@ -62,7 +63,7 @@ namespace RevitCliBridge.Dialogs
             _depth++;
             try
             {
-                HoldOpened?.Invoke(command.TaskId);
+                HoldOpened?.Invoke(command.TaskId, e.DialogId ?? string.Empty, message ?? string.Empty, decision.Hold);
                 var code = DialogHold.Run(command.TaskId, e.DialogId ?? string.Empty, message ?? string.Empty, decision.Hold);
                 HoldClosed?.Invoke(command.TaskId, code);
                 if (code != 0) Override(e, code);

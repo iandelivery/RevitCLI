@@ -66,6 +66,14 @@
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogDenyList.cs" Link="Linked\DialogDenyList.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogRules.cs" Link="Linked\DialogRules.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogLadder.cs" Link="Linked\DialogLadder.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionRecord.cs" Link="Linked\DecisionRecord.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionToken.cs" Link="Linked\DecisionToken.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionJournal.cs" Link="Linked\DecisionJournal.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionRegistry.cs" Link="Linked\DecisionRegistry.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionHttp.cs" Link="Linked\DecisionHttp.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionNotifier.cs" Link="Linked\DecisionNotifier.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionGate.cs" Link="Linked\DecisionGate.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Models\DocumentFingerprint.cs" Link="Linked\DocumentFingerprint.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />

@@ -38,6 +38,14 @@ namespace RevitCliBridge.Abstractions
         public const string OutcomeNotStarted = "not_started";
 
         /// <summary>
+        /// A machine-readable reason for a refusal the bridge made before
+        /// the handler ran, such as <c>declined_by_human</c> or
+        /// <c>decision_expired</c>. Absent for every other response.
+        /// </summary>
+        [JsonProperty("error_code", NullValueHandling = NullValueHandling.Ignore)]
+        public string? ErrorCode { get; set; }
+
+        /// <summary>
         /// Descriptions of the Revit errors the failure preprocessor
         /// resolved during the transaction. Serialized only when at least
         /// one error was resolved, so clean responses keep their shape.

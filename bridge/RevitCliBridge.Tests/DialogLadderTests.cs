@@ -54,6 +54,26 @@ namespace RevitCliBridge.Tests
             Assert.Contains("unknown button 'maybe'", DialogButtonTable.RequestError(new Dictionary<string, string> { ["x"] = "maybe" }, null));
             Assert.Contains("empty dialog key", DialogButtonTable.RequestError(new Dictionary<string, string> { [" "] = "ok" }, null));
         }
+
+        [Theory]
+        [InlineData(1, "ok")]
+        [InlineData(8, "close")]
+        [InlineData(1002, "commandlink2")]
+        [InlineData(10, "tryagain")]
+        public void CaptionOf_NamesTheFirstCommonCaptionOfACode(int code, string caption)
+        {
+            Assert.Equal(caption, DialogButtonTable.CaptionOf(code));
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-8)]
+        [InlineData(1005)]
+        [InlineData(99)]
+        public void CaptionOf_HasNoCaptionForACodeTheTableDoesNotName(int code)
+        {
+            Assert.Null(DialogButtonTable.CaptionOf(code));
+        }
     }
 
     public sealed class DialogDenyListTests

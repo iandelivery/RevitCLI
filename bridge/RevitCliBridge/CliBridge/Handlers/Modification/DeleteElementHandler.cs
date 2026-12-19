@@ -6,12 +6,14 @@ using System.Collections.Generic;
 
 namespace RevitCliBridge.Handlers.Modification
 {
-    public class DeleteElementHandler : DocumentCommandBase
+    public class DeleteElementHandler : DocumentCommandBase, IDestructiveCommand
     {
         public override string CommandName => "delete_element";
         public override string Description => "Deletes an element from the document";
         public override string Category => "Modify";
         public override bool SupportsDryRun => true;
+
+        public bool IsDestructive(QueuedCommand command) => true;
 
         public override CommandParamSchema[] Parameters => new[]
         {

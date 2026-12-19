@@ -232,7 +232,8 @@ namespace RevitCliBridge.Host
     /// Composes <see cref="HostState"/> from the dialog, the task facts
     /// and the pump. Pure: callers hand in every fact and the clock.
     /// <see cref="HostUiState.WaitingForUser"/> wins over every other
-    /// state, because a dialog holds the thread. <see cref="HostUiState.Unresponsive"/>
+    /// state, because a dialog holds the thread or a task is parked on a
+    /// person. <see cref="HostUiState.Unresponsive"/>
     /// needs a running task, no dialog, and a pump silent for at least the
     /// hang threshold. It is advisory and never changes the task.
     /// </summary>
@@ -246,9 +247,9 @@ namespace RevitCliBridge.Host
         /// The state for this tick.
         /// </summary>
         public HostState Compose(DialogInfo? dialog, string? activeTask, int queueDepth, long lastPumpMs,
-            int hangThresholdMs, string bridgeInstanceId, DateTimeOffset now)
+            int hangThresholdMs, string bridgeInstanceId, DateTimeOffset now, bool taskWaiting = false)
         {
-            var state = dialog is not null ? HostUiState.WaitingForUser
+            var state = dialog is not null || taskWaiting ? HostUiState.WaitingForUser
                 : activeTask is not null && lastPumpMs >= hangThresholdMs ? HostUiState.Unresponsive
                 : activeTask is not null ? HostUiState.Running
                 : HostUiState.Idle;

@@ -15,7 +15,7 @@ If a linked file starts depending on the Revit API, remove it from the
 `<ItemGroup>` in `RevitCliBridge.Tests.csproj` and refactor the pure logic into
 `RevitCliBridge.Abstractions` instead.
 
-**623 tests** across **15 suites** run in **under 700 ms** on a developer
+**1066 tests** in the suites below run in **under 20 s** on a developer
 workstation. All tests are deterministic, independent, and free of network or
 Revit-process dependencies, so they run identically locally and in CI/CD.
 
@@ -49,9 +49,14 @@ Revit-process dependencies, so they run identically locally and in CI/CD.
 |-------|------|:-----:|--------|
 | CliLogger | `CliLoggerTests.cs` | 14 | `[INFO]`/`[WARN]`/`[ERROR]` prefix, structured field rendering (empty/non-empty arrays), daily-rollover file naming, thread-safe concurrent logging, message-without-fields plain rendering |
 | TaskInfo | `TaskInfoTests.cs` | 9 | `OnSseEvent` broadcast to multiple subscribers, `ClearSseSubscribers` teardown, default property values (`Status` = `Pending`, `Progress` = 0), thread-safe `Status` read/write under concurrent readers & writers, subscriber-exception propagation |
-| DialogTracker + HostStateTracker | `HostStateTests.cs` | 26 | The event naming a dialog before any window exists, the probe enriching it with handle, text and buttons, excluded windows skipped, an unseen window kept one tick then cleared, an event-only dialog kept twelve ticks, a new window replacing the old one, the destructive caption test, the four composed states with their precedence, `since` moving only on a change, the injected hang threshold, the wire names and the payload keys |
-| HostMonitor | `HostMonitorTests.cs` | 13 | A disabled main window making the topmost window the dialog, an enabled one making no window a dialog, a modal window the probe cannot read still needing a person, progress and the settings window never the dialog, pump silence reaching `unresponsive` at the threshold and recovering, no main window being no evidence, silence without a task staying `idle`, the event dialog held until the window appears, the hang threshold read from the setting with its fallback, `since`, a new instance GUID per monitor, `Start`/`Stop` publishing snapshots and ending the thread |
-| Dialog ladder | `DialogLadderTests.cs` | 33 | Button captions, accelerators, command links and numeric codes resolving to result codes; the request validator naming a refused wait, an unknown button and an empty key; the deny list on id and message; rules loaded from a file with unknown buttons dropped and a broken file yielding none; rules found by id and by message fragment; the deny list winning over a rule and a declared answer; a rule answering by id or by text; a destructive rule falling to the hold; a declared answer beating the hold and a destructive one not; the hold using the requested length, the default, or nothing at zero; a nested dialog getting the deny list and the rules only; declared answers mapped from the queued command |
+| DialogTracker + HostStateTracker | `HostStateTests.cs` | 27 | The event naming a dialog before any window exists, the probe enriching it with handle, text and buttons, excluded windows skipped, an unseen window kept one tick then cleared, an event-only dialog kept twelve ticks, a new window replacing the old one, the destructive caption test, the four composed states with their precedence, a task parked on a person with no dialog reading `waiting_for_user` then `running` when it resumes, `since` moving only on a change, the injected hang threshold, the wire names and the payload keys |
+| HostMonitor | `HostMonitorTests.cs` | 15 | A disabled main window making the topmost window the dialog, an enabled one making no window a dialog, a modal window the probe cannot read still needing a person, progress and the settings window never the dialog, the decision window's exact title excluded and nothing else of the bridge's, a parked task reading `waiting_for_user` without any dialog, pump silence reaching `unresponsive` at the threshold and recovering, no main window being no evidence, silence without a task staying `idle`, the event dialog held until the window appears, the hang threshold read from the setting with its fallback, `since`, a new instance GUID per monitor, `Start`/`Stop` publishing snapshots and ending the thread |
+| Dialog ladder | `DialogLadderTests.cs` | 41 | Button captions, accelerators, command links and numeric codes resolving to result codes; the request validator naming a refused wait, an unknown button and an empty key; the deny list on id and message; rules loaded from a file with unknown buttons dropped and a broken file yielding none; rules found by id and by message fragment; the deny list winning over a rule and a declared answer; a rule answering by id or by text; a destructive rule falling to the hold; a declared answer beating the hold and a destructive one not; the hold using the requested length, the default, or nothing at zero; a nested dialog getting the deny list and the rules only; declared answers mapped from the queued command; the first common caption of a result code, and no caption for a code the table does not name |
+| Decision record, token and journal | `DecisionRecordTests.cs`, `DecisionTokenTests.cs`, `DecisionJournalTests.cs` | 37 | The record in the wire form with every key present and the enumerations as wire names, a copy through JSON, an unknown value failing the read; the token's length, alphabet, hash and constant-time match; the journal appending one line per event with the timestamp shape, reading the events of one decision and the newest across all, skipping torn and blank lines, purging old days and a write behind a held mutex |
+| Decision registry | `DecisionRegistryTests.cs`, `DecisionRegistryServiceTests.cs` | 23 | Raising with a token hash and copied options, the first answer winning and the second answering conflict with the recorded choice, token rejection, counting and burning, a bad choice spending no token, expiry, cancellation, a rule refused a destructive option without a grant and allowed with one, the task grant bound to the task and the fingerprint for its lifetime; the pending decision of a task, the oldest pending, the count, expiry and cancellation, the journal recovery that cancels what a crash left open and nothing else, the wait that wakes on a raise and times out, and the pruning of ended records after a day |
+| Decision HTTP and fingerprint | `DecisionHttpTests.cs` | 29 | The status and error code of every outcome, the public payload keeping every wire field but the token hash and the failure count, the decide body read with the body token winning over the bearer and refused for a blank choice or an unknown key, the raise body validated field by field and an unknown key refused by the serializer; the fingerprint's shape, its change with the title or the path, and the shape the validator accepts |
+| Decision gate | `DecisionGateTests.cs` | 18 | The destructive decision raised with allow once, allow for this task and decline, the task parked before the wait and resumed after, a person's answer applied, decline and expiry with their refusal codes and outcome, a task grant letting the next command through without a decision and covering only its task and document, a lost record, a wait without a fingerprint, the question texts, the grant of each option, the hold options matching the button table and none destructive, the window's words in every language and a headline for every kind, and the pending wait |
+| Decision notifier | `DecisionNotifierTests.cs` | 4 | The hook receiving the record without the token hash on stdin and the id and kind in its environment, a hook that does not finish killed after the timeout, no hook and a blank hook doing nothing, a hook that cannot start logged and never thrown |
 
 ### Integration tests — end-to-end workflows
 
@@ -107,6 +112,17 @@ it has its own entry in `PagedOutsideQuery`. A second rule fails when an
 exception no longer matches an unpaged command, so the list cannot go stale.
 The test reads the category from the compiled getter, so a new list handler
 that returns every row fails before review.
+
+`HandlerBoundaryTests` holds the two rules of the destructive gate: no
+type under `RevitCliBridge.Handlers` calls `IBridgeCommand.Handle`
+directly, so every write passes the router where the gate asks, and
+every concrete handler without `IReadOnlyCommand` is either
+`IDestructiveCommand` or listed in `HandlerBoundaryTests.SafeWrites`
+with the reason its write is safe to run unattended. A new write handler
+fails the second rule until someone classifies it; a listed name whose
+handler is gone fails too, so the list cannot go stale. Unclassified
+writes are not refused at runtime, because that would block every new
+command until classified.
 
 ## Coverage strategy
 

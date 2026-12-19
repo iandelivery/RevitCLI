@@ -43,5 +43,19 @@ namespace RevitCliBridge.Tests
 
             Assert.Equal("Invalid request: 'timeout_seconds' must be greater than 0.", error);
         }
+
+        [Fact]
+        public void DocumentFingerprint_BindsFromTheWire_AndOnlyAsAsha256()
+        {
+            var input = JsonConvert.DeserializeObject<RevitCommandInput>(
+                "{\"command\":\"delete_element\",\"document_fingerprint\":\"" + DocumentFingerprint.Of("P", @"C:\p.rvt") + "\"}");
+
+            Assert.Equal(DocumentFingerprint.Of("P", @"C:\p.rvt"), input!.Fingerprint);
+            Assert.Null(input.FingerprintError());
+            Assert.Null(new RevitCommandInput().FingerprintError());
+
+            input.Fingerprint = "ABC";
+            Assert.Equal("Invalid request: 'document_fingerprint' must be the sha256 of the document's title and path, 64 lowercase hex characters.", input.FingerprintError());
+        }
     }
 }

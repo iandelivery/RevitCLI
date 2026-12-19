@@ -31,5 +31,16 @@ namespace RevitCliBridge.Transport
                 return false;
             return path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase);
         }
+
+        /// <summary>
+        /// True for <c>POST /api/decisions/{id}/decide</c>, the one path a
+        /// caller may reach with a decision's single-use token instead of
+        /// the API key. The handler checks the token against the decision
+        /// and counts the failures; a wrong token still answers 401.
+        /// </summary>
+        public static bool AcceptsDecisionToken(string path, string method) =>
+            string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)
+            && path.StartsWith("/api/decisions/", StringComparison.OrdinalIgnoreCase)
+            && path.EndsWith("/decide", StringComparison.OrdinalIgnoreCase);
     }
 }
