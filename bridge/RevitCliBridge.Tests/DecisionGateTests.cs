@@ -215,7 +215,7 @@ namespace RevitCliBridge.Tests
         {
             Assert.Contains("decision.headline." + kind.ToWire(), UiText.Keys);
             Assert.Contains("decision.headline.task." + kind.ToWire(), UiText.Keys);
-            foreach (var key in new[] { "decision.expiresIn", "decision.expiring", "decision.answered", "decision.answeredElsewhere", "decision.refused", "decision.closeRefused" })
+            foreach (var key in new[] { "decision.expiresIn", "decision.answered", "decision.answeredElsewhere", "decision.refused", "decision.closeRefused" })
                 Assert.Contains(key, UiText.Keys);
         }
 

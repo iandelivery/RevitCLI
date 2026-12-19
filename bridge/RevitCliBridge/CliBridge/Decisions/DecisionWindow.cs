@@ -148,9 +148,13 @@ namespace RevitCliBridge.Decisions
                 return;
             }
             var left = record.ExpiresAt - DateTimeOffset.UtcNow;
-            _countdown.Text = left > TimeSpan.Zero
-                ? UiText.Format("decision.expiresIn", (int)left.TotalSeconds)
-                : UiText.Get("decision.expiring");
+            if (left <= TimeSpan.Zero)
+            {
+                _registry.Expire();
+                ForceClose();
+                return;
+            }
+            _countdown.Text = UiText.Format("decision.expiresIn", (int)left.TotalSeconds);
         }
 
         private void OnClosing(object sender, CancelEventArgs e)
