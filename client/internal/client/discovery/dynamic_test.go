@@ -2,6 +2,9 @@ package discovery
 
 import (
 	"context"
+	"io"
+	"os"
+	"strings"
 	"testing"
 
 	"revit-cli/internal/abstractions"
@@ -341,5 +344,161 @@ func TestHandle_unknownParamFailsWithoutExecute(t *testing.T) {
 	}
 	if suggested != "element_ids" {
 		t.Errorf("suggestion lookup got %q, want element_ids", suggested)
+	}
+}
+
+func typedDef() models.CommandDef {
+	return models.CommandDef{
+		Name: "typed",
+		Parameters: []models.CommandParamSchema{
+			{Name: "label", Type: "string"},
+			{Name: "template_id", Type: "int"},
+			{Name: "ratio", Type: "double"},
+			{Name: "enabled", Type: "bool"},
+		},
+	}
+}
+
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	orig := os.Stderr
+	os.Stderr = w
+	fn()
+	w.Close()
+	os.Stderr = orig
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("read stderr: %v", err)
+	}
+	return string(out)
+}
+
+// A typed flag whose value cannot convert to the declared type fails with
+// exit 1 before the bridge is contacted, naming the flag and its type.
+func TestHandle_unconvertibleTypedFlagFailsWithoutSend(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--template_id", "abc"}, "Error: --template_id must be an integer\n"},
+		{[]string{"--template_id="}, "Error: --template_id must be an integer\n"},
+		{[]string{"--ratio", "wide"}, "Error: --ratio must be a number\n"},
+		{[]string{"--enabled", "maybe"}, "Error: --enabled must be a boolean\n"},
+	}
+	for _, tc := range cases {
+		called := false
+		send := abstractions.SendCommandFunc(func(_ context.Context, _ string, _ interface{}, _ ...map[string]interface{}) int {
+			called = true
+			return 0
+		})
+
+		var code int
+		stderr := captureStderr(t, func() {
+			code = NewDynamicCommand(typedDef()).Handle(context.Background(), tc.args, send)
+		})
+
+		if code != 1 {
+			t.Errorf("%v: got exit %d, want 1", tc.args, code)
+		}
+		if called {
+			t.Errorf("%v: an unconvertible value must fail before contacting the bridge", tc.args)
+		}
+		if !strings.Contains(stderr, tc.want) {
+			t.Errorf("%v: stderr %q, want it to contain %q", tc.args, stderr, tc.want)
+		}
+		if !strings.Contains(stderr, "Usage: ") {
+			t.Errorf("%v: stderr %q, want a usage line", tc.args, stderr)
+		}
+	}
+}
+
+// A typed flag whose value converts is sent as the converted value, and a
+// number given to a string parameter stays a string.
+func TestHandle_convertibleTypedFlagsAreSentCoerced(t *testing.T) {
+	cases := []struct {
+		args []string
+		name string
+		want interface{}
+	}{
+		{[]string{"--template_id", "42"}, "template_id", 42},
+		{[]string{"--ratio", "1.5"}, "ratio", 1.5},
+		{[]string{"--enabled", "true"}, "enabled", true},
+		{[]string{"--enabled"}, "enabled", true},
+		{[]string{"--label", "42"}, "label", "42"},
+	}
+	for _, tc := range cases {
+		var sent map[string]interface{}
+		forward := abstractions.SendCommandFunc(func(_ context.Context, _ string, params interface{}, _ ...map[string]interface{}) int {
+			sent, _ = params.(map[string]interface{})
+			return 0
+		})
+
+		code := NewDynamicCommand(typedDef()).Handle(context.Background(), tc.args, forward)
+
+		if code != 0 {
+			t.Errorf("%v: got exit %d, want 0", tc.args, code)
+		}
+		if got := sent[tc.name]; got != tc.want {
+			t.Errorf("%v: %s: got %v (%T), want %v (%T)", tc.args, tc.name, got, got, tc.want, tc.want)
+		}
+	}
+}
+
+// A typed flag that is not given is not a type error, whether the schema
+// declares no default, a typed default, or a string default that parses.
+func TestHandle_absentTypedFlagIsNotATypeError(t *testing.T) {
+	cases := []struct {
+		def  models.CommandDef
+		args []string
+		name string
+		want interface{}
+	}{
+		{
+			def: models.CommandDef{Name: "view", Parameters: []models.CommandParamSchema{
+				{Name: "template_id", Type: "int"},
+			}},
+			name: "template_id",
+			want: nil,
+		},
+		{
+			def: models.CommandDef{Name: "paged", Parameters: []models.CommandParamSchema{
+				{Name: "limit", Type: "int", Default: 500},
+			}},
+			name: "limit",
+			want: 500,
+		},
+		{
+			def: models.CommandDef{Name: "door", Parameters: []models.CommandParamSchema{
+				{Name: "count", Type: "int", Default: "5"},
+			}},
+			name: "count",
+			want: "5",
+		},
+	}
+	for _, tc := range cases {
+		var sent map[string]interface{}
+		forward := abstractions.SendCommandFunc(func(_ context.Context, _ string, params interface{}, _ ...map[string]interface{}) int {
+			sent, _ = params.(map[string]interface{})
+			return 0
+		})
+
+		var code int
+		stderr := captureStderr(t, func() {
+			code = NewDynamicCommand(tc.def).Handle(context.Background(), tc.args, forward)
+		})
+
+		if code != 0 {
+			t.Errorf("%s: got exit %d, want 0", tc.def.Name, code)
+		}
+		if stderr != "" {
+			t.Errorf("%s: got stderr %q, want none", tc.def.Name, stderr)
+		}
+		if got, ok := sent[tc.name]; ok != (tc.want != nil) || got != tc.want {
+			t.Errorf("%s: %s: got %v (present %v), want %v", tc.def.Name, tc.name, got, ok, tc.want)
+		}
 	}
 }
