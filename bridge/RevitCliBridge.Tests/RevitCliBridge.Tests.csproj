@@ -69,6 +69,9 @@
     <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionToken.cs" Link="Linked\DecisionToken.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionJournal.cs" Link="Linked\DecisionJournal.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionRegistry.cs" Link="Linked\DecisionRegistry.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionHttp.cs" Link="Linked\DecisionHttp.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionNotifier.cs" Link="Linked\DecisionNotifier.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Models\DocumentFingerprint.cs" Link="Linked\DocumentFingerprint.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />

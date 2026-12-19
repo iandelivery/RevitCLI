@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace RevitCliBridge.Decisions
 {
@@ -45,12 +46,30 @@ namespace RevitCliBridge.Decisions
         /// </summary>
         public static readonly TimeSpan TaskGrantLifetime = TimeSpan.FromSeconds(300);
 
+        /// <summary>
+        /// How long a decision waits for an answer when its caller names none.
+        /// </summary>
+        public static readonly TimeSpan DefaultTtl = TimeSpan.FromSeconds(300);
+
+        /// <summary>
+        /// How long a decided, expired or cancelled record stays in memory
+        /// after it was raised.
+        /// </summary>
+        public static readonly TimeSpan RecordLifetime = TimeSpan.FromDays(1);
+
+        /// <summary>
+        /// How many journal lines <see cref="MarkLostOnStartup"/> reads to
+        /// find the decisions a crash left open.
+        /// </summary>
+        public const int RecoveryLineLimit = 10000;
+
         private readonly object _lock = new object();
         private readonly Func<DateTimeOffset> _now;
         private readonly DecisionJournal? _journal;
         private readonly Dictionary<string, int> _index = new Dictionary<string, int>(StringComparer.Ordinal);
         private readonly List<DecisionRecord> _records = new List<DecisionRecord>();
         private readonly List<TaskGrant> _grants = new List<TaskGrant>();
+        private TaskCompletionSource<bool> _raised = NewSignal();
 
         /// <param name="now">The clock. Defaults to
         /// <see cref="DateTimeOffset.UtcNow"/>.</param>
@@ -103,8 +122,111 @@ namespace RevitCliBridge.Decisions
                 };
                 Add(record);
                 Append(DecisionEvent.Raised, record);
+                Prune(now);
+                var waiting = _raised;
+                _raised = NewSignal();
+                waiting.TrySetResult(true);
                 return (Copy(record), token);
             }
+        }
+
+        /// <summary>
+        /// A copy of the pending decision of <paramref name="taskId"/>, the
+        /// newest when the task raised several, or null.
+        /// </summary>
+        public DecisionRecord? PendingForTask(string? taskId)
+        {
+            lock (_lock)
+            {
+                if (string.IsNullOrEmpty(taskId)) return null;
+                DecisionRecord? found = null;
+                foreach (var record in _records)
+                {
+                    if (record.State == DecisionState.Pending && record.TaskId == taskId
+                        && (found is null || record.CreatedAt >= found.CreatedAt))
+                        found = record;
+                }
+                return found is null ? null : Copy(found);
+            }
+        }
+
+        /// <summary>
+        /// A copy of the oldest pending decision, or null when nobody is
+        /// needed.
+        /// </summary>
+        public DecisionRecord? FirstPending()
+        {
+            lock (_lock)
+            {
+                DecisionRecord? found = null;
+                foreach (var record in _records)
+                {
+                    if (record.State == DecisionState.Pending && (found is null || record.CreatedAt < found.CreatedAt))
+                        found = record;
+                }
+                return found is null ? null : Copy(found);
+            }
+        }
+
+        /// <summary>
+        /// How many decisions wait for a person.
+        /// </summary>
+        public int PendingCount()
+        {
+            lock (_lock)
+            {
+                return _records.Count(record => record.State == DecisionState.Pending);
+            }
+        }
+
+        /// <summary>
+        /// True when a decision is pending at the call or is raised within
+        /// <paramref name="timeout"/>, false when none is. The wait observes
+        /// the signal every <see cref="Raise"/> sets, so a long poll holds
+        /// one HTTP thread on a task and no Revit object.
+        /// </summary>
+        public async Task<bool> WaitForPending(TimeSpan timeout)
+        {
+            Task signal;
+            lock (_lock)
+            {
+                if (_records.Any(record => record.State == DecisionState.Pending)) return true;
+                signal = _raised.Task;
+            }
+            if (timeout <= TimeSpan.Zero) return false;
+            var finished = await Task.WhenAny(signal, Task.Delay(timeout)).ConfigureAwait(false);
+            return finished == signal;
+        }
+
+        /// <summary>
+        /// For a bridge that starts again: appends <c>cancelled</c> to the
+        /// journal for every decision whose newest journal event is
+        /// <c>raised</c> or <c>token_burned</c>, because its task is lost
+        /// and nobody can apply an answer. Returns how many. Does nothing
+        /// without a journal.
+        /// </summary>
+        public int MarkLostOnStartup()
+        {
+            if (_journal is null) return 0;
+            var newest = new Dictionary<string, DecisionEvent>(StringComparer.Ordinal);
+            foreach (var line in _journal.Recent(RecoveryLineLimit))
+            {
+                if (!newest.ContainsKey(line.DecisionId)) newest[line.DecisionId] = line;
+            }
+            int cancelled = 0;
+            foreach (var line in newest.Values)
+            {
+                if (line.Event != DecisionEvent.Raised && line.Event != DecisionEvent.TokenBurned) continue;
+                var record = new DecisionRecord
+                {
+                    DecisionId = line.DecisionId,
+                    TaskId = line.TaskId,
+                    Kind = DecisionEnums.Parse(line.Kind, out DecisionKind kind) ? kind : DecisionKind.Review,
+                    State = DecisionState.Cancelled
+                };
+                if (_journal.Append(DecisionEvent.Of(DecisionEvent.Cancelled, record)) is not null) cancelled++;
+            }
+            return cancelled;
         }
 
         /// <summary>
@@ -294,6 +416,23 @@ namespace RevitCliBridge.Decisions
             _index[record.DecisionId] = _records.Count;
             _records.Add(record);
         }
+
+        /// <summary>
+        /// Drops the records that ended more than <see cref="RecordLifetime"/>
+        /// ago and rebuilds the index. A pending record is never dropped.
+        /// </summary>
+        private void Prune(DateTimeOffset now)
+        {
+            var cutoff = now - RecordLifetime;
+            if (!_records.Any(record => record.State != DecisionState.Pending && record.CreatedAt < cutoff)) return;
+            _records.RemoveAll(record => record.State != DecisionState.Pending && record.CreatedAt < cutoff);
+            _index.Clear();
+            for (int position = 0; position < _records.Count; position++)
+                _index[_records[position].DecisionId] = position;
+        }
+
+        private static TaskCompletionSource<bool> NewSignal() =>
+            new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private bool HasLiveGrant(string? taskId, string? documentFingerprint, DateTimeOffset at)
         {
