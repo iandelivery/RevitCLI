@@ -113,11 +113,13 @@ func (h RunHandler) plan(ctx context.Context, runID string) (*runjournal.Plan, e
 		if err != nil {
 			return runjournal.Live{}, err
 		}
-		live := runjournal.Live{Found: true, Status: task.Status, Outcome: task.Outcome}
-		if len(task.Receipt) > 0 && string(task.Receipt) != "null" {
-			var receipt receiptPayload
-			if json.Unmarshal(task.Receipt, &receipt) == nil {
-				live.ReceiptEmpty = receipt.empty()
+		live := runjournal.Live{Found: true}
+		live.Status, live.Outcome = task.settled()
+		_, receipt := task.answers()
+		if len(receipt) > 0 && string(receipt) != "null" {
+			var r receiptPayload
+			if json.Unmarshal(receipt, &r) == nil {
+				live.ReceiptEmpty = r.empty()
 			}
 		}
 		return live, nil

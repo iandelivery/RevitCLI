@@ -151,6 +151,15 @@ func TestNextHandler_JudgesTheHostAndTheTask(t *testing.T) {
 		{"empty receipt is a no-op", healthyHost,
 			`{"task_id":"t1","command":"create_wall","status":"completed","outcome":"applied","receipt":{"created":[],"deleted":[],"modified":[]}}`,
 			`{"decision":null}`, []string{"--task", "t1"}, "no_op", 0},
+		{"timed out and still running", healthyHost,
+			`{"task_id":"t1","command":"execute_raw","status":"timeout","outcome":"unknown","result":{"status":"error","message":"Revit API execution timed out."}}`,
+			`{"decision":null}`, []string{"--task", "t1"}, "wait_for_task", 3},
+		{"a late outcome ended the task", healthyHost,
+			`{"task_id":"t1","command":"create_wall","status":"timeout","outcome":"unknown","result":{"status":"error","message":"Revit API execution timed out."},"late_outcome":{"status":"completed","outcome":"applied","result":{"status":"success","outcome":"applied","receipt":{"created":[],"deleted":[],"modified":[]}}}}`,
+			`{"decision":null}`, []string{"--task", "t1"}, "no_op", 0},
+		{"a late outcome skipped the task", healthyHost,
+			`{"task_id":"t1","command":"create_wall","status":"timeout","outcome":"not_started","late_outcome":{"status":"skipped","outcome":"not_started","message":"skipped, never started"}}`,
+			`{"decision":null}`, []string{"--task", "t1"}, "resend", 6},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

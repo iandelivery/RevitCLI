@@ -155,12 +155,52 @@ func GatherFacts(ctx context.Context, args []string, httpClient *http.Client) (n
 }
 
 type taskPayload struct {
-	TaskID  string          `json:"task_id"`
-	Command string          `json:"command"`
+	TaskID      string          `json:"task_id"`
+	Command     string          `json:"command"`
+	Status      string          `json:"status"`
+	Outcome     string          `json:"outcome"`
+	Result      json.RawMessage `json:"result"`
+	Receipt     json.RawMessage `json:"receipt"`
+	LateOutcome *lateOutcome    `json:"late_outcome"`
+}
+
+// lateOutcome is what the bridge recorded after a task outlived its
+// deadline: the status it ended with, or skipped when it never started.
+type lateOutcome struct {
 	Status  string          `json:"status"`
 	Outcome string          `json:"outcome"`
 	Result  json.RawMessage `json:"result"`
-	Receipt json.RawMessage `json:"receipt"`
+}
+
+// settled reports whether the late outcome ended the task: a completed or
+// failed one does; a skipped task stays a timeout that never started.
+func (l *lateOutcome) settled() bool {
+	return l != nil && (l.Status == nextaction.StatusCompleted || l.Status == nextaction.StatusFailed)
+}
+
+// settled returns the status and outcome the task ended with. A late
+// outcome that ended the task outranks the deadline that timed it out.
+func (t taskPayload) settled() (status, outcome string) {
+	if t.LateOutcome.settled() {
+		return t.LateOutcome.Status, t.LateOutcome.Outcome
+	}
+	return t.Status, t.Outcome
+}
+
+// answers returns the result and the receipt to read: the late outcome's
+// when it ended the task, else the task's own.
+func (t taskPayload) answers() (result, receipt json.RawMessage) {
+	result, receipt = t.Result, t.Receipt
+	if t.LateOutcome.settled() {
+		result, receipt = t.LateOutcome.Result, nil
+		var body struct {
+			Receipt json.RawMessage `json:"receipt"`
+		}
+		if json.Unmarshal(result, &body) == nil {
+			receipt = body.Receipt
+		}
+	}
+	return result, receipt
 }
 
 func readTaskFacts(ctx context.Context, httpClient *http.Client, baseURL, path string, facts *nextaction.Facts) error {
@@ -169,27 +209,27 @@ func readTaskFacts(ctx context.Context, httpClient *http.Client, baseURL, path s
 		return err
 	}
 	facts.TaskID = task.TaskID
-	facts.TaskStatus = task.Status
-	facts.TaskOutcome = task.Outcome
-	if len(task.Result) > 0 {
-		var result struct {
+	facts.TaskStatus, facts.TaskOutcome = task.settled()
+	result, receipt := task.answers()
+	if len(result) > 0 {
+		var body struct {
 			AnsweredBy string `json:"answered_by"`
 			ErrorCode  string `json:"error_code"`
 			Outcome    string `json:"outcome"`
 		}
-		if json.Unmarshal(task.Result, &result) == nil {
-			facts.AnsweredBy = result.AnsweredBy
-			facts.ErrorCode = result.ErrorCode
-			if result.Outcome != "" {
-				facts.TaskOutcome = result.Outcome
+		if json.Unmarshal(result, &body) == nil {
+			facts.AnsweredBy = body.AnsweredBy
+			facts.ErrorCode = body.ErrorCode
+			if body.Outcome != "" {
+				facts.TaskOutcome = body.Outcome
 			}
 		}
 	}
-	if len(task.Receipt) > 0 && string(task.Receipt) != "null" {
-		var receipt receiptPayload
-		if json.Unmarshal(task.Receipt, &receipt) == nil {
+	if len(receipt) > 0 && string(receipt) != "null" {
+		var r receiptPayload
+		if json.Unmarshal(receipt, &r) == nil {
 			facts.ReceiptPresent = true
-			facts.ReceiptEmpty = receipt.empty()
+			facts.ReceiptEmpty = r.empty()
 		}
 	}
 	if facts.ReceiptPresent {
