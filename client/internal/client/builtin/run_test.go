@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -196,6 +197,71 @@ func TestRunHandler_ContinueResendsWithANewRequestID(t *testing.T) {
 	steps, _ := runjournal.Read("demo")
 	if len(steps) != 2 || steps[1].ResendOf != 1 {
 		t.Fatalf("journal after the resend = %+v, want the new line to name step 1", steps)
+	}
+}
+
+func TestRunHandler_ResendKeepsTheRecordedUnitsAndRequestFields(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	auth.SetCacheDir("")
+	t.Cleanup(func() { auth.SetCacheDir("") })
+	writeRun(t, []runjournal.Step{
+		{RunID: "demo", Command: "create_wall", Parameters: json.RawMessage(`{"start_x":0,"end_x":10}`), RequestID: "r1", Write: true, DocumentTitle: "A.rvt", BridgeInstanceID: "inst-1",
+			Units: map[string]interface{}{"length": "ft"}, Extra: map[string]interface{}{"dry_run": true}},
+		{RunID: "demo", Command: "get_elements", Parameters: json.RawMessage(`{"category":"OST_Walls"}`), RequestID: "r2"},
+	})
+	srv := (&runServer{bridgeID: "inst-1"}).start(t)
+	h := RunHandler{BaseURL: srv.URL, Client: srv.Client()}
+
+	type resent struct {
+		units    client.UnitsOverride
+		hasUnits bool
+		sent     map[string]interface{}
+		of       int
+	}
+	var resents []resent
+	fakeSend := func(ctx context.Context, cmd string, params interface{}, extra ...map[string]interface{}) int {
+		requestID, _ := ctx.Value(client.RequestIDKey{}).(string)
+		r := resent{sent: map[string]interface{}{}}
+		r.units, r.hasUnits = ctx.Value(client.UnitsKey{}).(client.UnitsOverride)
+		r.of, _ = ctx.Value(client.ResendOfKey{}).(int)
+		for _, e := range extra {
+			for k, v := range e {
+				r.sent[k] = v
+			}
+		}
+		resents = append(resents, r)
+		_, err := runjournal.Append(runjournal.Step{
+			RunID: "demo", Command: cmd, RequestID: requestID, TaskID: "t9" + requestID,
+			Status: "completed", Outcome: "applied", ResendOf: r.of,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return 0
+	}
+
+	code, _, stderr := runCommandWith(t, h, []string{"continue", "demo"}, fakeSend)
+	if code != 0 {
+		t.Fatalf("continue: exit code = %d, stderr = %q", code, stderr)
+	}
+	if len(resents) != 2 {
+		t.Fatalf("resent %d steps, want 2", len(resents))
+	}
+	write, read := resents[0], resents[1]
+	if !write.hasUnits || !reflect.DeepEqual(write.units.Spec, map[string]interface{}{"length": "ft"}) {
+		t.Fatalf("units of the resent write = %+v, want the recorded length=ft", write.units)
+	}
+	if write.sent["dry_run"] != true || write.sent["expected_document"] != "A.rvt" {
+		t.Fatalf("request fields of the resent write = %v", write.sent)
+	}
+	if !read.hasUnits || read.units.Spec != nil {
+		t.Fatalf("a step recorded without units must be resent without any, got %+v", read.units)
+	}
+	if len(read.sent) != 0 {
+		t.Fatalf("request fields of the resent read = %v, want none", read.sent)
+	}
+	if write.of != 1 || read.of != 2 {
+		t.Fatalf("the resends replace steps %d and %d", write.of, read.of)
 	}
 }
 

@@ -286,8 +286,13 @@ func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 	units := parseUnitsSpec(opts.units)
 	fetcher := discovery.NewSchemaFetcher(baseURL, &http.Client{Timeout: 0})
 	return abstractions.SendCommandFunc(func(ctx context.Context, cmd string, params interface{}, extra ...map[string]interface{}) int {
-		if units != nil {
-			extra = append(extra, map[string]interface{}{"units": units})
+		stepUnits := units
+		if override, ok := ctx.Value(client.UnitsKey{}).(client.UnitsOverride); ok {
+			stepUnits = override.Spec
+		}
+		recorded := topLevel(extra)
+		if stepUnits != nil {
+			extra = append(extra, map[string]interface{}{"units": stepUnits})
 		}
 		expectDocument := opts.expectDocument
 		if expectDocument != "" {
@@ -317,7 +322,7 @@ func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 		}
 		var base, sent runjournal.Step
 		if runID != "" {
-			base = newStep(runID, cmd, params, requestID, write, firstNonEmpty(documentTitle, expectDocument), bridgeInstanceID, ctx)
+			base = newStep(runID, cmd, params, requestID, write, firstNonEmpty(documentTitle, expectDocument), bridgeInstanceID, stepUnits, recorded, ctx)
 			sent = journalSent(base)
 		}
 		exit := sseClient.Execute(ctx, cmd, params, extra...)
@@ -368,8 +373,10 @@ func probeRun(ctx context.Context, baseURL string) (bridgeInstanceID, documentTi
 	return bridgeInstanceID, client.FetchDocumentTitle(ctx, httpClient, baseURL)
 }
 
-// newStep is the journal line of a step before it is sent.
-func newStep(runID, cmd string, params interface{}, requestID string, write bool, documentTitle, bridgeInstanceID string, ctx context.Context) runjournal.Step {
+// newStep is the journal line of a step before it is sent, with the units
+// spec and the top-level request fields it is sent with.
+func newStep(runID, cmd string, params interface{}, requestID string, write bool, documentTitle, bridgeInstanceID string,
+	units interface{}, extra map[string]interface{}, ctx context.Context) runjournal.Step {
 	step := runjournal.Step{
 		RunID:            runID,
 		Command:          cmd,
@@ -377,6 +384,8 @@ func newStep(runID, cmd string, params interface{}, requestID string, write bool
 		Write:            write,
 		DocumentTitle:    documentTitle,
 		BridgeInstanceID: bridgeInstanceID,
+		Units:            units,
+		Extra:            extra,
 	}
 	if params != nil {
 		step.Parameters, _ = json.Marshal(params)
@@ -427,6 +436,21 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// topLevel merges the top-level request maps of one execute into one, as
+// the bridge receives them.
+func topLevel(extra []map[string]interface{}) map[string]interface{} {
+	if len(extra) == 0 {
+		return nil
+	}
+	merged := make(map[string]interface{})
+	for _, e := range extra {
+		for k, v := range e {
+			merged[k] = v
+		}
+	}
+	return merged
 }
 
 func generateRequestID() string {

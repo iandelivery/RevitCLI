@@ -87,6 +87,14 @@ type RunIDKey struct{}
 // line of the resend names the open step it closes.
 type ResendOfKey struct{}
 
+// UnitsOverride is the units spec a resent step was sent with, so the
+// step's own units win over the --units of the run continue invocation.
+// A nil Spec sends no units, as the step did.
+type UnitsOverride struct{ Spec interface{} }
+
+// UnitsKey carries the UnitsOverride of one execute.
+type UnitsKey struct{}
+
 // NewSseClient creates a new SSE client targeting the given base URL.
 func NewSseClient(baseURL string) *SseClient {
 	return &SseClient{

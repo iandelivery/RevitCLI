@@ -40,6 +40,13 @@ type Step struct {
 	Disposition      string          `json:"disposition,omitempty"`
 	ResendRequestID  string          `json:"resend_request_id,omitempty"`
 	ResendOf         int             `json:"resend_of,omitempty"`
+	// Units is the units spec the step was sent with, nil when none, so
+	// a resend gives its parameters the same meaning.
+	Units interface{} `json:"units,omitempty"`
+	// Extra holds the top-level request fields the caller sent beside the
+	// command and its parameters, such as dry_run, so a resend sends them
+	// again.
+	Extra map[string]interface{} `json:"extra,omitempty"`
 }
 
 // The dispositions a resume plan gives a step.

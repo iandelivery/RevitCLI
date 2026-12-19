@@ -132,8 +132,9 @@ func (h RunHandler) plan(ctx context.Context, runID string) (*runjournal.Plan, e
 }
 
 // continueRun executes from the next step: every step that only needs a
-// resend runs in order with a new request id and the document it was
-// recorded against, until a step needs the agent or a command fails.
+// resend runs in order with a new request id, the parameters, units,
+// top-level request fields and document it was recorded against, until a
+// step needs the agent or a command fails.
 func (h RunHandler) continueRun(ctx context.Context, runID string, send abstractions.SendCommandFunc) int {
 	resent := map[int]bool{}
 	for {
@@ -170,12 +171,16 @@ func (h RunHandler) resend(ctx context.Context, runID string, step runjournal.St
 		}
 	}
 	var extra []map[string]interface{}
+	if len(step.Extra) > 0 {
+		extra = append(extra, step.Extra)
+	}
 	if step.DocumentTitle != "" {
 		extra = append(extra, map[string]interface{}{"expected_document": step.DocumentTitle})
 	}
 	stepCtx := context.WithValue(ctx, client.RequestIDKey{}, step.ResendRequestID)
 	stepCtx = context.WithValue(stepCtx, client.RunIDKey{}, runID)
 	stepCtx = context.WithValue(stepCtx, client.ResendOfKey{}, step.Step)
+	stepCtx = context.WithValue(stepCtx, client.UnitsKey{}, client.UnitsOverride{Spec: step.Units})
 	fmt.Fprintf(os.Stderr, "Resending step %d: %s (request id %s)\n", step.Step, step.Command, step.ResendRequestID)
 	return send(stepCtx, step.Command, params, extra...)
 }
