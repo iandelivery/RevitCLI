@@ -17,6 +17,7 @@ namespace RevitCliBridge.ArchTests
         Hosting,
         Host,
         Dialogs,
+        Decisions,
         Handlers,
         Models,
         Abstractions,
@@ -95,6 +96,7 @@ namespace RevitCliBridge.ArchTests
             if (ns == "RevitCliBridge.Hosting") return Module.Hosting;
             if (ns == "RevitCliBridge.Host") return Module.Host;
             if (ns == "RevitCliBridge.Dialogs") return Module.Dialogs;
+            if (ns == "RevitCliBridge.Decisions") return Module.Decisions;
             if (ns == "RevitCliBridge.Models") return Module.Models;
             if (IsWithin(ns, "RevitCliBridge.Handlers")) return Module.Handlers;
             if (IsWithin(ns, "RevitCliBridge.Abstractions")) return Module.Abstractions;

@@ -78,6 +78,7 @@ revit-cli-opensource/
 │   │       ├── Hosting/                  # State, ports, instance registry, plugin loader, metrics
 │   │       ├── Host/                     # Host state, window probe, dialog screenshot
 │   │       ├── Dialogs/                  # Dialog ladder, button table, rules, the hold
+│   │       ├── Decisions/                # Decision record, token, registry, journal
 │   │       ├── CommandRouter.cs          # Routing (delegates to CommandNameResolver)
 │   │       └── CliLogger.cs              # Structured file logger
 │   │
@@ -114,6 +115,7 @@ entry files).
 | `Hosting` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks`, `Transport`, `Discovery`, `Host`, `Dialogs` |
 | `Host` | `Abstractions`, `Models`, root |
 | `Dialogs` | `Abstractions`, `Models`, root, `Host` |
+| `Decisions` | `Abstractions`, `Models`, root |
 | `Handlers` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks` |
 | root | `Abstractions`, `Models`, `Units`, `Tasks`, `Discovery`, `Hosting`, `Host`, `Dialogs` |
 
