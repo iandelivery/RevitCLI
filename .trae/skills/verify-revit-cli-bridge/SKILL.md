@@ -281,8 +281,55 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > `Headers['ETag']` is a string array (join it before `If-None-Match`)
 > and `R`/`Rv` are built-in aliases (`Invoke-History`, `Remove-Variable`),
 > so name drive helpers anything else.)
-> Every feature file was re-read from source and re-driven live on a
-> disposable Revit 2019 in each pass.
+> maintained 2026-12-19 against main `1f4d745` (the dual-skill maintain
+> pass over the u3-u6 waves: all 9 features re-read from source and
+> re-driven live on a disposable Revit 2019.3.1.0 against the deployed
+> build whose SHA256 matched the fresh main build, 1072 unit + 15 arch
+> tests green. Doc fixes — the route matrix gained `POST
+> /api/task/{id}/answer`, the four `/api/decisions` routes and
+> `/api/host` + `/api/host/dialog.png` (all Bearer-gated, live 401s);
+> the three pre-queue refusals (400 `dialog_answers`, 400
+> `document_fingerprint`, 409 `RefusedWhileWaiting`) join the refusal
+> list before queue and dedup; the accepted frame carries
+> `queue_position` and heartbeats carry the host snapshot
+> (live-captured); `waiting_for_user` is now set by the dialog hold and
+> the decision gate — the old "nothing sets yet" was dead; the full
+> hold journey drove live on a golden nugget doc_open:
+> `TaskDialog_Unresolved_References` parked the task, `event: waiting`
+> hit the stream, `POST /api/task/{id}/answer {"button":"Ignore"}`
+> answered 200 `code:5`, the stream resumed and completed applied; the
+> same open WITH declared answers completed with NO waiting frame (the
+> paired proof); the destructive gate refused a raw sleep with
+> `declined_by_human` and `decision_expired` (decision_ttl_seconds
+> hot-reloaded 8 then 60, both effective, both invisible in the reload
+> diff — `changed=-`); the client's `decide`/`wait --human`/`next`
+> surfaced exit **5** live; a pending timeout against a 30 s allowed
+> sleep answered exit 3, its task read
+> `late_outcome:{status:"skipped",outcome:"not_started"}` (the dequeue
+> loop's skip) and a resend ran as a new task; the endpoint skip drove
+> 200 then 409. Config keys are TWENTY (u5 added
+> `hang_threshold_seconds`, `dialog_wait_seconds`,
+> `decision_ttl_seconds`, `notify_command`), five normalize at load,
+> and `dialog_rules.json` sits in the data root, hot-reloaded — it
+> rescued the Gebaeudetechnik sample whose nested errors-and-warnings
+> dialog nothing else answers. New feature file:
+> `features/decisions-and-holds.md`. Harness fixes: the client skill's
+> mock bridge now writes `api_key` into its registry file; the
+> WM_CLOSE helpers for wedged dialogs stayed in the session scratch.
+> Not re-driven this pass: the 429 queue-full stress (2026-12-12), the
+> golden_nugget `warning_policy=rollback` journey (2026-12-15), the
+> heartbeat cadence proof (2026-12-10; the PAYLOAD re-proven this
+> pass), the settings-window UIA journey (2026-12-16; its 17-row
+> registry source-verified this pass). New product observations, none
+> fixed: a nested dialog the ladder cannot answer (the Technik
+> nugget's errors-and-warnings summary) wedges a headless bridge —
+> deny list, rules and declared answers all miss it; a WM_CLOSE to a
+> doc's MDI child with no parked task closed the whole Revit 2019 app
+> when it was the only document).
+> Every feature file was re-read from source; all 9 existing features
+> were re-driven live on a disposable Revit 2019 and the new
+> decisions-and-holds surface was driven live too, in the 2026-12-19
+> pass.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -293,15 +340,25 @@ any HTTP caller.
 ## Ground truth (from source)
 
 - **Routes**: `POST /api/execute` (JSON sync / `async:true` pending /
-  SSE when `Accept: text/event-stream`; 400 missing command, 429 queue
+  SSE when `Accept: text/event-stream`; 400 missing command, 400 bad
+  `dialog_answers`, 400 bad `document_fingerprint`, 409
+  `RefusedWhileWaiting` while a decision is pending, 429 queue
   full, 413 body too large, 500 sync-failed, 409 skip of a non-pending
   task, 503 the operation ledger's arrival line could not be written so
   nothing ran — on the SSE path that refusal is HTTP 200 JSON with no
-  frames); `GET /api/task[/{id}]` (result only when terminal; 404 past
+  frames; the three new 400/409 refusals sit with the others before
+  queue and dedup, so a refused request creates no task); `GET
+  /api/task[/{id}]` (result only when terminal; 404 past
   retention — completed 900 s, failed/timeout 3600 s — unless the
   ledger still holds the id, see Dedup); `POST /api/task/{id}/skip`
   (200 ends a pending task as timeout/not_started, 409 otherwise, 404
-  unknown); `/api/status`; `/api/metrics`; `/api/commands`
+  unknown); `POST /api/task/{id}/answer` (200 task payload plus
+  `answered`/`button`/`code` — answers a held dialog, 400/409/404);
+  `GET/POST /api/decisions`, `POST /api/decisions/{id}/decide` (the one
+  route that also accepts a single-use decision token),
+  `GET /api/decisions/{id}`; `GET /api/host` (503 while stopping) and
+  `GET /api/host/dialog.png` (404/504/image); `/api/status`;
+  `/api/metrics`; `/api/commands`
   (ETag = `"{bridgeVersion}:{count}:{sha256}"`, 304 revalidation);
   `/api/commands/{name}` (200/304/404); `/api/catalog`; `/api/llms.txt`;
   `/api/documents`; `/api/identity`; `/api/auth/status`; `/api/raw-mode`
@@ -312,24 +369,36 @@ any HTTP caller.
   persisted by `EnsureApiKey` whenever `api_key` is null — auth is
   effectively always on; the key also lands in the instance registry file
   for client discovery.
-- **Gates** (PRs #233, #289, #299): before any handler the router
+- **Gates** (PRs #233, #289, #299, then u5): before any handler the router
   checks `document_mismatch`, then `require_expected_document`'s
   `document_unconfirmed` (every handler without `IReadOnlyCommand` or
   `IDocumentEstablishingCommand`, only `doc_open` carries the latter),
-  then the read-only lock; after the handler `warning_policy=rollback`
+  then the read-only lock, then the DESTRUCTIVE decision gate — a handler
+  implementing `IDestructiveCommand` (`execute_raw`, `delete_element`,
+  `doc_close` unless `save=true`, `doc_save_as` with `--overwrite true`)
+  runs only after a person allows it or a grant covers it; non-dry-run
+  writes while a decision is pending are refused 409 pre-queue
+  (`RefusedWhileWaiting`); after the handler `warning_policy=rollback`
   can turn a success into exit 4 `Rolled back by warning_policy=rollback:
   N warning(s): <texts>` (auth-and-config.md). `command_executed` logs
   `warnings`, `resolved_errors` and `rollback_failures` with their texts.
-- **SSE frames**: `accepted {task_id,status,command}` → `progress
-  {task_id,progress,message}` (0 at start) → `heartbeat {}` every 15 s →
-  ONE `completed|failed {task_id,status,result}` — the raw ResultJson
+- **SSE frames**: `accepted {task_id,status,command,queue_position}` →
+  `progress {task_id,progress,message}` (0 at start; a resumed task says
+  "Execution resumed") → `heartbeat` every 15 s whose payload is the
+  host snapshot (`active_task`, `host{ui_state,dialog,queue_depth,...}`,
+  `pending_decisions`, `decision` — NOT `{}` since u3) → ONE
+  `completed|failed {task_id,status,result}` — the raw ResultJson
   (units echo included) rides inside `result`, `status` is `timeout` on
   a timeout, and the bridge keeps the stream open after it (PR #332,
   sse-and-tasks.md); the frame never carries the PR #336 `receipt`, the
-  task payload does. Task states: Pending → Running →
-  Completed|Failed|Timeout, plus `waiting_for_user`, which nothing sets
-  yet, and `lost`, which the ledger's startup marking sets (no caller on
-  a live task); task payloads and refusals carry `outcome` (PR #333).
+  task payload does. A hold or a decision parks the task and the stream
+  carries `event: waiting {"status":"waiting_for_user"}` until the
+  answer or the expiry resumes it. Task states: Pending → Running →
+  Completed|Failed|Timeout, plus `waiting_for_user`, which the dialog
+  hold (`DialogGate.HoldOpened`) and the decision gate
+  (`DecisionGate.Authorize`) set, and `lost`, which the ledger's startup
+  marking sets (no caller on a live task); task payloads and refusals
+  carry `outcome` (PR #333).
 - **Dedup**: a repeated `X-Request-Id` on `/api/execute` replays the live
   task's status as plain JSON (200), logged `request_dedup`; since PR
   #336 the queue-full 429 runs BEFORE the dedup on both paths, a pending
@@ -379,8 +448,11 @@ any HTTP caller.
   instances` → `~\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
   the same root holds the operation ledger `operations\<yyyy-MM-dd>.jsonl`
   (PR #336: one line per task transition, 30-day retention, no config
-  key; every enable marks open operations lost) and the failure journal
-  `failures\`; log `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_{date}.log`,
+  key; every enable marks open operations lost), the failure journal
+  `failures\`, and the user's dialog rules `dialog_rules.json`
+  (u5: re-read on mtime change, answers a dialog whose id or message
+  matches a rule at any nesting depth); log
+  `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_{date}.log`,
   AutoFlush, mutex-guarded.
 - **Layout**: `CliBridge/` has one namespace per module directory (`Units`,
   `HandlerSupport`, `Tasks`, `Transport`, `Discovery`, `Hosting`); the
@@ -517,6 +589,14 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    `failures --json` lists the journaled records newest first
    (committed under suppress, rolled_back under rollback) and an
    `--outcome` filter narrows to exactly one.
+10. `features/decisions-and-holds.md` — the u4/u5 human-in-the-loop
+   surface: the destructive decision gate (`execute_raw`,
+   `delete_element`, `doc_close` unless `--save true`, `doc_save_as
+   --overwrite true`), the decision window + `/api/decisions` + decide
+   token, dialog holds (deny list, `dialog_rules.json`, declared
+   answers, `dialog_wait_seconds`), `POST /api/task/{id}/answer`, the
+   `waiting` frame and resume, `RefusedWhileWaiting`, and the host
+   state in `/api/health` + heartbeats.
 
 Nested params. The client forwards a bound flag's token verbatim, and the
 bridge's units middleware parses a JSON STRING back into an array when the

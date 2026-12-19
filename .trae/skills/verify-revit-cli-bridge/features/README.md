@@ -21,6 +21,7 @@ Harness setup (Launch/Doctor/Evidence/Cleanup, safety rules) is defined in
 | Annotation commands (text note, detail lines, filled region, spot dimensions, dimensions) | [annotation-commands.md](annotation-commands.md) | yes |
 | View commands (create/duplicate/activate/zoom, template, section box, exports, hide/isolate) | [view-commands.md](view-commands.md) | yes |
 | Failure journal: /api/failures, day files, retention, the failures builtin | [failures-journal.md](failures-journal.md) | yes |
+| Decisions and holds (destructive gate, decision window, dialog holds, answer endpoint, host state) | [decisions-and-holds.md](decisions-and-holds.md) | yes |
 
 List commands page (PR #231/#232, then the #237/#238/#240 stack,
 PRs #254-#257, then #202 in PR #260): `count` is the page size and the

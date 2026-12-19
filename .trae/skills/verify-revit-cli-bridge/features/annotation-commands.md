@@ -60,7 +60,8 @@ no active view), carries a `rejection` object next to `message` (issue
 eligible_view_types[]}`, enums as strings, exit code 4 for every kind,
 and since PR #333 a top-level `outcome:"not_started"` beside them —
 `HandlerUtilities.ViewRejected` builds every one
-(`HandlerUtilities.cs:206-225`, `CommandResponse.cs:170-177`; live
+(`HandlerUtilities.cs:206-225`, `Abstractions/CommandResponse.cs:178-185`,
+the outcome stamp at `:184`; live
 2026-12-19 for `create_text_note --view_id 960621`: exit 4 `Text
 notes cannot be placed in view '{3D}' (ThreeD).` with
 `{kind:"Product", policy:"Annotation2DWithSheet", reason:"ThreeD",
@@ -288,12 +289,13 @@ there was not driven.
   `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:194-206`; source-read — no drive
+  committed.` (`CommandRouter.cs:199-211`, the throw at
+  `DryRunTransaction.cs:78-79`; source-read — no drive
   reproduced a non-Committed status). Since PR #336 every dry-run in
   this family also records a `WriteReceipt` on the task that ran it
   (`commit_status:"rolled_back"`, `dry_run:true`,
   `transaction_name:"[DRY-RUN] …"`, `DryRunTransaction.cs:82-84`,
-  attached at `CommandRouter.cs:213-215`); the response shape is
+  attached at `CommandRouter.cs:218-220`); the response shape is
   unchanged. document-commands.md has the receipt section.
 
 ## How to get to it (user POV)
@@ -420,6 +422,9 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 
 ## Gotchas
 
+- The destructive gate (`CommandRouter.cs:189-192`) gates none of these
+  commands — its implementors are only `execute_raw`, `delete_element`,
+  `doc_close` and `doc_save_as`.
 - Nothing in this feature is paged (source-read: no handler here
   derives from `PaginatedQueryHandler`), and no response carries
   `limit`, `offset`, `has_more` or `total_count`. `tag_rooms.total` is
@@ -453,7 +458,7 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   rollback_texts=…` (#299). Under `warning_policy=rollback` a warned
   write loses its success: exit 4 `Rolled back by warning_policy=rollback:
   N warning(s): <texts>` with top-level `outcome:"rolled_back"`
-  (`CommandResponse.cs:124-131`; live 2026-12-18), no data, the
+  (`Abstractions/CommandResponse.cs:132-139`, the outcome at `:137`; live 2026-12-18), no data, the
   transaction rolled back, the log
   line `status=error … rollback_failures=1` (auth-and-config.md);
   `--dry-run` never reached the policy in any drive (observed both

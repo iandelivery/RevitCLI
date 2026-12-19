@@ -36,13 +36,15 @@
   `doc_close` bare → exit 4 "Cannot close the active document via API.
   Use 'doc_close --all' to close other documents, or close the active
   document manually in Revit."; `doc_close --all` closes only NON-active
-  documents (and skips linked ones — `DocCloseHandler.cs:61`; `--save`
+  documents (and skips linked ones — `DocCloseHandler.cs:64`; `--save`
   saves before closing) → `{closed_count,closed_documents[],failed_count,
   skipped_active:true}` ("No documents were closed." when the active one
   is the only one; `skipped_active` is `activeDoc is not null`,
-  `DocCloseHandler.cs:91`). With NO document open the command never
+  `DocCloseHandler.cs:94`). With NO document open the command never
   reaches the handler — the base refusal `No active document.` answers
-  (`BridgeCommandBase.cs:136-138`), so the handler's own branch is
+  (`BridgeCommandBase.cs:136-138`) — and since u5 that refusal sits
+  BEHIND the decision for every non-`save:true` `doc_close` (the gate
+  parks the task first), so the handler's own branch is
   reachable only with a document open (live 2026-12-17: `closed_count
   0, skipped_active true`). Bool flags read by value since PR #207
   (`DocCloseHandler.cs:31-32`): `doc_close --all false --save false`
@@ -59,9 +61,26 @@
   reachable only right after a launch, before the first `doc_open`
   (units-contract.md covers `get_units` there) or through a UI close
   (Gotchas).
+- Decision gate (u5) — `doc_close` is destructive unless `--save true`
+  (`DocCloseHandler.cs:10,16-17`: `IsDestructive` is `save != true`)
+  and `doc_save_as --overwrite true` is destructive
+  (`DocSaveAsHandler.cs:10,16-17`); the gate sits in
+  `CommandRouter.Execute` (`:189-192` → `AuthorizeDestructive`
+  `:254-289`) BEFORE any handler code. So bare `doc_close`,
+  `doc_close --all`, `--all false --save false` and the `--save false`
+  journey now raise a decision and park the task FIRST; a decline or an
+  expiry answers "was declined by a person." / "was not allowed in
+  time…" with `outcome:"not_started"` and `error_code`
+  `declined_by_human` / `decision_expired` (`DecisionGate.cs:136-147`).
+  Live 2026-12-19: `doc_save_as --overwrite true` submitted `--no-wait`
+  and declined via the client `decide` command — the task read
+  `failed`/`not_started` with `declined_by_human`; a bare `doc_close`
+  submitted while a decision was pending answered the pre-queue 409
+  (client exit 4) without reaching the gate. `doc_close --all true
+  --save true` still answers with NO decision (`IsDestructive` false).
   `doc_save_as --overwrite false` onto an existing path exits 4
   `File already exists: exists.rvt. Use --overwrite to replace.`
-  with the BASENAME only (`DocSaveAsHandler.cs:44-50`). The 2026-12-11
+  with the BASENAME only (`DocSaveAsHandler.cs:52-53`). The 2026-12-11
   drive showed the full path, before the sanitizer of issue #204
   landed; live 2026-12-13 typed and through `raw -j`.
 - Read — `get_levels` (id/name/elevation; `elevation` is RAW internal
@@ -127,7 +146,7 @@
   `DryRunTransaction.cs:56-61` — an ordering fact, not a dry-run guard
   in the response layer, `CommandResponse.cs:140-155`). The rollback
   error also carries top-level `outcome:"rolled_back"`
-  (`CommandResponse.cs:124-131`; live 2026-12-18: exit 4, the wall count
+  (`Abstractions/CommandResponse.cs:132-139`; live 2026-12-18: exit 4, the wall count
   unchanged, and `failures --outcome rolled_back --json` lists the
   record).
 - `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
@@ -161,7 +180,7 @@
   recorded its failures and the router reports them (`:71-76`). The
   router wraps the throw as exit 4 `Command '<cmd>' failed: Revit
   reports transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:194-206`; source-read since PR #332 —
+  committed.` (`CommandRouter.cs:199-211`; source-read since PR #332 —
   no drive reproduced a non-Committed status). `Dispose()` rolls back
   only a started, open transaction and logs a throwing `RollBack()` as
   `dry_run_transaction_rollback_failed` (`DryRunTransaction.cs:156-174`;
@@ -257,12 +276,12 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   rollback raises `DocumentChanged` for the reverted elements too, and a
   receipt must never claim a change that did not stick; `RecordChange`
   (`WriteReceiptCapture.cs:53-61`) is fed by `OnDocumentChanged`
-  (`BridgeApp.cs:92-103`). `CommandRouter.Execute` copies the receipt to
-  the task when any commit was recorded (`CommandRouter.cs:171-174`,
-  `:209-210`, `:213-215`).
+  (`BridgeApp.cs:111-120`). `CommandRouter.Execute` copies the receipt to
+  the task when any commit was recorded (`CommandRouter.cs:174-175`,
+  `:212-216`, `:218-220`).
 - It surfaces ONLY on the task payload — `revit-cli task -ti <id>`,
   `GET /api/task/{id}`, `?request_id=`, the dedup replay and the skip's
-  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:563-564`)
+  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:995-996`)
   — and on the terminal ledger line; never in the SSE terminal frame nor
   the sync `/api/execute` body (`TaskInfo.Receipt` is `[JsonIgnore]`,
   `TaskInfo.cs:49-50`). Shape
@@ -298,7 +317,7 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   message `Document mismatch: expected '<x>', but the active document is
   '<title>' (<path>). Pass the title or path from document_info.` plus a
   structured `document_mismatch{expected,actual_title,actual_path}` and
-  top-level `outcome:"not_started"` (`CommandResponse.cs:186-195`; live
+  top-level `outcome:"not_started"` (`Abstractions/CommandResponse.cs:194-203`; live
   2026-12-18) —
   these paths are NOT sanitized (built directly, not via Error). No
   document open + a set expectation → "…but no document is open." Opt-in:
@@ -370,6 +389,15 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   when our Revit exits; never call `doc_save`.
 - A Revit UI dialog (missing links, template warning) blocks the main
   thread and looks like a timeout — sweep dialogs first, then re-drive.
+- A UI (WM_CLOSE) close of the document a parked or running task
+  recorded is cancelled by `DocumentClosingGuard`
+  (`DocumentClosingGuard.cs:17-25`, wired `BridgeApp.cs:104-109`),
+  which logs `document_close_refused`; the guard compares the task's
+  recorded title (`task.DocumentTitle`, set at `CliCommandHandler.cs:29`)
+  and covers ONE task at a time, sitting idle when nothing is parked
+  (`waiting_for_user`, the preferred case) or running against that
+  document. The recorded zero-document WM_CLOSE journey only works when
+  no task waits or runs against the document being closed.
 - Reaching the ZERO-DOCUMENT state needs a fresh launch before the first
   `doc_open` (live 2026-12-19) or a UI close — `WM_CLOSE` to the
   MDI child window of an unmodified document (live 2026-12-17);

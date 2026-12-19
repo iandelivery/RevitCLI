@@ -5,13 +5,21 @@
 - Auth reality — `EnsureApiKey` generates and persists a key whenever
   `api_key` is null/empty, so Bearer auth is effectively **always on**.
   Scope: every `/api/*` route except `/api/health`, `/api/identity`,
-  `/api/auth/status`. The key is 43 chars (`[A-Za-z0-9_-]`, 32 random
+  `/api/auth/status`. One u5 carve-out: `POST
+  /api/decisions/{id}/decide` accepts a single-use decision token in
+  place of the key (`AuthPolicy.cs:41-44` `AcceptsDecisionToken`, wired
+  at `CliHttpServer.cs:173-190`); a wrong token still 401s
+  (`AuthPolicy.cs:36-39`). Live 2026-12-19: `/api/host` and
+  `/api/decisions` answered 401 without a key (not public). The key is
+  43 chars (`[A-Za-z0-9_-]`, 32 random
   bytes URL-safe Base64). It is written BOTH to the instance registry
   file (how the client auto-discovers it) and to
   `<addins>\<year>\RevitCliBridge\.config\cli_bridge_setting.json`
   (atomic write); when that persistence FAILS the key is still used for
-  the session only, with a WARN (`CliBridgeConfig.cs:386`; the method
-  is declared at :373). A wrong
+  the session only, with a WARN (`CliBridgeConfig.cs:468-484`, the WARN
+  at `:481-483`). A reload that reads an empty `api_key` logs
+  `config_api_key_carried_over` and keeps the session key
+  (`CliBridgeConfig.cs:312-316`). A wrong
   key → 401 + `WWW-Authenticate: Bearer`; the
   client prints key-sync guidance (`configure setup`) and exits 2 on
   execute paths; `status` and `task` answer the 401 with exit 1, while
@@ -34,12 +42,17 @@
 - Plugin trust — unsigned third-party DLLs in `CliBridgePlugins\` are
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
   restricts to known subjects when set.
-- Config keys — 16 keys at this head
-  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:35-169`;
-  PR #336 added no key (no ledger location or retention key)), with
+- Config keys — 20 keys at this head
+  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:55-226`;
+  PR #336 added no key (no ledger location or retention key); u5 added
+  four: `hang_threshold_seconds` (`:98-99`, default 60),
+  `dialog_wait_seconds` (`:108-109`, default 15),
+  `decision_ttl_seconds` (`:117-118`, default 300) and `notify_command`
+  (`:126-127`, null); a `RollbackOnFailures` property stays
+  `[JsonIgnore]`), with
   defaults: `schema_version` (string, null; declared at lines
   35-36, unread by handlers — the reload coordinator READS and DIFFS
-  it, `ConfigReloadCoordinator.cs:248,313`, which is how it lands in
+  it, `ConfigReloadCoordinator.cs:248,315`, which is how it lands in
   the restart-only set below), `enabled` true, `port` 5000, `auto_port`
   true,
   `default_timeout_seconds` 180 (`CliBridgeConfig.cs:53-56`; a request may
@@ -59,7 +72,9 @@
   `"suppress"` (PR #299; see "Write gates and the warning policy"),
   `max_request_body_size_bytes` 10485760 (→ 413), `max_page_size_bytes`
   4194304 (see "Paging budget"), `api_key` null, `allow_unsigned_plugins`
-  false, `trusted_publishers` null. There is no `host` key. `port` is
+  false, `trusted_publishers` null, `hang_threshold_seconds` 60,
+  `dialog_wait_seconds` 15, `decision_ttl_seconds` 300,
+  `notify_command` null. There is no `host` key. `port` is
   the listener port when `auto_port` is false or the version is unknown,
   and the fallback when all ten range ports are busy, and if that port
   is busy too the listener binds a random EPHEMERAL port
@@ -85,7 +100,7 @@
   the file held broken JSON — and the failed attempt still consumes the
   generation number. Deleting the file falls back to the defaults. The
   legacy `timeout_seconds` key renames on load with a WARN
-  (`CliBridgeConfig.cs:271-282`; live `config_key_renamed key=timeout_seconds
+  (`CliBridgeConfig.cs:337-347`, the WARN at `:343`; live `config_key_renamed key=timeout_seconds
   use=default_timeout_seconds`). Live 2026-12-19, one session: the
   legacy `"timeout_seconds": 100` → `config_reloaded generation=3 …
   changed=-` (renamed with that WARN; 100 was already the live value —
@@ -122,11 +137,11 @@
   from Initialize at `CliBridgeStateManager.cs:99` and from the Toggle
   re-enable at `:122`) marks each ledger operation that was still open
   as lost and appends its `lost`/`unknown` line
-  (`TaskRegistry.MarkLostOnStartup`, `Tasks\TaskRegistry.cs:155-173`,
-  called at `CliBridgeStateManager.cs:185` and `:240-253`), logs WARN
+  (`TaskRegistry.MarkLostOnStartup`, `Tasks\TaskRegistry.cs:224-242`,
+  called at `CliBridgeStateManager.cs:206` and `:358-371`), logs WARN
   `operation_ledger_marked_lost count=N` (when N > 0) BEFORE "CLI
-  Bridge enabled on port" (`:218`), then purges day files older than 30
-  days (`:247`); any failure there logs WARN
+  Bridge enabled on port", then purges day files older than 30
+  days; any failure there logs WARN
   `operation_ledger_startup_failed` and the listener still starts. Live
   2026-12-19: `count=1` for one open line planted before a relaunch.
   `TaskRegistry.Ledger` defaults to `OperationLedger.Default`
@@ -136,15 +151,21 @@
   `WriteReceiptCapture.RecordChange` (`BridgeApp.cs:36`, `:92-108`;
   detached at `:86`), which feeds the write receipt's
   created/deleted/modified ids.
-- Config validation. Three keys are normalized at load
-  (`CliBridgeConfig.cs:306-335`, PRs #290 and #299), each with a WARN line
+- Config validation. Five keys are normalized at load
+  (`ValidateSizeLimits` `CliBridgeConfig.cs:367-386`,
+  `ValidateHangThreshold` `:393-403`, `ValidateDecisionTtl`
+  `:410-420`, `ValidateWarningPolicy` `:430-447`, all reached from
+  `LoadFromFile` `:304-318`; PRs #290 and #299 plus the u5 pair), each
+  with a WARN line
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
   `max_page_size_bytes` or `max_request_body_size_bytes` of 0 or less
-  falls back to 4194304 or 10485760, and a `warning_policy` that is
+  falls back to 4194304 or 10485760, a `warning_policy` that is
   neither `suppress` nor `rollback` (case-insensitive) resolves to
   `rollback` (PR #303; live 2026-12-15: `rollbak` logged
   `key=warning_policy value=rollbak fallback=rollback` and the session
-  behaved as rollback). A null, empty or whitespace `warning_policy` is
+  behaved as rollback), and a `hang_threshold_seconds` or
+  `decision_ttl_seconds` of 0 or less falls back to its default
+  (60 / 300). A null, empty or whitespace `warning_policy` is
   the default, `suppress`, set silently (the 2026-12-14 build resolved a
   misspelling to `suppress`).
   Every other key is deserialized as written. Source-read:
@@ -213,8 +234,9 @@
   `execute_raw` and `zoom_to_fit`: exit 4, the task row reading the
   same outcome); client exit 4; the refusal journals NOTHING in the
   failure journal — `handlerRan` false
-  fails `answeredError` (:245), so `JournalFailure` early-returns
-  (:246-248; the call at :232 — `CommandRouter.cs:232-248`); live
+  fails `answeredError`, so `JournalFailure` early-returns
+  (the guard at `CommandRouter.cs:294-303`, early return `:301-303`;
+  the call at `:237`); live
   2026-12-17: the failures count
   13→13 across the refusal and only the `command_executed`
   `status=error` line is logged) — but the task keeps its `accepted`
@@ -226,7 +248,7 @@
   (exit 4, units echo present) landed as a `failed` record under
   `suppress` (live 2026-12-19, seq 102). It is the THIRD gate, after
   `document_mismatch` and `require_expected_document`'s
-  `document_unconfirmed` (`CommandRouter.cs:147-187`): with both keys
+  `document_unconfirmed` (`CommandRouter.cs:148-167`, `:182-188`): with both keys
   on, an unpinned write answers the expected_document refusal, and the
   same write pinned with `--expect-document` meets the lock (live
   2026-12-14). 31 read handlers carry the
@@ -256,7 +278,7 @@
   read_only:true, batch exit 4 blocked; disable → execute_raw exit 0).
 - Write gates and the warning policy (PRs #289 and #299; neither key
   has a runtime setter, and both RELOAD LIVE — they are in the reload
-  diff, `ConfigReloadCoordinator.cs:306-307`; source-read, the live
+  diff, `ConfigReloadCoordinator.cs:308-309`; source-read, the live
   reload journey covered `default_timeout_seconds`/`max_page_size_bytes`
   instead) —
   `require_expected_document: true` refuses, BEFORE any handler, every
@@ -268,7 +290,7 @@
   document_info, or set require_expected_document to false.` plus a
   WARN `document_unconfirmed` line; a set expectation that misses answers
   the `document_mismatch` refusal first, also with
-  `outcome:"not_started"` (`CommandResponse.cs:186-195`; live
+  `outcome:"not_started"` (`Abstractions/CommandResponse.cs:194-203`; live
   2026-12-18: exit 4, `document_mismatch{expected,actual_title,
   actual_path}` and the outcome on one error). Live 2026-12-14 on a
   scratch rac copy titled `model`: no-flag `create_wall`, `select_elements
@@ -281,7 +303,8 @@
   instead of deleting the warning: the command answers exit 4 `Rolled
   back by warning_policy=rollback: N warning(s): <texts>` (distinct
   texts joined with ` | `, an Error-severity text prefixed `Error:`)
-  with top-level `outcome:"rolled_back"` (`CommandResponse.cs:124-131`;
+  with top-level `outcome:"rolled_back"`
+  (`Abstractions/CommandResponse.cs:132-139`;
   live 2026-12-18),
   with no `data`, no `units` echo, HTTP 500 on the sync path, and a
   `command_executed` line with `status=error warnings=0 …
@@ -329,12 +352,12 @@
   task instead of running again (`request_dedup`,
   `Transport\CliHttpServer.cs:365-371`). After a restart
   `GET /api/task?request_id=<id>` rebuilds from the ledger
-  (`Tasks\TaskRegistry.cs:95-104` →
+  (`Tasks\TaskRegistry.cs:96-105` →
   `Operations\OperationLedger.cs:126-140`) → 200 `status:"lost"`,
   `outcome:"unknown"`, result message "Revit restarted while the
   command was open. Its outcome is unknown."; a resend with that id
   replays the snapshot (exit 0) instead of running.
-  `POST /api/task/{id}/skip` (`TaskRegistry.cs:51-57`) is covered in
+  `POST /api/task/{id}/skip` (`TaskRegistry.cs:52-58`) is covered in
   sse-and-tasks.md.
 - Client timeout — the Go client sends no `timeout_seconds` field unless
   `--timeout` is passed (`client\internal\client\sseclient.go:48,109`) and
@@ -398,7 +421,7 @@ Run "ro-query"   ($U + @("read-only"))                                  # {"read
 Run "ro-ping"    ($U + @("ping"))                                       # exit 0 (marker)
 Run "ro-levels"  ($U + @("get_levels"))                                 # exit 0 (marker)
 Run "ro-raw"     ($U + @("execute_raw","--code","return doc.Title;"))   # exit 4 "...is blocked: the bridge is in read-only mode."
-Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13) and carries "outcome": "not_started" (every blocked command, `CommandRouter.cs:185`; live 2026-12-18 on execute_raw and zoom_to_fit)
+Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13) and carries "outcome": "not_started" (every blocked command, `CommandRouter.cs:186`; live 2026-12-18 on execute_raw and zoom_to_fit)
 Run "ro-health"  — Invoke-RestMethod "$B/api/health"                    # read_only true
 Run "ro-off"     ($U + @("read-only","--disable"))                      # exit 0, "Read-only mode disabled..."
 Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again
@@ -453,7 +476,9 @@ $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
 #   the reload line lists overrides=read_only and GET /api/read-only still answers true.
 
 # settings window (PR #317; live 2026-12-16): the ribbon "Setting" button toggles ONE
-# window. From the shell, drive the same static ShowWindow through execute_raw reflection:
+# window. The window exposes 17 rows including the four u5 keys
+#   (SettingDefinition.cs:84,88,92,113); Save logs config_ui_set (:427).
+# From the shell, drive the same static ShowWindow through execute_raw reflection:
 & $cli @($U + @('execute_raw','--code','var t = Type.GetType("RevitCliBridge.BridgeStatusWindow, RevitCliBridge"); var m = t.GetMethod("ShowWindow"); m.Invoke(null, new object[]{IntPtr.Zero}); return "toggled";'))
 # open -> close (UIA: zero "Revit CLI Bridge*" top windows) -> open again = the SAME hwnd.
 # Rows carry AutomationIds setting:<key> (setting:language, setting:default_timeout_seconds,

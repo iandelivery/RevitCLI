@@ -29,16 +29,32 @@
   area=ft2` exits 4 with the echo). The echo is absent on:
   a units parse failure, `"project"` without a document, `--dry-run` on
   an unsupported command, an unknown command, a document mismatch
-  (`--expect-document`, `CommandRouter.cs:147-154`), the
-  `require_expected_document` refusal (`CommandRouter.cs:156-166`,
+  (`--expect-document`, `CommandRouter.cs:148-155`), the
+  `require_expected_document` refusal (`CommandRouter.cs:157-167`,
   PR #289), the read-only block
-  (`CommandRouter.cs:181-187`; both live 2026-12-14), the
-  `warning_policy=rollback` rewrite (`CommandRouter.cs:218`, PR #299:
+  (`CommandRouter.cs:182-188`; both live 2026-12-14), the
+  `warning_policy=rollback` rewrite (`CommandRouter.cs:223`, PR #299:
   live 2026-12-14, `--units length=ft` on a rolled-back `create_wall`
   answers exit 4 with no `units` key), and any exception
   thrown out of a handler (all built outside `UnitsContext.Finish`; the
   unsupported-dry-run branch needs `raw -j` — typed, the client exits 1
-  before the bridge). The rewrite recurses into paged item arrays:
+  before the bridge). Also echo-less since u5: the dialog-answers 400
+  (`CliHttpServer.cs:394-400` / `SseExecuteHandler.cs:79-85`), the
+  fingerprint 400 (`CliHttpServer.cs:402-408` /
+  `SseExecuteHandler.cs:87-93`), the `RefusedWhileWaiting` 409
+  (`CliHttpServer.cs:410-415`, built by `WaitingRefusal` `:640-648`),
+  the destructive-gate fingerprint mismatch (`CommandRouter.cs:266-270`)
+  and the decision-gate refusal (`CommandRouter.cs:278-280`).
+  `RefusedWhileWaiting` calls `CommandRouter.GetHandler` (`:634`), so an
+  unknown command while a person is owed answers 409, not the
+  unknown-command error — still no echo. Gate order is unchanged: the
+  three pre-queue refusals run strictly before units parsing
+  (`BridgeCommandBase.cs:85`). Live 2026-12-19: a raw `get_units` with
+  `units length=yard` AND `dialog_answers {"dlg":"nope"}` answered the
+  dialog-answers 400, not the yard error; the same with
+  `document_fingerprint "deadbeef"` answered the fingerprint 400; the
+  yard error alone kept its no-echo; a handler error under
+  `--units length=ft` kept the four-kind units echo. The rewrite recurses into paged item arrays:
   `get_pipes` (x/y/z/diameter/length), `get_ducts`, `get_cable_trays`
   and `get_cable_tray_types` (source-read), and — since PR #231 —
   `get_rooms` (`area` declared as `UnitKinds.Area`,

@@ -7,14 +7,19 @@
   record per line to a DAY file under the data root's `failures\`
   folder: `yyyy-MM-dd.jsonl` (local date), UTF-8 without BOM, `seq`
   numbered from 1 within each file. The router journals AFTER the
-  warning policy, so the record carries the final outcome;
+  warning policy — the journaling decision is wired at
+  `CommandRouter.cs:237`, after `ApplyWarningPolicy` (`:223`) — so the
+  record carries the final outcome;
   `StartBridge` purges day files older than 30 days. Outcome order in
   `FailureOutcome.Classify`: a thrown exception → `failed`; a rollback
   capture → `rolled_back`; a handler error answer → `failed`; a dry
   run → `dry_run`; anything else → `committed`. A refused command (the
-  read-only lock and every refusal that returns before the handler
-  runs) journals NOTHING — the count is unchanged. A clean dry run
-  journals nothing too: the guard at `CommandRouter.cs:246-248` returns
+  read-only lock, every refusal that returns before the handler runs,
+  and the u5 decision refusals, which return with `handlerRan=false`)
+  journals NOTHING — the count is unchanged (live 2026-12-19: the
+  declined and expired decision refusals added no records). A clean dry
+  run journals nothing too: the guard at `CommandRouter.cs:294-303`
+  (early return `:301-303`) returns
   unless the command threw, was rolled back, answered an error, or
   captured a warning, a resolved failure or a rollback failure — so
   `dry_run` records exist only when the dry run captured something (live
@@ -24,9 +29,9 @@
   store: the operation ledger under `operations\` (`OperationLedger.cs`,
   PR #336) writes one line per task transition for EVERY task and is
   read only by `TaskRegistry` — the request-id lookup
-  (`TaskRegistry.cs:103`) and the restart marking (`:158`);
+  (`TaskRegistry.cs:104`) and the restart marking (`:224`);
   `/api/failures` never reads it, and `FailureRecord` carries no
-  `receipt` (`FailureRecord.cs:15-59`) — only `OperationLine` does
+  `receipt` (`FailureRecord.cs:15-95`) — only `OperationLine` does
   (`OperationLine.cs:45-46`).
 - Reach — `GET /api/failures?since=<RFC 3339 with offset>&command=<name>
   &outcome=<committed|rolled_back|dry_run|failed>&limit=<1-500>` →
@@ -42,7 +47,7 @@
 "What did this bridge roll back, fail, or warn about?" — every warned,
 rolled-back, failed and dry-run outcome that CAPTURED something lands
 in a queryable journal the client reads with `failures`; a clean dry
-run journals nothing (the guard at `CommandRouter.cs:246-248`).
+run journals nothing (the guard at `CommandRouter.cs:294-303`).
 
 ## Driving it with the revit-cli client
 
@@ -78,10 +83,10 @@ Run "fail-docmd" ($U + @("failures","--command","document_info","--json"))
 # live 2026-12-19 (the same wall-overlap probe under warning_policy=rollback):
 # create_wall 0,0 -> 1000,0 on Level 1 -> exit 4 "Rolled back by warning_policy=rollback: 1 warning(s): Highlighted walls overlap. One of them may be ignored when Revit finds room boundaries. Use Cut Geometry to embed one wall within the other."
 #   response outcome "rolled_back" and NO units key (the policy builds a fresh
-#   error, CommandResponse.cs:124-131); the command_executed line reads
+#   error, Abstractions/CommandResponse.cs:132-139); the command_executed line reads
 #   status=error ... warnings=0 ... rollback_failures=2
 #   newest record: outcome "rolled_back", policy "rollback", the warning text
-#   TWICE (the journal keeps the raw rollback capture, CommandRouter.cs:264-268,
+#   TWICE (the journal keeps the raw rollback capture, CommandRouter.cs:319-323,
 #   while the message counts distinct texts), seq 103
 Run "fail-json-19" ($U + @("failures","--json"))                          # count 50 (the default limit), newest first
 Run "fail-rb-19"   ($U + @("failures","--outcome","rolled_back","--json")) # count 15
