@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
+using Newtonsoft.Json;
 using RevitCliBridge.Tasks;
 using Xunit;
 
@@ -162,6 +164,77 @@ namespace RevitCliBridge.Tests
         }
 
         private static TimeSpan Budget(int i) => i % 2 == 0 ? TimeSpan.FromMilliseconds(1) : TimeSpan.Zero;
+
+        private static string DayFile(string dir) => Path.Combine(dir, DateTime.Now.ToString("yyyy-MM-dd") + ".jsonl");
+
+        private static string? LastLine(string dir) => File.ReadAllLines(DayFile(dir)).Last();
+
+        private static OperationLine Line(string? json) => JsonConvert.DeserializeObject<OperationLine>(json!)!;
+
+        /// <summary>
+        /// The ledger line of every transition is on disk before the frame
+        /// that announces it leaves, for each writer, and a refused
+        /// transition adds no line. A late completion after a timeout writes
+        /// its own line and a skip writes none. A ledger that cannot write is
+        /// logged and the task still reports.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Sequential_LedgerLineIsOnDiskBeforeTheFrame_AFailingLedgerStillReports()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "revit-cli-lifecycle-replay-" + Guid.NewGuid().ToString("N"));
+            string blocker = dir + "-blocked";
+            try
+            {
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(blocker, "not a directory");
+                var ledger = new OperationLedger(dir);
+
+                var wire1 = new List<string>();
+                var linesAtFrame = new List<string?>();
+                var task = NewTask(1, wire1, "req-l");
+                task.Ledger = ledger;
+                task.OnSseEvent += (_, _) => linesAtFrame.Add(LastLine(dir));
+                TaskStateMachine.SetRunning(task);
+                TaskStateMachine.SetWaitingForUser(task);
+                TaskStateMachine.SetTimeout(task, TimeoutJson);
+                Assert.Equal(2, File.ReadAllLines(DayFile(dir)).Length);
+                TaskStateMachine.SetLost(task);
+                TaskStateMachine.SetCompleted(task, OkJson);
+                TaskStateMachine.SetSkipped(task);
+                Assert.Equal(3, File.ReadAllLines(DayFile(dir)).Length);
+                Assert.Equal(new[] { "progress", "waiting", "failed" }, wire1);
+                Assert.Equal(new[] { "running", "waiting_for_user", "lost" }, linesAtFrame.Select(l => Line(l).Status).ToArray());
+                Assert.Equal(new[] { null, null, "unknown" }, linesAtFrame.Select(l => Line(l).Outcome).ToArray());
+
+                var late = NewTask(2, new List<string>(), "req-late");
+                late.Ledger = ledger;
+                TaskStateMachine.SetTimeout(late, TimeoutJson);
+                string atTimeout = LastLine(dir)!;
+                TaskStateMachine.SetCompleted(late, OkJson);
+                string lateLine = LastLine(dir)!;
+                int afterLate = File.ReadAllLines(DayFile(dir)).Length;
+                TaskStateMachine.SetSkipped(late);
+                Assert.Equal(afterLate, File.ReadAllLines(DayFile(dir)).Length);
+                Assert.Equal(("timeout", "not_started"), (Line(atTimeout).Status, Line(atTimeout).Outcome));
+                Assert.Equal(("completed", "applied"), (Line(lateLine).Status, Line(lateLine).Outcome));
+                Assert.Null(late.RequestId);
+
+                var wire3 = new List<string>();
+                var deaf = NewTask(3, wire3, "req-deaf");
+                deaf.Ledger = new OperationLedger(blocker);
+                TaskStateMachine.SetRunning(deaf);
+                TaskStateMachine.SetCompleted(deaf, OkJson);
+                Assert.Equal(CliTaskStatus.Completed, deaf.Status);
+                Assert.Equal(TaskOutcome.Applied, deaf.Outcome);
+                Assert.Equal("completed", OutcomeOf(TcsJson(deaf)));
+                Assert.Equal(new[] { "progress", "completed" }, wire3);
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                if (File.Exists(blocker)) File.Delete(blocker);
+            }
+        }
 
         [Fact]
         public void TestVerify_Sequential_FirstTerminalWins()
