@@ -158,8 +158,10 @@ publishes what it sees and the client turns it into one action:
   1 usage, 2 unreachable or auth refused, 3 timed out and still running,
   4 failed, rolled back or an unknown outcome, 5 waiting for a human,
   6 not started (resend with a new request id), 7 host unresponsive.
-- **Run journal:** `--run <id>` appends one line per step under the
-  revit-cli data directory; `revit-cli run resume <id>` is read-only and
+- **Run journal:** `--run <id>` appends a line when a step is sent and
+  one when the bridge answers it, under the revit-cli data directory,
+  so a client killed mid-step leaves the request id;
+  `revit-cli run resume <id>` is read-only and
   names the next step, `revit-cli run continue <id>` executes it with
   `expected_document`, and `--fingerprint <key>` derives the request id
   from the key, the command and its parameters so a retry replays

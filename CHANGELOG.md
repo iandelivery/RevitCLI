@@ -64,8 +64,9 @@ releases before v1.12.0 live on the
   its exit code, and every dynamic command's non-zero exit prints one
   `next_action:` line. Exit codes 5 (waiting for a human), 6 (not
   started) and 7 (host unresponsive) join 0 to 4. (#343)
-- **The run journal** under `--run <id>` records every step with its
-  request and task ids; `revit-cli run resume <id>` is read-only,
+- **The run journal** under `--run <id>` records every step when it is
+  sent and again when the bridge answers; `revit-cli run resume <id>`
+  is read-only,
   `revit-cli run continue <id>` resends a not-started step with a new
   request id and `expected_document`, and `--fingerprint <key>` derives
   the request id from the key, the command and its parameters. (#343)
