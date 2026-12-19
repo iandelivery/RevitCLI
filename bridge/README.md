@@ -218,7 +218,7 @@ The bridge auto-discovers all `IBridgeCommand` implementations — 105 built-in 
 - `doc_open` — Open a document (.rvt, .rte, .rfa)
 - `doc_close` — Close documents (the active document cannot be closed via API)
 - `doc_save`, `doc_save_as` — Save the active document / save to a new path
-- `doc_sync` — Synchronize with the central model
+- `doc_sync` — Synchronize with the central model. `compact` compacts the central model and defaults to false. `save_local_before` and `save_local_after` save the local file around the sync and default to true.
 - `doc_list` — List open documents
 
 ### Query

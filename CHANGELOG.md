@@ -71,6 +71,13 @@ releases before v1.12.0 live on the
   request id and `expected_document`, and `--fingerprint <key>` derives
   the request id from the key, the command and its parameters. (#343)
 
+### Commands
+
+- `doc_sync` honours `compact` and `save_local_before`, which the schema
+  declared and the handler ignored. The response adds `compacted`,
+  `saved_local_before` and `saved_local_after`; `saved_local` keeps its
+  value. (#246)
+
 ## v3.1.0 (2026-12-16)
 
 ### Configuration and the settings window
