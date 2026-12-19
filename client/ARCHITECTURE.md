@@ -309,7 +309,8 @@ One Go table is the single source of what an agent does next. `Facts` is what th
 |---|---|---|
 | `/api/health` refused | 2 | `list_instances` → `revit-cli list`. Never kill an instance the bridge did not start |
 | several instances, none pinned | 2 | `pin_instance` → `revit-cli list`, then `--pid <n>` |
-| `pending` behind another task (or `timeout` with `not_started`) | 6 | `skip_or_wait` → `revit-cli task skip <id>`, or wait |
+| `pending` behind another task | 6 | `skip_or_wait` → `revit-cli task skip <id>`, or wait |
+| `timeout` with `not_started`, its request id released | 6 | `resend` → resend with a new request id |
 | `running`, pump alive (or `timeout` with `unknown`) | 3 | `wait_for_task` → `revit-cli task <id> --wait 60` until `late_outcome`. Never resend |
 | `ui_state: unresponsive` | 7 | `host_unresponsive` → stop enqueueing, ask the human |
 | dialog covered by a rule or a declared answer (`answered_by`) | 0 | `answered_by_bridge` → nothing |

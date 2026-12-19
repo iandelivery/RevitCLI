@@ -63,6 +63,7 @@ const (
 	DoListInstances     = "list_instances"
 	DoPinInstance       = "pin_instance"
 	DoSkipOrWait        = "skip_or_wait"
+	DoResend            = "resend"
 	DoWaitForTask       = "wait_for_task"
 	DoHostUnresponsive  = "host_unresponsive"
 	DoAnsweredByBridge  = "answered_by_bridge"
@@ -121,8 +122,10 @@ func Decide(f Facts) Action {
 		return Action{DoListInstances, "revit-cli list", ExitConnect}
 	case f.InstanceCount > 1 && !f.Pinned:
 		return Action{DoPinInstance, "revit-cli list, then --pid <n>", ExitConnect}
-	case f.TaskStatus == StatusPending || (f.TaskStatus == StatusTimeout && f.TaskOutcome == OutcomeNotStarted):
+	case f.TaskStatus == StatusPending:
 		return Action{DoSkipOrWait, "revit-cli task skip " + task, ExitNotStarted}
+	case f.TaskStatus == StatusTimeout && f.TaskOutcome == OutcomeNotStarted:
+		return Action{DoResend, "resend with a new request id", ExitNotStarted}
 	case inFlight(f) && f.UiState != UiStateUnresponsive:
 		return Action{DoWaitForTask, "revit-cli task " + task + " --wait 60", ExitTimeout}
 	case f.UiState == UiStateUnresponsive:

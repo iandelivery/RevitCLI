@@ -74,7 +74,7 @@ func TestDecideFirstRowWins(t *testing.T) {
 		{"rolled back beats empty receipt", Facts{TaskID: "t1", TaskStatus: StatusFailed, TaskOutcome: OutcomeRolledBack, ReceiptEmpty: true}, DoFixInput},
 		{"lost write reads back", Facts{TaskID: "t1", TaskStatus: StatusLost, TaskOutcome: OutcomeUnknown, Write: true}, DoReadBack},
 		{"lost read is fixed input", Facts{TaskID: "t1", TaskStatus: StatusLost, TaskOutcome: OutcomeUnknown}, DoFixInput},
-		{"timeout while pending is not started", Facts{TaskID: "t1", TaskStatus: StatusTimeout, TaskOutcome: OutcomeNotStarted}, DoSkipOrWait},
+		{"timeout while pending is not started", Facts{TaskID: "t1", TaskStatus: StatusTimeout, TaskOutcome: OutcomeNotStarted}, DoResend},
 		{"timeout while running waits", Facts{TaskID: "t1", TaskStatus: StatusTimeout, TaskOutcome: OutcomeUnknown}, DoWaitForTask},
 		{"timeout unknown write still waits for the late outcome", Facts{TaskID: "t1", TaskStatus: StatusTimeout, TaskOutcome: OutcomeUnknown, Write: true}, DoWaitForTask},
 		{"open steps beat a changed instance", Facts{RunID: "r1", OpenSteps: 1, BridgeInstanceID: "b2", JournalInstanceID: "b1"}, DoResumeRun},
@@ -117,7 +117,7 @@ func TestHint(t *testing.T) {
 	}{
 		{"instance failure", ExitConnect, Facts{}, Action{DoListInstances, "revit-cli list", ExitConnect}, true},
 		{"timeout of a running write", ExitTimeout, Facts{TaskID: "t1", TaskOutcome: OutcomeUnknown, Write: true}, Action{DoWaitForTask, "revit-cli task t1 --wait 60", ExitTimeout}, true},
-		{"deadline on a pending task", ExitTimeout, Facts{TaskID: "t1", TaskOutcome: OutcomeNotStarted}, Action{DoSkipOrWait, "revit-cli task skip t1", ExitNotStarted}, true},
+		{"deadline on a pending task", ExitTimeout, Facts{TaskID: "t1", TaskOutcome: OutcomeNotStarted}, Action{DoResend, "resend with a new request id", ExitNotStarted}, true},
 		{"unknown write", ExitCommandFail, Facts{TaskID: "t1", TaskOutcome: OutcomeUnknown, Write: true}, Action{DoReadBack, "revit-cli task t1", ExitCommandFail}, true},
 		{"rolled back", ExitCommandFail, Facts{TaskID: "t1", TaskOutcome: OutcomeRolledBack, Write: true}, Action{DoFixInput, "revit-cli failures", ExitCommandFail}, true},
 		{"waiting refusal", ExitCommandFail, Facts{TaskID: "t1", TaskOutcome: OutcomeNotStarted, ErrorCode: ErrorCodeWaitingForUser, Write: true}, Action{DoWaitForHuman, "revit-cli wait --human", ExitWaitingHuman}, true},

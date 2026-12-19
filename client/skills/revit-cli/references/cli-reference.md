@@ -69,7 +69,7 @@ One table in the client maps what the agent sees to the one next action. It is r
 | `failed`, `outcome: rolled_back` | 4 | read the warnings (`revit-cli failures`), fix the input, do not loop on the same input |
 | completed with an empty receipt | 0 | record it as a no-op and continue |
 
-The `next_action.do` codes, in that order: `list_instances`, `pin_instance`, `skip_or_wait`, `wait_for_task`, `host_unresponsive`, `answered_by_bridge`, `decide`, `human_decides`, `human_closes_window`, `wait_for_human`, `resume_run`, `bridge_restarted`, `read_back`, `fix_input`, `no_op`; the zero state is `ready`.
+The `next_action.do` codes, in that order: `list_instances`, `pin_instance`, `skip_or_wait`, `resend`, `wait_for_task`, `host_unresponsive`, `answered_by_bridge`, `decide`, `human_decides`, `human_closes_window`, `wait_for_human`, `resume_run`, `bridge_restarted`, `read_back`, `fix_input`, `no_op`; the zero state is `ready`.
 
 **Decisions and the token.** The bridge raises a decision (`dialog`, `destructive`, `unknown_outcome` or `review`) when a person is owed an answer, and shows its single-use token once, where it was raised. A caller without the API key answers with `revit-cli decide <id> <choice> --token` after setting `REVIT_CLI_DECISION_TOKEN` to that token; the client sends it as `Authorization: Bearer <token>`, never in an argument or the body. `revit-cli wait --human` returns the oldest pending decision (`decision_id`, `kind`, `question`, `options[].id`); the `choice` of a decide is an option id.
 
