@@ -34,6 +34,11 @@ namespace RevitCliBridge.Models
         public const int DefaultHangThresholdSeconds = 60;
 
         /// <summary>
+        /// Default of <see cref="DialogWaitSeconds"/>.
+        /// </summary>
+        public const int DefaultDialogWaitSeconds = 15;
+
+        /// <summary>
         /// Schema version for future config format migrations.
         /// Current version: 1.
         /// </summary>
@@ -82,6 +87,16 @@ namespace RevitCliBridge.Models
         /// </summary>
         [JsonProperty("hang_threshold_seconds")]
         public int HangThresholdSeconds { get; set; } = DefaultHangThresholdSeconds;
+
+        /// <summary>
+        /// How long the bridge holds a dialog the ladder does not answer,
+        /// in seconds, while a person or a client answers it through
+        /// <c>POST /api/task/{id}/answer</c>. After the hold the dialog
+        /// goes native. A request's <c>dialog_wait_seconds</c> overrides
+        /// it per command. Default: 15.
+        /// </summary>
+        [JsonProperty("dialog_wait_seconds")]
+        public int DialogWaitSeconds { get; set; } = DefaultDialogWaitSeconds;
 
         [JsonProperty("allow_raw_execution")]
         public bool AllowRawExecution { get; set; }
@@ -193,6 +208,7 @@ namespace RevitCliBridge.Models
             MaxCommandQueueSize = 100;
             TaskRetentionSeconds = 900;
             HangThresholdSeconds = DefaultHangThresholdSeconds;
+            DialogWaitSeconds = DefaultDialogWaitSeconds;
             AllowRawExecution = true;
             AutoPort = true;
             MaxRequestBodySizeBytes = DefaultMaxRequestBodySizeBytes;
