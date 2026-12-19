@@ -770,12 +770,13 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
+            host.Registry.Expire();
+            var record = host.Registry.Get(decisionId);
             DecisionEnums.Parse(parsed.By, out DecidedBy by);
             DecisionEnums.Parse(parsed.Channel, out Channel channel);
-            DecisionEnums.Parse(parsed.Grant, out DecisionGrant grant);
-            host.Registry.Expire();
+            var grant = record is null ? DecisionGrant.None : DecisionHttp.GrantOf(parsed, record);
             var outcome = host.Registry.Decide(decisionId, parsed.Choice, parsed.Note, by, channel, grant, token);
-            var record = host.Registry.Get(decisionId);
+            record = host.Registry.Get(decisionId);
             CliLogger.Info("decision_decide",
                 ("decision_id", decisionId), ("outcome", outcome.ToString().ToLowerInvariant()),
                 ("choice", record?.Choice ?? "-"), ("decided_by", record?.DecidedBy?.ToWire() ?? "-"),

@@ -122,6 +122,43 @@ namespace RevitCliBridge.Tests
             Assert.Null(DecisionHttp.ParseDecide("{\"choice\":\"decline\"}", "   ").Token);
         }
 
+        [Fact]
+        public void ParseDecide_DefaultsByToHumanAndChannelToCli_AndKeepsWhatIsGiven()
+        {
+            var plain = DecisionHttp.ParseDecide("{\"choice\":\"allow\"}", null).Request!;
+            Assert.Equal("human", plain.By);
+            Assert.Equal("cli", plain.Channel);
+            Assert.Null(plain.Grant);
+
+            var given = DecisionHttp.ParseDecide("{\"choice\":\"allow\",\"by\":\"rule\",\"channel\":\"remote\",\"grant\":\"once\"}", null).Request!;
+            Assert.Equal("rule", given.By);
+            Assert.Equal("remote", given.Channel);
+            Assert.Equal("once", given.Grant);
+        }
+
+        [Fact]
+        public void GrantOf_TheBodyWins_ElseTheChosenOptionGives()
+        {
+            var gate = new DecisionRecord
+            {
+                Options = new()
+                {
+                    new DecisionOption(DecisionGate.AllowOnce, "Allow once", true),
+                    new DecisionOption(DecisionGate.AllowForTask, "Allow for this task", true),
+                    new DecisionOption(DecisionGate.Decline, "Decline")
+                }
+            };
+            var review = Record();
+            var allow = new DecisionDecideRequest { Choice = "allow" };
+
+            Assert.Equal(DecisionGrant.Task, DecisionHttp.GrantOf(new DecisionDecideRequest { Choice = DecisionGate.AllowForTask }, gate));
+            Assert.Equal(DecisionGrant.Once, DecisionHttp.GrantOf(new DecisionDecideRequest { Choice = DecisionGate.AllowOnce }, gate));
+            Assert.Equal(DecisionGrant.None, DecisionHttp.GrantOf(new DecisionDecideRequest { Choice = DecisionGate.Decline }, gate));
+            Assert.Equal(DecisionGrant.None, DecisionHttp.GrantOf(new DecisionDecideRequest { Choice = "no_such_option" }, gate));
+            Assert.Equal(DecisionGrant.None, DecisionHttp.GrantOf(allow, review));
+            Assert.Equal(DecisionGrant.Task, DecisionHttp.GrantOf(new DecisionDecideRequest { Choice = DecisionGate.Decline, Grant = "task" }, gate));
+        }
+
         [Theory]
         [InlineData("not json")]
         [InlineData("[]")]

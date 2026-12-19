@@ -297,8 +297,16 @@ namespace RevitCliBridge.Hosting
             return document is null ? null : DocumentFingerprint.Of(document.Title, document.PathName);
         }
 
-        private static HostTaskFacts HostFacts() =>
-            new(TaskRegistry.ActiveTaskId(), TaskRegistry.PendingCount(), TaskRegistry.WaitingTaskId() is not null);
+        /// <summary>
+        /// The task facts of the host state: the task the main thread is
+        /// on, running or parked on a person, the queue depth, and whether
+        /// it is parked.
+        /// </summary>
+        private static HostTaskFacts HostFacts()
+        {
+            string? waiting = TaskRegistry.WaitingTaskId();
+            return new HostTaskFacts(TaskRegistry.ActiveTaskId() ?? waiting, TaskRegistry.PendingCount(), waiting is not null);
+        }
 
         private static DateTime _rulesStamp = DateTime.MinValue;
         private static DialogRules _rules = DialogRules.Empty;

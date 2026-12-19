@@ -285,7 +285,7 @@ published snapshot; none touches a Revit object.
 | Key | Meaning |
 |---|---|
 | `ui_state` | `idle`, `running`, `waiting_for_user` or `unresponsive` |
-| `active_task` | The task the main thread is running, or `null` |
+| `active_task` | The task the main thread is on, running or parked on a person, or `null` |
 | `queue_depth` | Tasks waiting for the main thread |
 | `dialog` | The dialog the host is showing, or `null` |
 | `dialog.source` | `event` when `DialogBoxShowing` named it, `probe` when only the window was read |
@@ -469,8 +469,10 @@ the closing guard refuses closing its document, so a hold cannot lose it.
 ```
 
 `choice` is the id of one of the options. `grant` is optional and
-defaults to none. `"by": "rule"` marks an answer a rule gave, and
-`"channel": "remote"` one that traveled through a tunnel. The caller
+defaults to what the chosen option gives: `task` for allow for this
+task, `once` for allow once, none otherwise. `"by": "rule"` marks an
+answer a rule gave (the default is `human`), and `"channel": "remote"`
+one that traveled through a tunnel (the default is `cli`). The caller
 needs the API key or the decision's single-use token, as the bearer of
 the request or in the body as `token`; the token answers that one
 decision once and nothing else. The first answer wins.

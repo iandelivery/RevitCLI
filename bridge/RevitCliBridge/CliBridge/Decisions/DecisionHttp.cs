@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -183,9 +184,12 @@ namespace RevitCliBridge.Decisions
 
         /// <summary>
         /// Parses a decide body. A text that is not a JSON object or whose
-        /// choice is blank is refused. A null grant means none; a grant that
-        /// is not a wire name is refused. A token may come from the body or
-        /// from <paramref name="bearer"/>, and the body wins.
+        /// choice is blank is refused. A null grant means what the chosen
+        /// option gives, see <see cref="GrantOf"/>; a grant that is not a
+        /// wire name is refused. A null by means human and a null channel
+        /// means cli; any other text must be a wire name. A token may come
+        /// from the body or from <paramref name="bearer"/>, and the body
+        /// wins.
         /// </summary>
         public static (DecisionDecideRequest? Request, string? Token, string? Error) ParseDecide(string body, string? bearer)
         {
@@ -202,13 +206,29 @@ namespace RevitCliBridge.Decisions
                 return (null, null, "Request body must carry 'choice': the id of one of the decision's options.");
             if (request.Grant is not null && !DecisionEnums.Parse(request.Grant, out DecisionGrant _))
                 return (null, null, "Invalid request: 'grant' must be none, once or task.");
-            if (request.By is not null && !DecisionEnums.Parse(request.By, out DecidedBy _))
+            if (request.By is null) request.By = DecidedBy.Human.ToWire();
+            else if (!DecisionEnums.Parse(request.By, out DecidedBy _))
                 return (null, null, "Invalid request: 'by' must be human or rule.");
-            if (request.Channel is not null && !DecisionEnums.Parse(request.Channel, out Channel _))
+            if (request.Channel is null) request.Channel = Channel.Cli.ToWire();
+            else if (!DecisionEnums.Parse(request.Channel, out Channel _))
                 return (null, null, "Invalid request: 'channel' must be revit, cli or remote.");
             var token = request.Token;
             if (string.IsNullOrWhiteSpace(token)) token = bearer;
             return (request, string.IsNullOrWhiteSpace(token) ? null : token, null);
+        }
+
+        /// <summary>
+        /// The grant an answer gives: the body's when it names one, else
+        /// what the chosen option gives through
+        /// <see cref="DecisionGate.GrantOf"/>: task for allow for this
+        /// task, once for allow once, none for everything else, including
+        /// a choice that is not an option.
+        /// </summary>
+        public static DecisionGrant GrantOf(DecisionDecideRequest request, DecisionRecord record)
+        {
+            if (DecisionEnums.Parse(request.Grant, out DecisionGrant named)) return named;
+            var option = record.Options.FirstOrDefault(candidate => candidate.Id == request.Choice);
+            return option is null ? DecisionGrant.None : DecisionGate.GrantOf(option);
         }
     }
 }
