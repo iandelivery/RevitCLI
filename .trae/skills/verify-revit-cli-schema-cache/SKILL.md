@@ -5,16 +5,36 @@ description: Model-check the revit-cli Go client's on-disk schema cache protocol
 
 # Verify the revit-cli schema cache (formal)
 
-**Sync commit:** `7830e51` (main, 2026-12-16). Maintained there on 2026-12-16:
-every commit from `4211d29` to `7830e51` that touches a covered file was
+**Sync commit:** `1f4d745` (main tip, 2026-12-19). Maintained there on
+2026-12-19 under `/maintain-formal-verification-skill`: every commit from
+`7830e51` to `1f4d745` that touches a covered file was classified against
+the action table — `fetcher.go` is byte-identical; `cache.go` gained only
+`RunsDir()` (cache.go:190-194), a new directory beside the cache pair, with
+no covered function changed; `models/schema.go` gained `read_only`, which
+the model reads as part of the opaque list (the `eligible_view_types`
+precedent); `internal/client/builtin/commands.go` is byte-identical.
+`main.go` grew the run journal and its resume (`--run`, the sent/result step
+lines under `<data dir>\runs`), fingerprint request ids (`--fingerprint` →
+`requestIDFor`), four new builtins (`next`, `decide`, `wait`, `run`,
+`failures`) and `task answer`, plus contract validation and richer exit-code
+hints — plumbing that reaches the disk pair through the same two doors as
+before: `dispatchDynamic` moved to main.go:479 with `Fetch(false)` at :503
+and :550, and the new `isWrite` probe in `makeSend` (main.go:378) calls
+`FetchCommand`, which bypasses the disk cache, as do its cousins in
+`builtin/next.go:251` and `dispatchDynamic` (main.go:496). `run continue`
+resends journaled steps through the send func (run.go:204), not through the
+schema — no new path reaches the disk pair. Both halves re-ran green on
+`1f4d745` (replay PASS; TLC 172 states, all four rules hold). The model and
+the replay are unchanged from the previous sync.
+Previous sync `7830e51` (main, 2026-12-16): every commit from `4211d29` to
+`7830e51` that touches a covered file was
 classified against the action table — `fetcher.go`, `cache.go` and
-`internal/client/builtin/commands.go` are byte-identical; `main.go` grew flag
+`internal/client/builtin/commands.go` were byte-identical; `main.go` grew flag
 plumbing (`--expect-document`, the registry-based default timeout in
 `makeSend`), pre-dispatch usage rejections (`--dry-run` placement), and a
-`SuggestCommands` callback over the already-fetched list, with
-`dispatchDynamic` moving to `main.go:279` — no new path reaches the disk
-pair; `models/schema.go` gained `eligible_view_types`, which the model reads
-as part of the opaque list. Both halves re-run green on `7830e51` (replay
+`SuggestCommands` callback over the already-fetched list —
+no new path reached the disk pair; `models/schema.go` gained
+`eligible_view_types`. Both halves re-ran green on `7830e51` (replay
 PASS; TLC 172 states, all four rules hold), and the drill was re-proven the
 same day: the scratch stamp-first edit fails
 `TestVerify_NotModifiedNeverServesOldList` with `served "old"`.
@@ -149,11 +169,15 @@ Fairness (`Fair`, strong fairness): the user keeps running commands, windows kee
 the bridge keeps answering real 200/304 responses when asked (unreachable answers may
 interleave), and every run ends. `CatchesUpAfterUpgrade` is checked under these assumptions.
 
-Callers that reach the covered code: `cmd/revit-cli/main.go:279` (`dispatchDynamic`: alias
-resolution and the fallback when `/api/commands/{name}` is unavailable),
+Callers that reach the covered code: `cmd/revit-cli/main.go:479` (`dispatchDynamic`:
+alias resolution and the fallback when `/api/commands/{name}` is unavailable; its
+`Fetch(false)` calls sit at main.go:503 and :550),
 `internal/client/builtin/commands.go:34` (`commands [--refresh]`), `commands.go:83`
-(`schema <name>` fallback). `FetchCommand` (`fetcher.go:53-97`) bypasses the disk cache and is
-not covered.
+(`schema <name>` fallback). `FetchCommand` (`fetcher.go:53-97`) bypasses the disk cache
+and is not covered; since the u6 wave it is also called by the write probe of `makeSend`
+(main.go:378), by `dispatchDynamic` itself (main.go:496) and by `builtin/next.go:251`,
+and `run continue` resends journaled steps through the send func (run.go:204) without
+consulting the schema — none of these reaches the disk pair.
 
 ## Bounds and assumptions
 
@@ -217,7 +241,7 @@ Drills at this sync (2026-11-25), all reverted, `git status -- client` clean aft
 ## Does a change touch the verified code?
 
 ```powershell
-git diff --stat 4211d29 -- client/internal/client/discovery/fetcher.go client/internal/client/discovery/cache.go client/internal/models/schema.go client/cmd/revit-cli/main.go client/internal/client/builtin/commands.go
+git diff --stat 1f4d745 -- client/internal/client/discovery/fetcher.go client/internal/client/discovery/cache.go client/internal/models/schema.go client/cmd/revit-cli/main.go client/internal/client/builtin/commands.go
 ```
 
 A non-empty result for `fetcher.go` or `cache.go` means the verification needs another look

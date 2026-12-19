@@ -1,32 +1,60 @@
 ---
 name: verify-revit-cli-bridge-task-lifecycle
-description: Model-check the RevitCliBridge task lifecycle promise — TaskStateMachine (bridge/RevitCliBridge/CliBridge/Tasks/TaskStateMachine.cs) and its one table of legal moves (CanTransition) ending a TaskInfo from the Revit main thread (CliCommandHandler), from an HTTP thread's wait (SseExecuteHandler, CliHttpServer), from the task-owned deadline watcher (TaskInfo.ArmDeadline), from the client's skip (TaskRegistry.Skip), or from the lost marking (SetLost), each transition written to the operation ledger under the task's lock before it is reported (TaskInfo.TrySetStatus → OperationLedger.RecordTransition) — with TLA+/TLC, and replay each bug path against the real C# TaskStateMachine. Use when a change touches TaskStateMachine.cs, TaskInfo.cs, TaskRegistry.cs, TaskStatus.cs, CliCommandHandler.cs, SseExecuteHandler.cs, CliHttpServer.cs, OperationLedger.cs, OperationLine.cs, RevitCommandInput.cs, or the linked files in RevitCliBridge.Tests.csproj; when someone reports a command that changed the model but the client printed "Revit API execution timed out." (exit 3) or the reverse, GET /api/task/{id} disagreeing with what the client printed, a retried command running twice, two end frames on one SSE stream, a task that waits for a user but timed out, a resend with the same X-Request-Id that reads a stale snapshot, a status without its outcome, a task reported before its ledger line, a skip that ended a running command, or when asked whether the task lifecycle is still verified.
+description: Model-check the RevitCliBridge task lifecycle promise — TaskStateMachine (bridge/RevitCliBridge/CliBridge/Tasks/TaskStateMachine.cs) and its one table of legal moves (CanTransition) ending a TaskInfo from the Revit main thread (CliCommandHandler), from an HTTP thread's wait (SseExecuteHandler, CliHttpServer), from the task-owned deadline watcher (TaskInfo.ArmDeadline), from the client's skip (TaskRegistry.Skip), or from the lost marking (SetLost), each transition written to the operation ledger under the task's lock before it is reported (TaskInfo.TrySetStatus → OperationLedger.RecordTransition) — with TLA+/TLC, and replay each bug path against the real C# TaskStateMachine. Use when a change touches TaskStateMachine.cs, TaskInfo.cs, TaskRegistry.cs, TaskStatus.cs, CliCommandHandler.cs, SseExecuteHandler.cs, CliHttpServer.cs, OperationLedger.cs, OperationLine.cs, RevitCommandInput.cs, CliBridgeStateManager.cs or DecisionHost.cs (the park and resume callers), or the linked files in RevitCliBridge.Tests.csproj; when someone reports a command that changed the model but the client printed "Revit API execution timed out." (exit 3) or the reverse, GET /api/task/{id} disagreeing with what the client printed, a retried command running twice, two end frames on one SSE stream, a task that waits for a user but timed out, a resend with the same X-Request-Id that reads a stale snapshot, a status without its outcome, a task reported before its ledger line, a skip that ended a running command, or when asked whether the task lifecycle is still verified.
 ---
 
 # Verify the bridge task lifecycle (formal)
 
-**Sync commit:** `0de1e03` (main, 2026-12-18, PR #336's merge; PR #333 merged at
-`029b802`, PR #332 at `65a9d07`). Re-synced there on 2026-12-19 for PR #336 (commits
-`b2ec8ab`, `fd260c9`, `c6cb929`, `5f8bb0a`, `5c504e4`, `a75dc72`): every transition now
-writes a ledger line inside `TaskInfo.TrySetStatus`, under the lock, after the legal
-pair is written and before the frame is broadcast (`TaskInfo.Ledger?.RecordTransition`);
-a line that cannot be written is logged and the task still reports, only the arrival
-line refuses a task (`TaskRegistry.CreateTask` → `LedgerWriteException`, nothing is
-created); `TaskRegistry.Submit` reserves the request id and creates the task under one
-lock; `TaskRegistry.Skip` ends a pending task through `SetTimeout` with a
-skipped-by-the-client result and is called by `POST /api/task/{id}/skip` and by the SSE
-handler when the accepted frame cannot be written; `SetLateOutcome` writes a ledger line
-for a late completion or failure and none for a skip; `MarkLostOnStartup` appends a lost
-line per open operation at bridge startup; `RebuildTask` answers null for a newest line
-of timeout with not started, lost for an open one, the recorded pair for an ended one.
-The model gained the ledger (`ledger`), the skip writer (`skipPc`, `skipWant`, seven
-actions), a late-outcome ledger line in the refused `RevitEnd`, and two rules
-(`SkipEndsOnlyPending`, `TransitionOnDiskFirst`); the replay grew from nine tests to ten.
-**The check fails on `0de1e03`: `SkipEndsOnlyPending` breaks** (section "Findings"),
-the other seven rules and `NoDeadlock` hold over 46006 states, and the ten replay tests
-pass. Two new breaks were proven the same day (section "Can the check still fail?").
+**Sync commit:** `1f4d745` (main tip, 2026-12-19; the u4 dialog ladder landed
+through `710d601`, u3 host state is PR #338, u5 decisions PR #340 `6d3b474`,
+u6 client PR #343 `2dbd3b5`). Re-synced there on 2026-12-19 under
+`/maintain-formal-verification-skill` for the four waves that landed after
+the previous sync: the verified core — `TaskStateMachine.cs`, `TaskInfo.cs`,
+`TaskStatus.cs`, `OperationLine.cs`, `OperationLedger.cs`,
+`WriteReceiptCapture.cs` and the `Submit`/`Skip`/`CreateTask` bodies of
+`TaskRegistry.cs` — is unchanged; what changed is callers, and none of them
+writes a guarded state. The dialog hold and the decision gate are the first
+production callers of the park: `SetWaitingForUser` from
+`DialogGate.HoldOpened` (CliBridgeStateManager.cs:228) and from
+`DecisionGate.Authorize` (DecisionHost.cs:96), both while the command runs
+on the UI thread, which is the model's park-from-running. The resume gained
+the same two callers: `TaskRegistry.SetRunning` from `HoldClosed`
+(CliBridgeStateManager.cs:239) and `ResumeWaiting` (TaskRegistry.cs:180-183)
+from the decision gate (DecisionHost.cs:97) and from `OnDialogGone`
+(CliBridgeStateManager.cs:343). `CliCommandHandler.Execute` enters the
+dialog gate around the command (:44, cleared in the finally at :63-66) — no
+guarded write. `SseExecuteHandler` gained pre-queue refusals (400 for bad
+`dialog_answers`, 400 for a bad fingerprint, 409 `RefusedWhileWaiting`,
+:79-100) that answer before any task exists, so they sit outside `Init`
+with the other refusals; its accepted frame gained `queue_position` (:144)
+and its heartbeats host facts — payloads no rule reads. The action-table
+anchors below were rebased onto `1f4d745`. Both halves re-ran on `1f4d745`
+with the recorded result: replay ten of ten PASS, TLC 46006 states,
+`SkipEndsOnlyPending` still the only rule broken — the finding is unchanged
+and still open.
 
-Previous sync `029b802` (2026-12-18, for PR #332 commits `f33bdbf`, `e720f77`,
+Previous sync `0de1e03` (main, 2026-12-18, PR #336's merge; PR #333 merged
+at `029b802`, PR #332 at `65a9d07`). Re-synced there on 2026-12-19 for PR
+#336 (commits `b2ec8ab`, `fd260c9`, `c6cb929`, `5f8bb0a`, `5c504e4`,
+`a75dc72`): every transition writes a ledger line inside
+`TaskInfo.TrySetStatus`, under the lock, after the legal pair is written and
+before the frame is broadcast (`TaskInfo.Ledger?.RecordTransition`); a
+transition line that cannot be written is logged and the task still reports,
+only the arrival line refuses a task (`LedgerWriteException`, nothing is
+created); `TaskRegistry.Submit` reserves the request id and creates the task
+under one lock; `TaskRegistry.Skip` ends a pending task through `SetTimeout`
+with a skipped-by-the-client result and is called by
+`POST /api/task/{id}/skip` and by the SSE handler when the accepted frame
+cannot be written. The model gained the ledger (`ledger`), the skip writer
+(`skipPc`, `skipWant`, seven actions), a late-outcome ledger line in the
+refused `RevitEnd`, and two rules (`SkipEndsOnlyPending`,
+`TransitionOnDiskFirst`); the replay grew from nine tests to ten. **The
+check fails on `0de1e03`: `SkipEndsOnlyPending` breaks** (section
+"Findings"), the other seven rules and `NoDeadlock` hold over 46006 states,
+and the ten replay tests pass. Two new breaks were proven the same day
+(section "Can the check still fail?").
+
+Earlier sync `029b802` (2026-12-18, for PR #332 commits `f33bdbf`, `e720f77`,
 `644ec11` and PR #333 commits `37bb87b`, `b83105e`, `6759acc`): the status set grew
 `waiting_for_user` and `lost`, every task carries an `outcome`, the legal pairs moved
 into one table (`TaskStateMachine.CanTransition`), `SetTimeout` answers `not_started`
@@ -158,21 +186,22 @@ machine with two or more cores; exit 2 for any other reason is drift.
 
 ### `SkipEndsOnlyPending` — a skip ends a running command as timed out (commit `5f8bb0a`, open)
 
-The path, in the code's words, each step a line at `0de1e03`:
+The path, in the code's words, each step a line at `1f4d745` (`Tasks/` is
+unchanged since `0de1e03`):
 
 1. `POST /api/task/{id}/skip` → `TaskRegistry.Skip` reads `task.Status` and finds it
-   `Pending` (TaskRegistry.cs:54), so it does not return false.
+   `Pending` (TaskRegistry.cs:55), so it does not return false.
 2. The Revit thread dequeues the command and `TaskRegistry.SetRunning` →
    `TaskInfo.TrySetStatus(Running)` writes `running` under `_lock`
    (CliCommandHandler.cs:31 → TaskStateMachine.cs:67 → TaskInfo.cs:70-74); the command
    starts.
-3. `Skip` calls `SetTimeout` (TaskRegistry.cs:55), which reads the status again outside
+3. `Skip` calls `SetTimeout` (TaskRegistry.cs:56), which reads the status again outside
    the lock: it is no longer pending, so `outcome = Unknown` (TaskStateMachine.cs:159).
 4. `TrySetStatus(Timeout, "failed", …, Unknown)` takes the lock; the table row
    `(Timeout, Unknown) => from == Running` (TaskStateMachine.cs:48) allows it, so the
    task is written `timeout` / `unknown`, the failed frame goes out, the watcher is
-   disarmed (TaskInfo.cs:70-76), `Skip` returns true (TaskRegistry.cs:56) and the route
-   answers 200 (CliHttpServer.cs:478).
+   disarmed (TaskInfo.cs:70-76), `Skip` returns true (TaskRegistry.cs:57) and the route
+   answers 200 (CliHttpServer.cs:547).
 
 Every step can happen: the first read and the second are two lock acquisitions with the
 Revit thread between them. A scratch race on the real `TaskStateMachine` (50 000
@@ -180,7 +209,7 @@ two-thread trials, thread A `SetRunning`, thread B the two lines of `Skip`) hit 
 times with the skip's check passed and the task ended `timeout` / `unknown`; in 3582
 trials the skip won first with `not_started` and in 42288 the skip's `SetTimeout` was
 refused because the status moved after its read, which is the no-op the model already
-allowed. The window is the microseconds between TaskRegistry.cs:54 and the lock at
+allowed. The window is the microseconds between TaskRegistry.cs:55 and the lock at
 TaskInfo.cs:68.
 
 Harm: a client that skipped a task is answered 200 while its command runs and may change
@@ -223,7 +252,7 @@ pwsh -NoProfile -File .trae\skills\verify-revit-cli-bridge-task-lifecycle\run.ps
 ```
 
 Exit code: `0` both halves hold on the model and on the real code; `1` a rule is broken (read
-`replay.txt` and `chart\report.md` to see which finding; on `0de1e03` it is
+`replay.txt` and `chart\report.md` to see which finding; on `1f4d745` it is
 `SkipEndsOnlyPending`); `2` the check could not run (the line after `COULD NOT RUN:` says
 why, including a replay that no longer compiles against the bridge: API drift). Evidence
 lands in `dist\verify-evidence\bridge-task-lifecycle-<stamp>\` (`replay.txt`,
@@ -318,47 +347,50 @@ the code holds `_lock` across both and the broadcast (TaskInfo.cs:68-74): no thr
 observe the status before the line is written, so a separate action would invent an
 interleaving the code cannot produce.
 
-All `File.cs:line` anchors below are at the sync commit `0de1e03`.
+All `File.cs:line` anchors below are at the sync commit `1f4d745`.
 
 | Model action | Code at the sync commit |
 |---|---|
-| `RevitStart` — the dequeue loop reads the status. Terminal → skip the command (`exit`) and, through `SetSkipped`, release the request id of a timed-out task; else `status' = Running`, the "progress" frame is sent and a running line goes to disk | `CliCommandHandler.cs:16-25` (`IsTerminal` covers `lost` too; `SetSkipped` → `TaskStateMachine.cs:194-199` → `TaskInfo.cs:169-181`, the release at `:178`, no line for a skip at `:176`); `:27-29` sets `DocumentTitle` (not modelled); `:31-39` (`if (!TaskRegistry.SetRunning(...)) continue;`) → `TaskRegistry.cs:112-115` → `TaskStateMachine.cs:60-71` → `TaskInfo.cs:66-79`. One lock over check, status, outcome, ledger line and broadcast (`TaskInfo.cs:70-74`); `StartedAt` (`TaskStateMachine.cs:69`) is not modelled |
-| `RevitWait` — `SetWaitingForUser` from running: `status' = Waiting`, the "waiting" frame is sent, a waiting line goes to disk, no outcome | `TaskStateMachine.cs:79-84` into `TaskInfo.cs:66-79`; legal from pending or running (`:43`), modelled from running only. No production caller yet (PR #333: "No caller sets `waiting_for_user` or `lost` yet") |
-| `RevitResume` — `SetRunning` from waiting: `status' = Running`, the "progress" frame is sent, a running line goes to disk | `TaskStateMachine.cs:60-71` (the `resumed` payload; `StartedAt` kept) |
-| `RevitFinishes` — the command returns ok or an error | `CliCommandHandler.cs:44-49` (`CommandRouter.Execute`, `IsErrorResult`; a failure carries `CommandResponse.OutcomeOf(resultJson).ToTaskOutcome().RefinedByReceipt(task?.Receipt)` at `:46-47`, `TaskStatus.cs:72-77`: unknown becomes applied for a committed receipt with ids, so the outcome stays inside the table), the `catch` at `:51-62` is the unknown failure |
+| `RevitStart` — the dequeue loop reads the status. Terminal → skip the command (`exit`) and, through `SetSkipped`, release the request id of a timed-out task; else `status' = Running`, the "progress" frame is sent and a running line goes to disk | `CliCommandHandler.cs:16-25` (`IsTerminal` covers `lost` too; `SetSkipped` → `TaskStateMachine.cs:194-199` → `TaskInfo.cs:169-181`, the release at `:178`, no line for a skip at `:176`); `:27-29` sets `DocumentTitle` (not modelled); `:31-39` (`if (!TaskRegistry.SetRunning(...)) continue;`) → `TaskRegistry.cs:153-155` → `TaskStateMachine.cs:60-71` → `TaskInfo.cs:66-79`. One lock over check, status, outcome, ledger line and broadcast (`TaskInfo.cs:70-74`); `StartedAt` (`TaskStateMachine.cs:69`) is not modelled |
+| `RevitWait` — `SetWaitingForUser` from running: `status' = Waiting`, the "waiting" frame is sent, a waiting line goes to disk, no outcome | `TaskStateMachine.cs:79-84` into `TaskInfo.cs:66-79`; legal from pending or running (`:43`), modelled from running only — which is where its production callers fire: the dialog hold (`DialogGate.HoldOpened`, CliBridgeStateManager.cs:228) and the decision gate (DecisionHost.cs:96), both on the UI thread during the command |
+| `RevitResume` — `SetRunning` from waiting: `status' = Running`, the "progress" frame is sent, a running line goes to disk | `TaskStateMachine.cs:60-71` (the `resumed` payload; `StartedAt` kept). Called from `HoldClosed` (CliBridgeStateManager.cs:239), `ResumeWaiting` (TaskRegistry.cs:180-183; DecisionHost.cs:97) and `OnDialogGone` (CliBridgeStateManager.cs:343) |
+| `RevitFinishes` — the command returns ok or an error | `CliCommandHandler.cs:45-50` (`CommandRouter.Execute`; the dialog gate rides around the command, enter at `:44`, cleared in the finally at `:63-66`, and writes no guarded state; a failure carries `CommandResponse.OutcomeOf(resultJson).ToTaskOutcome().RefinedByReceipt(task?.Receipt)` at `:47-48`, `TaskStatus.cs:72-77`: unknown becomes applied for a committed receipt with ids, so the outcome stays inside the table), the `catch` at `:52-63` is the unknown failure |
 | `RevitEnd` — one `TrySetStatus(Completed|Failed, frame, …, outcome)`: refused → keep the status, record `late_outcome` and, for a timed-out task only, its ledger line (`exit`); else `status'` and `outcomeRec'` are written together with the ledger line, `winner' = "revit"`, the end frame is sent, and the deadline watcher is disarmed (`watchPc' = "done"`) | `TaskStateMachine.cs:108-123` (`SetCompleted`, outcome applied) / `:132-145` (`SetFailed`, the caller's outcome), both into `TaskInfo.cs:66-79` (the line at `:73`); the loss path records `late_outcome` at `:115` / `:138` → `TaskInfo.cs:169-181` (the line at `:176-177`) |
 | `RevitResultWrite` — `result' = outcome` | `TaskStateMachine.cs:120` / `:142` (`CompletedAt` at `:121` / `:143` is not modelled) |
 | `RevitTcsWrite` — `tcs' = IF tcs = None THEN outcome ELSE tcs` | `TaskStateMachine.cs:122` / `:144` (`Tcs.TrySetResult`) |
-| `HttpWakes` — the HTTP thread's wait ends (the timeout, the result, or a cancelled delay after a client disconnect) | `SseExecuteHandler.cs:186-188` (`Task.Delay`, `Task.WhenAny`); `CliHttpServer.cs:416` |
-| `HttpDecide` — `SetTimeout` reads the status outside the lock: `httpWant' = not_started` while pending, else `unknown` | `TaskStateMachine.cs:159`, reached from `SseExecuteHandler.cs:190-193` and `CliHttpServer.cs:425-428` |
+| `HttpWakes` — the HTTP thread's wait ends (the timeout, the result, or a cancelled delay after a client disconnect) | `SseExecuteHandler.cs:220-222` (`Task.Delay`, `Task.WhenAny`); `CliHttpServer.cs:485` |
+| `HttpDecide` — `SetTimeout` reads the status outside the lock: `httpWant' = not_started` while pending, else `unknown` | `TaskStateMachine.cs:159`, reached from `SseExecuteHandler.cs:226-229` and `CliHttpServer.cs:494-497` |
 | `HttpEnd` — one `TrySetStatus(Timeout, "failed", …, httpWant)`: refused (terminal, or a waiting task, or the status moved since the read) → no-op (`finalPending`), no line; else `status' = Timeout`, `outcomeRec' = httpWant`, the ledger line goes to disk, `winner' = "http"`, the "failed" frame is sent, and the watcher is disarmed | `TaskStateMachine.cs:160-161` into `TaskInfo.cs:66-79`; the table rows at `:47-48` |
 | `HttpResultWrite` — `result' = timeout` | `TaskStateMachine.cs:163` |
 | `HttpIdStep` — `requestId' = IF outcomeRec = NotStarted THEN released ELSE requestId` | `TaskStateMachine.cs:165` |
 | `HttpTcsWrite` — `tcs' = IF tcs = None THEN timeout ELSE tcs` | `TaskStateMachine.cs:166` |
-| `HttpReturn` — await the last frame the broadcast wrote, clear the subscribers, return; no frame | `SseExecuteHandler.cs:198-200` (`lastFrame` from `:130-136`); the sync path `CliHttpServer.cs:418-431` writes `Tcs.Task.Result` or the timeout error. PR #332 (`644ec11`) removed the handler's own terminal frame, so the model has no final-frame action |
-| `WatcherDecide` — the watcher wakes before any terminal transition and reads the status | `TaskInfo.cs:238-248` (`ArmDeadline`: `Task.Delay(budget)` vs `DeadlineCancel.Task`, then `SetTimeout`); armed right after `Submit` at `SseExecuteHandler.cs:125-126` and `CliHttpServer.cs:383-384`. Enabled only while `winner = None`: the disarm at `TaskInfo.cs:75-76` fires inside the winning transition's lock, so a watcher that wakes after any terminal write never calls `SetTimeout` |
+| `HttpReturn` — await the last frame the broadcast wrote, clear the subscribers, return; no frame | `SseExecuteHandler.cs:230-237` (`lastFrame` from `:161-166`); the sync path `CliHttpServer.cs:483-500` writes `Tcs.Task.Result` or the timeout error. PR #332 (`644ec11`) removed the handler's own terminal frame, so the model has no final-frame action |
+| `WatcherDecide` — the watcher wakes before any terminal transition and reads the status | `TaskInfo.cs:238-248` (`ArmDeadline`: `Task.Delay(budget)` vs `DeadlineCancel.Task`, then `SetTimeout`); armed right after `Submit` at `SseExecuteHandler.cs:156-157` and `CliHttpServer.cs:448-450`. Enabled only while `winner = None`: the disarm at `TaskInfo.cs:75-76` fires inside the winning transition's lock, so a watcher that wakes after any terminal write never calls `SetTimeout` |
 | `WatcherEnd` — one `TrySetStatus(Timeout, "failed", …, watchWant)` that wins with its ledger line, or is refused (`done`) | `TaskStateMachine.cs:159-161` (the same `SetTimeout` body). The table lets it end a pending task before `RevitStart` and never a waiting one |
 | `WatcherResultWrite` — `result' = timeout` | `TaskStateMachine.cs:163` |
 | `WatcherIdStep` — the same release as `HttpIdStep` | `TaskStateMachine.cs:165` |
 | `WatcherTcsWrite` — `tcs' = IF tcs = None THEN timeout ELSE tcs` | `TaskStateMachine.cs:166` |
-| `SkipDecide` — `TaskRegistry.Skip` reads the status outside the lock: not pending → refused, 409 (`exit`), nothing written; pending → go on | `CliHttpServer.cs:466-475` (the 409), `SseExecuteHandler.cs:116-122` (the call when the accepted frame fails, a task that is pending for certain because it is not enqueued yet) → `TaskRegistry.cs:53-54` |
-| `SkipWant` — `SetTimeout` reads the status again before it takes the lock: `skipWant' = not_started` while pending, else `unknown` | `TaskRegistry.cs:55` → `TaskStateMachine.cs:159` |
+| `SkipDecide` — `TaskRegistry.Skip` reads the status outside the lock: not pending → refused, 409 (`exit`), nothing written; pending → go on | `CliHttpServer.cs:535-543` (the 409; the route at `:214-219`), `SseExecuteHandler.cs:147-153` (the call when the accepted frame cannot be written, a task that is pending for certain because it is not enqueued yet) → `TaskRegistry.cs:54-55` |
+| `SkipWant` — `SetTimeout` reads the status again before it takes the lock: `skipWant' = not_started` while pending, else `unknown` | `TaskRegistry.cs:56` → `TaskStateMachine.cs:159` |
 | `SkipEnd` — one `TrySetStatus(Timeout, "failed", …, skipWant)`: refused → no-op (`finalPending`); else `status' = Timeout`, `outcomeRec' = skipWant`, the ledger line goes to disk, `winner' = "skip"`, the "failed" frame is sent, and the watcher is disarmed | `TaskStateMachine.cs:160-161` into `TaskInfo.cs:66-79`; the table rows at `:47-48`. **This is where `SkipEndsOnlyPending` breaks** |
-| `SkipResultWrite` — `result' = the skipped-by-the-client error` (the model's timeout error) | `TaskStateMachine.cs:163-164`, the error from `TaskRegistry.cs:55` |
+| `SkipResultWrite` — `result' = the skipped-by-the-client error` (the model's timeout error) | `TaskStateMachine.cs:163-164`, the error from `TaskRegistry.cs:56` |
 | `SkipIdStep` — the same release as `HttpIdStep` | `TaskStateMachine.cs:165` |
-| `SkipTcsWrite` — `tcs' = IF tcs = None THEN timeout ELSE tcs`; then `Skip` returns true and the route answers 200 (`exit`) | `TaskStateMachine.cs:166`; `TaskRegistry.cs:56`; `CliHttpServer.cs:477-478` |
-| `SkipReturn` — a refused skip returns false; no task change | `TaskRegistry.cs:54`, `CliHttpServer.cs:466-475` |
-| `LostEnd` — one `TrySetStatus(Lost, "failed", …, Unknown)` from any open task with its ledger line, or a refused call (`exit`) | `TaskStateMachine.cs:175-187` into `TaskInfo.cs:66-79` (table row `:49`). No caller on a live task (PR #333: "Nothing marks a task `lost` yet"); `TaskRegistry.MarkLostOnStartup` (TaskRegistry.cs:155-173, from `CliBridgeStateManager.cs:240-253`) appends a lost line per open operation on a fresh registry and creates no task, so it is outside the model's one-live-task bound. The model keeps `LostEnd` because it is a terminal transition in the same table |
+| `SkipTcsWrite` — `tcs' = IF tcs = None THEN timeout ELSE tcs`; then `Skip` returns true and the route answers 200 (`exit`) | `TaskStateMachine.cs:166`; `TaskRegistry.cs:57`; `CliHttpServer.cs:547` |
+| `SkipReturn` — a refused skip returns false; no task change | `TaskRegistry.cs:54-55`, `CliHttpServer.cs:535-543` |
+| `LostEnd` — one `TrySetStatus(Lost, "failed", …, Unknown)` from any open task with its ledger line, or a refused call (`exit`) | `TaskStateMachine.cs:175-187` into `TaskInfo.cs:66-79` (table row `:49`). No caller on a live task (PR #333: "Nothing marks a task `lost` yet"); `TaskRegistry.MarkLostOnStartup` (TaskRegistry.cs:224-242, from `MarkLostOperations`, CliBridgeStateManager.cs:358-368) appends a lost line per open operation on a fresh registry and creates no task, so it is outside the model's one-live-task bound. The model keeps `LostEnd` because it is a terminal transition in the same table |
 | `LostResultWrite` — `result' = the lost error` | `TaskStateMachine.cs:184` |
 | `LostTcsWrite` — `tcs' = IF tcs = None THEN the lost error ELSE tcs` | `TaskStateMachine.cs:186` |
-| `Init` — `status = Pending`, the request id held, one pending line on disk | `TaskRegistry.Submit` (TaskRegistry.cs:33-41) under `SubmitLock`: `FindByRequestId` (:95-104, the live registry then `OperationLedger.RebuildTask`) answers the existing task, else `CreateTask` (:64-87) appends the arrival line (:68) before the task exists (:85) and throws `LedgerWriteException` when the line cannot be written (:70-73), so a refused task never reaches `Init` |
+| `Init` — `status = Pending`, the request id held, one pending line on disk | `TaskRegistry.Submit` (TaskRegistry.cs:34-41) under `SubmitLock`: `FindByRequestId` (:96-105, the live registry then `OperationLedger.RebuildTask`) answers the existing task, else `CreateTask` (:65-88) appends the arrival line (:69) before the task exists (:86) and throws `LedgerWriteException` when the line cannot be written (:71-74), so a refused task never reaches `Init` |
 | `Done` — all five writers have returned (`revitPc`, `httpPc`, `lostPc`, `skipPc` = "exit", `watchPc` = "done") | the end state, so that `NoDeadlock` has a step out of it |
 
-`TaskRegistry.cs:112-147` is the pass-through the handlers call for the other transitions.
-`SseExecuteHandler.cs:69-75` and `CliHttpServer.cs:343-349` refuse
+`TaskRegistry.cs:153-214` is the pass-through the handlers call for the other transitions.
+`SseExecuteHandler.cs:71-77` and `CliHttpServer.cs:386-392` refuse
 `timeout_seconds` of 0 or less (`RevitCommandInput.TimeoutSecondsError`) before any task
-exists; the queue-full answers (`SseExecuteHandler.cs:78-84`, `CliHttpServer.cs:354-360`)
-and the dedup answers (`SseExecuteHandler.cs:90-95`, `CliHttpServer.cs:366-371`) likewise
+exists; the u4/u5 refusals (400 for bad `dialog_answers`, 400 for a bad fingerprint, 409
+`RefusedWhileWaiting` — `SseExecuteHandler.cs:79-100`, `CliHttpServer.cs:394-415`) answer
+before any task exists too; the queue-full answers (`SseExecuteHandler.cs:102-109`,
+`CliHttpServer.cs:419-426`)
+and the dedup answers (`SseExecuteHandler.cs:111-128`, `CliHttpServer.cs:428-446`) likewise
 come before `CreateTask` or write no line, so a refused request never reaches `Init`.
 
 ## Bounds and assumptions
@@ -369,14 +401,17 @@ come before `CreateTask` or write no line, so a refused request never reaches `I
   `httpPc` because both run the same wait → `SetTimeout` shape; each request has its own
   wait, and only one is modelled. The skip is called exactly once per task, at any time,
   including after the task ended (the refused path, 409); a client that never skips is that
-  same refused path once the task is terminal.
+  same refused path once the task is terminal. The park and resume of the dialog hold and
+  the decision gate run on the same UI thread as the dequeue loop, so they are the model's
+  `revitPc` steps; a batch's destructive decision binds to the running root task, which is
+  the modelled task (its synthetic sub-task ids have no registry task and no status).
 - The ledger accepts every line the model writes. A transition line that cannot be written
   is logged and the task still reports (`OperationLedger.RecordTransition`,
   OperationLedger.cs:89-101); that branch is asserted by the replay's sequential test with
   a ledger whose folder is a file, not by TLC. The arrival line's failure refuses the task
   (TaskRegistry.cs:70-73) and is outside `Init`: a refused task has no state to check.
 - The skip's two status reads are two actions (`SkipDecide`, `SkipWant`) because they are
-  two lock acquisitions in the code (TaskRegistry.cs:54 and TaskStateMachine.cs:159) with
+  two lock acquisitions in the code (TaskRegistry.cs:55 and TaskStateMachine.cs:159) with
   the Revit thread free to run between them. Folding them would hide the finding above.
 - The Revit handler's outcome is ok or fail; a failure carries `unknown` or `rolled_back`,
   two of the four outcomes the table allows, so that "the caller's choice" is visible
@@ -413,31 +448,34 @@ come before `CreateTask` or write no line, so a refused request never reaches `I
 - The request id release is checked once the winning writer has returned, not the instant
   the status is written: `SetTimeout` writes the status under the lock and clears the id a
   few lines later (TaskStateMachine.cs:160-165), so a dedup lookup that scans the registry
-  in between can still find the task (`FindByRequestId`, TaskRegistry.cs:95-104). That
+  in between can still find the task (`FindByRequestId`, TaskRegistry.cs:96-105). That
   window is microseconds and is not covered.
 - `TaskRegistry.Submit` closes the old check-then-act across two requests with one
   `X-Request-Id`: the lookup and the creation run under `SubmitLock` (TaskRegistry.cs:24,
-  :33-41). Two requests are outside the model's one-request bound, so TLC does not check
+  :34-41). Two requests are outside the model's one-request bound, so TLC does not check
   it; the code is one lock over both steps. `FindByRequestId` falls back to the ledger
-  (:103 → `OperationLedger.RebuildTask`, OperationLedger.cs:126-140): null for a newest
+  (:104 → `OperationLedger.RebuildTask`, OperationLedger.cs:126-140): null for a newest
   line of `timeout` with `not_started`, so a resend of a released id runs as a new task
   (the ledger side of `RequestIdReleased`, asserted by `TaskLedgerHookTests`), lost with
   unknown for a line the ledger left open, the recorded pair for an ended one, built by
   `TaskInfo.FromLedger` (TaskInfo.cs:95-108) with no ledger, no broadcast and no write.
-- `GET /api/task/{id}` (`CliHttpServer.cs:435-450`, `WriteTaskStatusAsync` :511+) reads
+- `GET /api/task/{id}` (`CliHttpServer.cs:504-548`, `WriteTaskStatusAsync` :943+) reads
   status, outcome and result in separate locks, each after the ledger line of the status
   it reads was written; a poller can see `status: timeout` with no `result`, or a status
   without its `outcome`, for the microseconds between the writes. `FirstTerminalWins` and
   `OutcomeMatchesStatus` allow the winner's own in-progress write, so that transient is not
-  a finding here and is not covered. The `?wait=N` holder (PR #291, `CliHttpServer.cs:511+`)
+  a finding here and is not covered. The `?wait=N` holder (PR #291, `CliHttpServer.cs:963-967`)
   awaits `OutcomeSignal` (`TaskStateMachine.cs:209-215`) — a reader, not a writer.
-- The SSE subscriber attaches after `ArmDeadline` (SseExecuteHandler.cs:125 then :132), so a
+  `POST /api/task/{id}/answer` (:220-225, the handler from :560) folds an answer into a
+  hold and writes no task status; `RefusedWhileWaiting` (:630) refuses a second execute
+  while a hold or a decision is open — two concurrent requests are outside the bound above.
+- The SSE subscriber attaches after `ArmDeadline` (SseExecuteHandler.cs:156 then :163), so a
   budget that elapses in between ends the task before any frame can reach the stream; the
   client then reads no terminal frame on the wire. Not covered; unchanged since PR #314.
-- A restart is not modelled: `MarkLostOnStartup` (TaskRegistry.cs:155-173) and the ledger
+- A restart is not modelled: `MarkLostOnStartup` (TaskRegistry.cs:224-242) and the ledger
   day files, the torn last line, the writer mutex and the flush are `OperationLedger`'s own
   (covered by `OperationLedgerTests`). An arrival line whose task was never created (a crash
-  between TaskRegistry.cs:68 and :85) reads as lost with unknown after a restart, the
+  between TaskRegistry.cs:69 and :86) reads as lost with unknown after a restart, the
   conservative answer for a command that may have been queued.
 - Not covered: `TaskRegistry.CreateTask` overwriting a task when a client reuses a `task_id`,
   `CleanupOldTasks` (which treats `lost` with the completed retention, TaskRegistry.cs:211-213),
@@ -492,19 +530,22 @@ The shipped model on the shipped code: ten replay tests pass, TLC 46006 states,
 ## Does a change touch the verified code?
 
 ```powershell
-# Changes since the sync commit 0de1e03 (PR #336's merge).
-git diff --stat 0de1e03 -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/WriteReceiptCapture.cs bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs bridge/RevitCliBridge/CliBridge/Models/RevitCommandInput.cs bridge/RevitCliBridge/CliBridge/Hosting/CliBridgeStateManager.cs bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
+# Changes since the sync commit 1f4d745 (main tip, re-synced 2026-12-19).
+git diff --stat 1f4d745 -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/WriteReceiptCapture.cs bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs bridge/RevitCliBridge/CliBridge/Models/RevitCommandInput.cs bridge/RevitCliBridge/CliBridge/Hosting/CliBridgeStateManager.cs bridge/RevitCliBridge/CliBridge/Hosting/DecisionHost.cs bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
 
 # The commits in that window, with their messages.
-git log --oneline 0de1e03..HEAD -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs
+git log --oneline 1f4d745..HEAD -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs
 ```
 
 A non-empty result from the first command for `TaskStateMachine.cs`, `TaskInfo.cs`,
 `TaskStatus.cs`, `TaskRegistry.cs` or `CliCommandHandler.cs` means the verification needs
 another look before it can be trusted on the new commit. A new caller of `SetTimeout`,
-`SetLost`, `SetWaitingForUser` or `TrySetStatus` (such as the PR #336 units that skip a
-task or write a ledger line) is a new writer or a new path to a guarded state: add it to
-the model. A change to `OperationLedger.RecordTransition` or `CreateTask`'s arrival line
+`SetLost`, `SetWaitingForUser`, `ResumeWaiting`, or `SetRunning` from waiting (such as the
+PR #336 units that skip a task, or the u4/u5 holds that park and resume) is a new writer
+or a new path to a guarded state: add it to the model. The park and resume callers live in
+`Hosting/CliBridgeStateManager.cs` and `Hosting/DecisionHost.cs` (and `Dialogs/` for the
+hold itself); a change there moves a guarded path even though the state machine stands
+still. A change to `OperationLedger.RecordTransition` or `CreateTask`'s arrival line
 moves the disk side of `TransitionOnDiskFirst`: check the order against TaskInfo.cs:70-74
 and TaskRegistry.cs:68-85. The `.csproj` matters because the replay compiles the real
 `TaskStatus.cs`, `TaskInfo.cs`, `TaskStateMachine.cs` and the four ledger files through its
