@@ -279,15 +279,24 @@ namespace RevitCliBridge.Hosting
         /// <summary>
         /// The registry of the running bridge. Decisions a crash left
         /// pending are cancelled in the journal, because their tasks are
-        /// lost; the journal is purged like the failure journal.
+        /// lost; the journal is purged like the failure journal. A journal
+        /// that cannot be read or purged is logged and left alone: the
+        /// bridge starts with an empty registry either way.
         /// </summary>
         private static void StartDecisions()
         {
             var journal = DecisionJournal.Default;
             var registry = new DecisionRegistry(journal: journal);
-            int lost = registry.MarkLostOnStartup();
-            if (lost > 0) CliLogger.Warn("decisions_marked_lost", ("count", lost));
-            journal.PurgeOldDays(DateTime.Today);
+            try
+            {
+                int lost = registry.MarkLostOnStartup();
+                if (lost > 0) CliLogger.Warn("decisions_marked_lost", ("count", lost));
+                journal.PurgeOldDays(DateTime.Today);
+            }
+            catch (Exception ex)
+            {
+                CliLogger.Warn("decision_journal_startup_failed", ("error", ex.Message));
+            }
             _decisions = new DecisionHost(registry, Dispatcher.FromThread(_uiThread!) ?? Dispatcher.CurrentDispatcher);
         }
 
