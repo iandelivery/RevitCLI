@@ -33,6 +33,7 @@ type CommandDef struct {
 	Aliases           []string             `json:"aliases,omitempty"`
 	DomainPath        string               `json:"domain_path,omitempty"`
 	SupportsDryRun    bool                 `json:"supports_dry_run"`
+	ReadOnly          bool                 `json:"read_only"`
 	Parameters        []CommandParamSchema `json:"parameters,omitempty"`
 	Examples          []string             `json:"examples,omitempty"`
 	EligibleViewTypes []string             `json:"eligible_view_types,omitempty"`
