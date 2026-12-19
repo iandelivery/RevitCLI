@@ -16,7 +16,7 @@
   **Auth runs before routing**: an unknown `/api/*` path WITHOUT a key
   answers 401, not 404 (live 2026-11-26). Case note: the public trio
   matches case-insensitively (`AuthPolicy.cs:14-19`) while routes match
-  case-sensitively (`CliHttpServer.cs:221`), so `GET /API/health`
+  case-sensitively (`CliHttpServer.cs:227`), so `GET /API/health`
   without a key is 404 (live 2026-12-13).
 - Schema + ETag — `GET /api/commands` and `/api/catalog` share one ETag
   (`"{bridgeVersion}:{count}:{hash}"`, so a commands ETag 304s the
@@ -48,12 +48,25 @@
   `timeout_seconds` of 0 or less answers 400 `{task_id,status:"error",
   message:"Invalid request: 'timeout_seconds' must be greater than 0."}`
   on the sync and the SSE path alike (PR #332;
-  `RevitCommandInput.cs:46-49`, checked at `CliHttpServer.cs:337-343`
+  `RevitCommandInput.cs:46-49`, checked at `CliHttpServer.cs:343-349`
   and `SseExecuteHandler.cs:69-75`; live 2026-12-18: no frames, and the
   body's `task_id` answered 404). All three
   refusals run before dedup and before the SSE headers, so they are
   plain JSON with zero frames, no task, and a retry with the same
   `X-Request-Id` submits fresh (live 2026-12-13 and 2026-12-18).
+- 409 / 503 — 409 is a skip of a task that is no longer pending (skip
+  route below). 503 is the operation ledger's refusal: when the arrival
+  line cannot be written, `TaskRegistry.CreateTask` throws
+  `LedgerWriteException` (`TaskRegistry.cs:64-73`) and the sync path
+  answers 503 `CommandResponse.Error(taskId, "The operation ledger could
+  not record the task. Nothing was run. Try again.")`
+  (`CliHttpServer.cs:374-380`) — nothing was run, no task exists. The
+  SSE execute path catches the same exception and writes the same JSON
+  body with NO `StatusCode` set, so it is HTTP 200 `application/json`
+  with zero SSE frames (`SseExecuteHandler.cs:98-103`);
+  `bridge/docs/api-reference.md`'s "answers 503" is true for the sync
+  path only. Produced live 2026-12-19 by renaming the ledger folder
+  away and putting a FILE in its place.
 - Paging outcome (PRs #254-#257 and #260) — 23 commands take `limit` (1 to
   5000) and `offset` (0 or more) and answer
   `{count,total_count,offset,limit,has_more,<items>}`. A value outside
@@ -74,7 +87,7 @@
   `data`, no `units` echo (the router builds it after the handler), sync
   HTTP 500, client exit 4, booked as an error (auth-and-config.md). The
   refusals that stop a command before its handler ran — the read-only
-  block (`CommandRouter.cs:179-185`), a view policy rejection
+  block (`CommandRouter.cs:181-187`), a view policy rejection
   (`CommandResponse.cs:170-177`) and a document mismatch
   (`CommandResponse.cs:186-195`) — carry `outcome:"not_started"` (PR
   #333; live 2026-12-18: exit 4 each, the task rows read the same
@@ -111,20 +124,69 @@
   is now available."); missing body → 400 `Request body must contain
   'enabled' field.` and a non-bool → 400 `'enabled' must be a boolean
   (true/false).` — the identical two messages on both toggles (live
-  2026-12-15; source `CliHttpServer.cs:645-701,706-762`). Task surfaces:
+  2026-12-15; source `CliHttpServer.cs:691-747,752-808`). Task surfaces:
   `GET /api/task` lists the newest 50 and `GET /api/task?request_id=`
   looks one task up — both Bearer-gated (shapes in sse-and-tasks.md);
   both payloads carry `outcome` once the task ends or times out, the
-  list rows too (`CliHttpServer.cs:517-518,569`; live 2026-12-18).
-  The dedup lookup precedes the queue-full check on BOTH execute paths
-  (`CliHttpServer.cs:345/357`, `SseExecuteHandler.cs:77/87`), so a same
-  `X-Request-Id` retry during a queue-full window replays the original
-  task instead of answering 429 (source-read 2026-12-15). A pending
+  list rows too (`CliHttpServer.cs:560-561,615`; live 2026-12-18), and
+  a top-level `receipt` on a write (`BuildTaskStatusPayload` `:550-603`,
+  the key at `:563-564`) — on `GET /api/task/{id}`,
+  `GET /api/task?request_id=`, the dedup replay and the skip's 200, not
+  in the `/api/task` list rows (`:605-621`), never in the SSE terminal
+  frame nor the sync `/api/execute` body. Live shape after `create_wall`
+  (2026-12-19): `receipt:{commit_status:"committed",
+  created:[1093204], deleted:[], modified:[86962],
+  document_path:"<path>", document_title:"model", dry_run:false,
+  transaction_name:"CLI Create Wall"}`; a dry run gives
+  `commit_status:"rolled_back"`, `dry_run:true`,
+  `transaction_name:"[DRY-RUN] CLI Create Wall"` and empty id lists.
+  Since PR #336 (commit 5f8bb0a) the queue-full check precedes the
+  dedup lookup on BOTH execute paths: the 429 (`CliHttpServer.cs:354-360`,
+  `SseExecuteHandler.cs:78-84`) runs before `TaskRegistry.Submit`, where
+  the dedup now lives (`:365-371`, `:89-95`), so a same `X-Request-Id`
+  retry during a queue-full window answers 429, not a replay of the
+  original task (the 2026-12-15 source-read said the reverse and held
+  before #336). Live 2026-12-19: `max_command_queue_size` hot-reloaded
+  to 1 (`config_reloaded generation=1 ... changed=max_command_queue_size`),
+  an 8 s `execute_raw` hold running, `X-Request-Id: q-1` → 200
+  `{task_id, status:"pending", message:"Task submitted. Poll GET
+  /api/task/{task_id} for status."}`, q-1 again → 429
+  `{"task_id":"<new guid>","status":"error","message":"Command queue is
+  full (1). Try again later."}`, q-2 → 429; after the hold
+  `GET /api/task?request_id=q-1` read completed/applied. A pending
   task that times out releases its request id at once
-  (`TaskStateMachine.cs:164`): `GET /api/task?request_id=<id>` answers
+  (`TaskStateMachine.cs:165`): `GET /api/task?request_id=<id>` answers
   404 right after the deadline and a resend runs as a new task, while a
-  completed or failed task keeps its id (live 2026-12-18). See
-  auth-and-config.md for the gate the lock drives.
+  completed or failed task keeps its id (live 2026-12-18). Since PR
+  #336 `TaskRegistry.FindByRequestId` (`TaskRegistry.cs:95-104`) falls
+  back to the operation ledger through `OperationLedger.RebuildTask`
+  (`OperationLedger.cs:126-140`): a kept id answers 200 with its
+  recorded status after retention cleanup or a restart; an id whose
+  newest ledger line is still open (pending, running,
+  waiting_for_user — `OperationLine.cs:89-98`) answers 200
+  `status:"lost"`, `outcome:"unknown"`, `result.message:"Revit
+  restarted while the command was open. Its outcome is unknown."` (the
+  `lost` transition, `TaskStateMachine.cs:175-187`); an id whose newest
+  line is timeout/not_started (released) or an unknown id answers 404.
+  Live 2026-12-19 after a relaunch with one planted open line: 200 lost.
+  A resend carrying that id replays the lost snapshot instead of running
+  (exit 0, the same payload), because only a not_started timeout
+  releases the id. See auth-and-config.md for the gate the lock drives.
+- Skip route — `POST /api/task/{id}/skip` (route `CliHttpServer.cs:204-209`,
+  handler `:452-479`, `TaskRegistry.Skip` `TaskRegistry.cs:51-57`) ends a
+  pending task through the same `SetTimeout` a pending deadline uses, so
+  its 200 is the task payload `{task_id, command, status:"timeout",
+  progress:0, outcome:"not_started", completed_at, result:{task_id,
+  status:"error", message:"Skipped by the client before it started."}}`
+  with NO `request_id` key (released). 409 = `{error:"Task '<id>' cannot
+  be skipped: its status is '<status>'. Only a pending task can be
+  skipped.", task:{...}}` (live: `'timeout'`); 404 = `{error:"Task '<id>'
+  not found.", hint:"Finished tasks are kept for 900 seconds; failed and
+  timed-out tasks for 3600 seconds."}`. The method is part of the route:
+  `GET /api/task/{id}/skip` falls into the GET-task branch (`:210-214`)
+  and answers 404 `{"error":"Task 'zzz/skip' not found.", "hint":...}`,
+  not "Not found" (live 2026-12-19: all four answers on a disposable
+  Revit 2019).
 - Failure journal — `GET /api/failures[?since=<RFC 3339 with
   offset>&command=<name>&outcome=<committed|rolled_back|dry_run|failed>
   &limit=<1-500>]` → 200 `{"failures":[...],"count":N}`, newest first,
@@ -200,7 +262,7 @@ $A = @("-H","Authorization: Bearer $key")
 - `curl.exe -N` on the SSE route stays attached after the terminal frame
   — the bridge keeps the stream open, not http.sys: the SSE branch marks
   the response handled and the request epilogue skips `Response.Close`
-  (`CliHttpServer.cs:187-192,290-296`) — so always add
+  (`CliHttpServer.cs:187-192,296-302`) — so always add
   `--max-time 4` to raw SSE probes.
 - `X-Request-Id` is echoed on every response (from header or minted) —
   useful to correlate client transcripts with the daily bridge log

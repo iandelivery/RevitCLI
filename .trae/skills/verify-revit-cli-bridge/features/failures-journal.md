@@ -13,8 +13,21 @@
   capture → `rolled_back`; a handler error answer → `failed`; a dry
   run → `dry_run`; anything else → `committed`. A refused command (the
   read-only lock and every refusal that returns before the handler
-  runs) journals NOTHING — the count is unchanged. A failed journal
-  write logs a WARN and never changes the command result.
+  runs) journals NOTHING — the count is unchanged. A clean dry run
+  journals nothing too: the guard at `CommandRouter.cs:246-248` returns
+  unless the command threw, was rolled back, answered an error, or
+  captured a warning, a resolved failure or a rollback failure — so
+  `dry_run` records exist only when the dry run captured something (live
+  2026-12-19: `failures --outcome dry_run --json` → `count: 0` after
+  several clean dry runs in the same session). A failed journal
+  write logs a WARN and never changes the command result. A DIFFERENT
+  store: the operation ledger under `operations\` (`OperationLedger.cs`,
+  PR #336) writes one line per task transition for EVERY task and is
+  read only by `TaskRegistry` — the request-id lookup
+  (`TaskRegistry.cs:103`) and the restart marking (`:158`);
+  `/api/failures` never reads it, and `FailureRecord` carries no
+  `receipt` (`FailureRecord.cs:15-59`) — only `OperationLine` does
+  (`OperationLine.cs:45-46`).
 - Reach — `GET /api/failures?since=<RFC 3339 with offset>&command=<name>
   &outcome=<committed|rolled_back|dry_run|failed>&limit=<1-500>` →
   `{"failures":[...],"count":N}`, newest first, default limit 50; the
@@ -27,12 +40,14 @@
 ## How to get to it (user POV)
 
 "What did this bridge roll back, fail, or warn about?" — every warned,
-rolled-back, failed and dry-run outcome lands in a queryable journal
-the client reads with `failures`.
+rolled-back, failed and dry-run outcome that CAPTURED something lands
+in a queryable journal the client reads with `failures`; a clean dry
+run journals nothing (the guard at `CommandRouter.cs:246-248`).
 
 ## Driving it with the revit-cli client
 
-All expected values live-proven 2026-12-17 on a disposable Revit 2019.
+All expected values live-proven 2026-12-17 on a disposable Revit 2019;
+the 2026-12-19 refresh is marked in the block.
 Journaling is driven through the warning-policy journeys of
 auth-and-config.md: `create_wall` 0,0→1000,0 on Level 1 overlaps an
 existing wall — the "Highlighted walls overlap." class.
@@ -60,6 +75,19 @@ Run "fail-docmd" ($U + @("failures","--command","document_info","--json"))
 # 7B 22 76 (`{"v`) and EVERY line parses as JSON
 # persistence: restart OUR Revit, `failures --json` count unchanged
 # (live 2026-12-17: 31 -> 31)
+# live 2026-12-19 (the same wall-overlap probe under warning_policy=rollback):
+# create_wall 0,0 -> 1000,0 on Level 1 -> exit 4 "Rolled back by warning_policy=rollback: 1 warning(s): Highlighted walls overlap. One of them may be ignored when Revit finds room boundaries. Use Cut Geometry to embed one wall within the other."
+#   response outcome "rolled_back" and NO units key (the policy builds a fresh
+#   error, CommandResponse.cs:124-131); the command_executed line reads
+#   status=error ... warnings=0 ... rollback_failures=2
+#   newest record: outcome "rolled_back", policy "rollback", the warning text
+#   TWICE (the journal keeps the raw rollback capture, CommandRouter.cs:264-268,
+#   while the message counts distinct texts), seq 103
+Run "fail-json-19" ($U + @("failures","--json"))                          # count 50 (the default limit), newest first
+Run "fail-rb-19"   ($U + @("failures","--outcome","rolled_back","--json")) # count 15
+Run "fail-cm-19"   ($U + @("failures","--outcome","committed","--json"))   # count 49; the newest committed record is a batch sub-wall (task_id suffixed _0) that committed WITH warnings under suppress
+# the raw-mode refusal "Raw execution is disabled. Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable." is a handler-returned error -> journaled as failed under suppress
+# raw HTTP: GET /api/failures?outcome=rolled_back&limit=1 -> 200 {"failures":[...],"count":1}; the same without the Bearer key -> 401
 ```
 
 ## Gotchas
