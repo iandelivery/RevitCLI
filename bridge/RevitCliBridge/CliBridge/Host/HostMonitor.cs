@@ -242,8 +242,8 @@ namespace RevitCliBridge.Host
                 var modal = result.MainWindow != 0 && !result.MainWindowEnabled;
                 var before = _dialog.Current?.Hwnd ?? 0;
                 var dialog = _dialog.OnProbe(modal ? DialogWindows(result) : Array.Empty<WindowSighting>(), facts.ActiveTask);
-                if (modal && dialog is null) dialog = _dialog.OnUnreadable(facts.ActiveTask);
-                if (dialog is null && _holdOpen) dialog = _dialog.OnUnreadable(facts.ActiveTask);
+                if (_holdOpen) dialog = _dialog.OnUnreadable(facts.ActiveTask);
+                else if (modal && dialog is null) dialog = _dialog.OnUnreadable(facts.ActiveTask);
                 if (dialog is not null && dialog.Hwnd != 0 && dialog.Hwnd != before)
                 {
                     CliLogger.Info("host_dialog_seen",
