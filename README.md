@@ -121,6 +121,50 @@ Built-in capabilities help make automated operations more predictable:
 - **Structured output:** Machine-readable JSON results.
 - **Instance targeting:** Explicitly select the intended Revit process.
 
+### Unattended Agents
+
+An agent loop can run for hours with nobody at the screen. The bridge
+publishes what it sees and the client turns it into one action:
+
+- **Host state:** `GET /api/host`, `GET /api/health` and every SSE
+  heartbeat carry `ui_state` (`idle`, `running`, `waiting_for_user`,
+  `unresponsive`), the active task, the queue depth, the dialog and the
+  time since the UI thread last answered; a hang past
+  `hang_threshold_seconds` reads `unresponsive`, which is advisory and
+  never ends a task. A screenshot of the dialog is served at
+  `/api/host/dialog.png`.
+- **The dialog ladder:** a deny list, user rules in
+  `dialog_rules.json` under the revit-cli data directory, answers
+  declared in the request (`dialog_answers`) and a hold
+  (`dialog_wait_seconds`) that raises a decision a person answers with
+  `revit-cli decide` or `revit-cli task answer <id> --button <b>`; a
+  dialog nobody answers in time goes native.
+- **Human decisions:** a dialog no rule covers, a destructive operation,
+  an unknown outcome or a change to review becomes one record with a
+  TTL, allowed choices and an optional grant (`once` or `task`). The
+  single-use token travels in `REVIT_CLI_DECISION_TOKEN`, never in an
+  argument; `revit-cli wait --human` blocks until the first pending
+  decision and `revit-cli decide <id> <choice>` answers it. A refusal is
+  a choice like any other.
+- **Task truth:** every task carries an `outcome` (`applied`,
+  `rolled_back`, `not_started`, `unknown`), every transition is written
+  to an append-only operation ledger before it is reported, a task open
+  at a restart reads `lost`, a pending task behind a long one is ended
+  with `revit-cli task skip <id>`, and a write's `receipt` names the
+  elements it created, deleted and modified.
+- **One next action:** `revit-cli next` maps what the bridge reports to
+  `next_action {do, run}` and exits with it, and every dynamic command's
+  non-zero exit prints one `next_action:` line. Exit codes: 0 success,
+  1 usage, 2 unreachable or auth refused, 3 timed out and still running,
+  4 failed, rolled back or an unknown outcome, 5 waiting for a human,
+  6 not started (resend with a new request id), 7 host unresponsive.
+- **Run journal:** `--run <id>` appends one line per step under the
+  revit-cli data directory; `revit-cli run resume <id>` is read-only and
+  names the next step, `revit-cli run continue <id>` executes it with
+  `expected_document`, and `--fingerprint <key>` derives the request id
+  from the key, the command and its parameters so a retry replays
+  instead of running twice.
+
 ###  Extensible Plugin System
 
 Build your own Revit CLI commands.

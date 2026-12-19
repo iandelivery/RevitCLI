@@ -20,6 +20,56 @@ releases before v1.12.0 live on the
 - The client gains `revit-cli failures` with the same filters and a
   `--json` flag. (#285)
 
+### Task truth and the operation ledger
+
+- **Every task carries an `outcome`** — `applied`, `rolled_back`,
+  `not_started` or `unknown` — written under the same lock as its
+  status. A task parked on a person (`waiting_for_user`) is never ended
+  by a deadline, and a task still open when the bridge starts again
+  reads `lost`. (#333)
+- **The operation ledger** appends one line per task transition to a day
+  file under the revit-cli data directory before the transition is
+  reported; a task whose arrival line cannot be written is refused with
+  503 and nothing runs. `POST /api/task/{id}/skip` ends a pending task
+  as not started and releases its request id, and a write's `receipt`
+  names the elements it created, deleted and modified. (#336)
+
+### Host state and the dialog ladder
+
+- **Host state** on `GET /api/host`, `GET /api/health` and every SSE
+  heartbeat: `ui_state`, the active task, the queue depth, the dialog,
+  the pump age and a `bridge_instance_id` that changes on every load; a
+  silent UI thread past `hang_threshold_seconds` reads `unresponsive`,
+  which is advisory only. (#338)
+- **The dialog ladder** answers a dialog through a deny list, rules in
+  `dialog_rules.json`, answers declared with `dialog_answers`, or a hold
+  (`dialog_wait_seconds`) that raises a decision for
+  `POST /api/task/{id}/answer`; a hold nobody answers goes native, and
+  destructive commands pass the same gate. (#339)
+
+### Human decisions
+
+- **Decisions** are records with a TTL, allowed choices, a channel and
+  an optional grant (`once` or `task`). `GET /api/decisions?wait=N`
+  long-polls, `revit-cli decide <id> <choice>` answers, a single-use
+  token from `REVIT_CLI_DECISION_TOKEN` answers one decision without
+  the API key, and `revit-cli wait --human` returns the first pending
+  one. A destructive operation, an unknown outcome or a change to review
+  raises one; a refusal ends the task `failed` with
+  `error_code: declined_by_human`. (#340)
+
+### The agent contract in the client
+
+- **`revit-cli next`** maps the bridge's facts to one `next_action` and
+  its exit code, and every dynamic command's non-zero exit prints one
+  `next_action:` line. Exit codes 5 (waiting for a human), 6 (not
+  started) and 7 (host unresponsive) join 0 to 4. (#343)
+- **The run journal** under `--run <id>` records every step with its
+  request and task ids; `revit-cli run resume <id>` is read-only,
+  `revit-cli run continue <id>` resends a not-started step with a new
+  request id and `expected_document`, and `--fingerprint <key>` derives
+  the request id from the key, the command and its parameters. (#343)
+
 ## v3.1.0 (2026-12-16)
 
 ### Configuration and the settings window
