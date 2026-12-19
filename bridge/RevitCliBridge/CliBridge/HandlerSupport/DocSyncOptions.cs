@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace RevitCliBridge.HandlerSupport
@@ -12,7 +13,10 @@ namespace RevitCliBridge.HandlerSupport
         /// <summary>True when the sync compacts the central model. The schema default is false.</summary>
         public bool Compact { get; }
 
-        /// <summary>True when the sync saves the local file before it reloads latest. The schema default is true.</summary>
+        /// <summary>
+        /// True when the sync saves the local file before it reloads latest.
+        /// The schema default is true.
+        /// </summary>
         public bool SaveLocalBefore { get; }
 
         private DocSyncOptions(bool compact, bool saveLocalBefore)
@@ -27,7 +31,21 @@ namespace RevitCliBridge.HandlerSupport
         /// </summary>
         public static DocSyncOptions FromParameters(Dictionary<string, object> parameters)
         {
-            return new DocSyncOptions(compact: false, saveLocalBefore: true);
+            bool compact = false;
+            if (parameters.TryGetValue("compact", out var compactObj) && compactObj is not null)
+            {
+                try { compact = Convert.ToBoolean(compactObj); }
+                catch { }
+            }
+
+            bool saveLocalBefore = true;
+            if (parameters.TryGetValue("save_local_before", out var beforeObj) && beforeObj is not null)
+            {
+                try { saveLocalBefore = Convert.ToBoolean(beforeObj); }
+                catch { }
+            }
+
+            return new DocSyncOptions(compact, saveLocalBefore);
         }
     }
 }

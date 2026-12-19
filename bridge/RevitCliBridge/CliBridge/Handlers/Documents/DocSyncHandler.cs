@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using System;
 using System.Collections.Generic;
 
@@ -54,6 +55,8 @@ namespace RevitCliBridge.Handlers.Documents
                 catch { }
             }
 
+            var requested = DocSyncOptions.FromParameters(parameters);
+
             try
             {
                 var transactOptions = new TransactWithCentralOptions();
@@ -62,6 +65,8 @@ namespace RevitCliBridge.Handlers.Documents
 
                 var syncOptions = new SynchronizeWithCentralOptions();
                 syncOptions.SaveLocalAfter = saveLocal;
+                syncOptions.SaveLocalBefore = requested.SaveLocalBefore;
+                syncOptions.Compact = requested.Compact;
 
                 if (comment is not null)
                     syncOptions.Comment = comment;
@@ -86,7 +91,10 @@ namespace RevitCliBridge.Handlers.Documents
                     is_modified = doc.IsModified,
                     comment = comment ?? "",
                     relinquished = relinquish,
-                    saved_local = saveLocal
+                    saved_local = saveLocal,
+                    saved_local_before = requested.SaveLocalBefore,
+                    saved_local_after = saveLocal,
+                    compacted = requested.Compact
                 };
 
                 return CommandResponse.Success(cmd.TaskId, data, "Synchronized with central successfully.").ToJson();
