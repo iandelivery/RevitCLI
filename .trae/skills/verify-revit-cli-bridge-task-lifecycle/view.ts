@@ -54,6 +54,20 @@ const lostLabel = (p) => {
   }
 };
 
+const skipLabel = (p, v) => {
+  switch (p) {
+    case "called": return "skip not called yet";
+    case "decided": return "the skip read the status: pending, about to end the task";
+    case "wantRead": return `the skip's timeout read the status, will answer ${timeoutAnswer(v.skipWant)}`;
+    case "statusSet":
+    case "resultSet": return "the skip writes 'timed out'";
+    case "idReleased": return "the skip releases the request id";
+    case "finalPending": return "the skip was refused (409)";
+    case "exit": return "done";
+    default: return p;
+  }
+};
+
 const frames = (s) => Object.keys(s).sort((a, b) => a - b).map((k) => s[k]);
 
 export const state = (v) => {
@@ -63,7 +77,7 @@ export const state = (v) => {
   if (v.tcs !== none && v.tcs !== ownPayload(v.status)) record += `, handed to the client: ${payload(v.tcs)}`;
   if (v.requestId === none) record += `, request id released`;
   const wire = frames(v.stream);
-  return `${record}${wire.length ? `, wire: ${wire.join(" > ")}` : ""} | Revit: ${revitLabel(v)} | HTTP thread: ${httpLabel(v.httpPc, v)} | Deadline watcher: ${watchLabel(v.watchPc, v)} | Lost marker: ${lostLabel(v.lostPc)}`;
+  return `${record}${wire.length ? `, wire: ${wire.join(" > ")}` : ""} | Revit: ${revitLabel(v)} | HTTP thread: ${httpLabel(v.httpPc, v)} | Deadline watcher: ${watchLabel(v.watchPc, v)} | Lost marker: ${lostLabel(v.lostPc)} | Skip caller: ${skipLabel(v.skipPc, v)}`;
 };
 
 const endWrite = (who, to) => { const wire = frames(to.stream); return `${who} takes the lock: writes '${to.status === "timeout" ? "timed out" : to.status}' (${outcomeLabel(to.outcomeRec)}), sends '${wire[wire.length - 1]}'`; };
@@ -74,7 +88,7 @@ export const step = (action, from, to) => {
     case "RevitWait": return "Revit parks the task on a user, sends 'waiting'";
     case "RevitResume": return "Revit resumes the task: running, sends 'progress'";
     case "RevitFinishes": return to.outcome === "ok" ? "the command returns ok" : `the command returns an error${to.failKind === "rolled_back" ? " the policy rolled back" : ""}`;
-    case "RevitEnd": return to.revitPc === "exit" ? "Revit takes the lock: already ended, keeps it and records the late outcome" : endWrite("Revit", to);
+    case "RevitEnd": return to.revitPc === "exit" ? (from.status === "timeout" ? "Revit takes the lock: already timed out, keeps it, records the late outcome and its ledger line" : "Revit takes the lock: already ended, keeps it and records nothing") : endWrite("Revit", to);
     case "RevitResultWrite": return "Revit stores the result";
     case "RevitTcsWrite": return from.tcs !== none ? "Revit tries to hand over the result, the client already has one" : "Revit hands the result to the waiting client";
     case "HttpWakes": return from.tcs !== none ? "the result reaches the HTTP thread before the timeout" : "the timeout fires";
@@ -92,6 +106,13 @@ export const step = (action, from, to) => {
     case "LostEnd": return to.lostPc === "exit" ? "the lost marker takes the lock: already ended, writes nothing" : endWrite("the bridge's restart", to);
     case "LostResultWrite": return "the lost marker stores the lost error";
     case "LostTcsWrite": return from.tcs !== none ? "the lost marker tries to hand over the lost error, the client already has one" : "the lost marker hands the lost error to the client";
+    case "SkipDecide": return to.skipPc === "exit" ? "the skip reads the status: not pending, answers 409 and writes nothing" : "the skip reads the status: pending, goes on";
+    case "SkipWant": return from.status === "pending" ? "the skip's timeout reads the status: pending, will answer not started" : `the skip's timeout reads the status: ${statusLabel(from.status)}, will answer unknown`;
+    case "SkipEnd": return to.skipPc === "finalPending" ? "the skip takes the lock: the move is not legal, writes nothing" : `${endWrite("the skip", to)}, answers 200`;
+    case "SkipResultWrite": return "the skip stores the skipped-by-the-client error";
+    case "SkipIdStep": return to.requestId === none ? "the skip releases the request id" : "the skip keeps the request id";
+    case "SkipTcsWrite": return from.tcs !== none ? "the skip tries to hand over the timeout error, the client already has one" : "the skip hands the timeout error to the waiting client";
+    case "SkipReturn": return "the skip returns";
     case "Done": return null;
     default: return action;
   }
