@@ -452,7 +452,10 @@ for `decision_ttl_seconds` (300). A command is destructive when its
 handler carries `IDestructiveCommand` and says so for the request:
 `delete_element`, `execute_raw`, `doc_save_as` with `overwrite`,
 `doc_close` without `save`. A dry run never meets the gate, and a live
-grant lets the command through without a decision. The decision window
+grant lets the command through without a decision. A batch routes every
+sub-command through the router, so a destructive sub-command asks inside
+the batch, under the batch's own task, and a grant given there covers
+the batch's other destructive sub-commands. The decision window
 opens on the Revit thread for every decision the bridge raises, with the
 question, the choices and the time left. Closing it is not an answer: the
 close is refused while the decision is pending, and the window closes by

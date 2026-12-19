@@ -80,22 +80,26 @@ namespace RevitCliBridge.Hosting
         /// decision, parks the task on a person, waits in a dispatcher
         /// frame for the answer or the configured time to live, and resumes
         /// the task. A grant that covers the task and the document lets the
-        /// command through without a decision.
+        /// command through without a decision. A batch routes its
+        /// sub-commands under synthetic task ids the registry does not
+        /// know, so the decision is bound to the running root task, and a
+        /// grant given for it covers the whole batch.
         /// </summary>
         public (DecisionGate.Verdict Verdict, DecisionRecord? Record) AuthorizeDestructive(string taskId, string command, string? documentTitle, string? fingerprint)
         {
+            var root = TaskRegistry.GetTask(taskId) is null ? TaskRegistry.ActiveTaskId() ?? taskId : taskId;
             var ttl = TimeSpan.FromSeconds(CliBridgeConfigLoader.Config.DecisionTtlSeconds);
             var language = UiLanguage.Index(UiLanguage.Current);
             var question = DecisionGate.Question(command, documentTitle);
-            var (verdict, record) = DecisionGate.Authorize(Registry, taskId, fingerprint, question, ttl, language,
+            var (verdict, record) = DecisionGate.Authorize(Registry, root, fingerprint, question, ttl, language,
                 id => DecisionWait.Run(Registry, id, ttl),
-                () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(taskId)),
-                () => TaskRegistry.ResumeWaiting(taskId),
+                () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(root)),
+                () => TaskRegistry.ResumeWaiting(root),
                 raised => Announce(raised, true, DecisionGate.GrantOf, ApplyAnswer));
             CliLogger.Info("destructive_gate",
-                ("task_id", taskId), ("command", command), ("verdict", verdict.ToString().ToLowerInvariant()),
+                ("task_id", root), ("command", command), ("verdict", verdict.ToString().ToLowerInvariant()),
                 ("decision_id", record?.DecisionId ?? "-"), ("choice", record?.Choice ?? "-"));
-            if (verdict != DecisionGate.Verdict.Allowed) Registry.CancelForTask(taskId);
+            if (verdict != DecisionGate.Verdict.Allowed) Registry.CancelForTask(root);
             return (verdict, record);
         }
 
