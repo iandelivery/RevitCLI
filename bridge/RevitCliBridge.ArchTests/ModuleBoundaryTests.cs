@@ -19,13 +19,14 @@ namespace RevitCliBridge.ArchTests
     {
         private static readonly Dictionary<Module, Module[]> Allowed = new()
         {
-            [Module.Root] = new[] { Module.Abstractions, Module.Models, Module.Units, Module.Tasks, Module.Discovery, Module.Hosting },
+            [Module.Root] = new[] { Module.Abstractions, Module.Models, Module.Units, Module.Tasks, Module.Discovery, Module.Hosting, Module.Host },
             [Module.HandlerSupport] = new[] { Module.Abstractions, Module.Models },
             [Module.Units] = new[] { Module.Abstractions, Module.Models },
             [Module.Tasks] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport },
-            [Module.Transport] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Tasks, Module.Discovery },
+            [Module.Transport] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Tasks, Module.Discovery, Module.Host },
             [Module.Discovery] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.Handlers },
-            [Module.Hosting] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Units, Module.Tasks, Module.Transport, Module.Discovery },
+            [Module.Hosting] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Units, Module.Tasks, Module.Transport, Module.Discovery, Module.Host },
+            [Module.Host] = new[] { Module.Abstractions, Module.Models, Module.Root },
             [Module.Handlers] = new[] { Module.Abstractions, Module.Models, Module.Root, Module.HandlerSupport, Module.Units, Module.Tasks },
         };
 
@@ -38,7 +39,7 @@ namespace RevitCliBridge.ArchTests
 
         private static readonly Module[] Constrained =
         {
-            Module.Root, Module.HandlerSupport, Module.Units, Module.Tasks, Module.Transport, Module.Discovery, Module.Hosting, Module.Handlers,
+            Module.Root, Module.HandlerSupport, Module.Units, Module.Tasks, Module.Transport, Module.Discovery, Module.Hosting, Module.Host, Module.Handlers,
         };
 
         [Fact]

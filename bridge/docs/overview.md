@@ -76,6 +76,7 @@ revit-cli-opensource/
 │   │       ├── Transport/                # CliHttpServer, SSE, HTTP I/O, auth
 │   │       ├── Discovery/                # CommandSchemaCache, LlmsTxtGenerator
 │   │       ├── Hosting/                  # State, ports, instance registry, plugin loader, metrics
+│   │       ├── Host/                     # Host state, window probe, dialog screenshot
 │   │       ├── CommandRouter.cs          # Routing (delegates to CommandNameResolver)
 │   │       └── CliLogger.cs              # Structured file logger
 │   │
@@ -107,11 +108,12 @@ entry files).
 | `Units` | `Abstractions`, `Models` |
 | `HandlerSupport` | `Abstractions`, `Models` |
 | `Tasks` | `Abstractions`, `Models`, root, `HandlerSupport` |
-| `Transport` | `Abstractions`, `Models`, root, `HandlerSupport`, `Tasks`, `Discovery` |
+| `Transport` | `Abstractions`, `Models`, root, `HandlerSupport`, `Tasks`, `Discovery`, `Host` |
 | `Discovery` | `Abstractions`, `Models`, root, `Handlers` (schema metadata) |
-| `Hosting` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks`, `Transport`, `Discovery` |
+| `Hosting` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks`, `Transport`, `Discovery`, `Host` |
+| `Host` | `Abstractions`, `Models`, root |
 | `Handlers` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks` |
-| root | `Abstractions`, `Models`, `Units`, `Tasks`, `Discovery`, `Hosting` |
+| root | `Abstractions`, `Models`, `Units`, `Tasks`, `Discovery`, `Hosting`, `Host` |
 
 Three dependencies point the other way and are pinned to the type that
 carries them: `UnitsContext` reads a handler's response field kinds,

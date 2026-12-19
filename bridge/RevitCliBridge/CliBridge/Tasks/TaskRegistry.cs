@@ -109,6 +109,46 @@ namespace RevitCliBridge.Tasks
             return task;
         }
 
+        /// <summary>
+        /// The id of the task the main thread is running, or null.
+        /// </summary>
+        public static string? ActiveTaskId()
+        {
+            foreach (var kvp in Tasks)
+            {
+                if (kvp.Value.Status == CliTaskStatus.Running) return kvp.Value.TaskId;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// How many tasks wait for the main thread.
+        /// </summary>
+        public static int PendingCount()
+        {
+            int pending = 0;
+            foreach (var kvp in Tasks)
+            {
+                if (kvp.Value.Status == CliTaskStatus.Pending) pending++;
+            }
+            return pending;
+        }
+
+        /// <summary>
+        /// How many tasks are ahead of <paramref name="taskId"/>: the one
+        /// running plus every other pending one.
+        /// </summary>
+        public static int PositionBehind(string taskId)
+        {
+            int ahead = 0;
+            foreach (var kvp in Tasks)
+            {
+                if (kvp.Key == taskId) continue;
+                if (kvp.Value.Status == CliTaskStatus.Pending || kvp.Value.Status == CliTaskStatus.Running) ahead++;
+            }
+            return ahead;
+        }
+
         public static bool SetRunning(string taskId)
         {
             return Tasks.TryGetValue(taskId, out var task) && TaskStateMachine.SetRunning(task);

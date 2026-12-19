@@ -141,6 +141,12 @@ namespace RevitCliBridge
                 "已完成任务可查询的时长，单位为秒。失败和超时的任务保留一小时。",
                 "已完成的工作可查詢的時間長度，單位為秒。失敗和逾時的工作會保留一小時。",
                 "完了したタスクの情報を保持する期間（秒）です。失敗またはタイムアウトしたタスクは、1時間保持されます。"),
+            ["setting.hang_threshold_seconds.title"] = E("Hang threshold", "无响应阈值", "無回應門檻", "応答なしのしきい値"),
+            ["setting.hang_threshold_seconds.desc"] = E(
+                "Seconds of window silence behind a running task before the host state reads unresponsive. Advisory only: no task is changed. Unit: seconds (60 is one minute). Zero or less means the default.",
+                "任务运行期间主窗口停止响应达到该秒数后，主机状态显示 unresponsive。仅作提示：不改变任何任务。单位：秒（60 即一分钟）。0 或负数表示默认值。",
+                "工作執行期間主視窗停止回應達到此秒數後，主機狀態顯示 unresponsive。僅作提示：不變更任何工作。單位：秒（60 即一分鐘）。0 或負數表示預設值。",
+                "実行中のタスクがあるときにウィンドウが応答しない状態がこの秒数続くと、ホストの状態は unresponsive になります。参考情報であり、タスクは変更されません。単位：秒（60は1分）。0以下の場合は既定値が使用されます。"),
             ["setting.max_request_body_size_bytes.title"] = E("Max request body", "最大请求体", "要求本文大小上限", "リクエスト本文の最大サイズ"),
             ["setting.max_request_body_size_bytes.desc"] = E(
                 "A larger request body answers 413. Unit: bytes (10485760 is 10 MiB). Zero or less means the default.",

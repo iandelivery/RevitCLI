@@ -59,6 +59,9 @@
     <Compile Include="..\RevitCliBridge\CliBridge\Operations\OperationLedger.cs" Link="Linked\OperationLedger.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Operations\WriteReceipt.cs" Link="Linked\WriteReceipt.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\WriteReceiptCapture.cs" Link="Linked\WriteReceiptCapture.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Host\HostState.cs" Link="Linked\HostState.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Host\HostMonitor.cs" Link="Linked\HostMonitor.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Host\PumpProbe.cs" Link="Linked\PumpProbe.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />

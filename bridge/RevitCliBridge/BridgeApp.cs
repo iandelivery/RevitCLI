@@ -1,4 +1,5 @@
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
 using RevitCliBridge;
 using System;
 using System.Collections.Generic;
@@ -34,6 +35,7 @@ namespace RevitCliBridge
                 CliBridgeStateManager.Initialize(revitVersion);
 
                 application.ControlledApplication.DocumentChanged += OnDocumentChanged;
+                application.DialogBoxShowing += OnDialogBoxShowing;
 
                 try
                 {
@@ -84,9 +86,15 @@ namespace RevitCliBridge
         public Result OnShutdown(UIControlledApplication application)
         {
             application.ControlledApplication.DocumentChanged -= OnDocumentChanged;
+            application.DialogBoxShowing -= OnDialogBoxShowing;
             CliBridgeStateManager.Cleanup();
             AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
             return Result.Succeeded;
+        }
+
+        private static void OnDialogBoxShowing(object sender, DialogBoxShowingEventArgs e)
+        {
+            CliBridgeStateManager.HostMonitor?.OnDialogBoxShowing(e.DialogId, (e as TaskDialogShowingEventArgs)?.Message);
         }
 
         private static void OnDocumentChanged(object sender, Autodesk.Revit.DB.Events.DocumentChangedEventArgs e)

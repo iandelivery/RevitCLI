@@ -9,6 +9,7 @@ using System.Threading;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
 using RevitCliBridge.Discovery;
+using RevitCliBridge.Host;
 
 namespace RevitCliBridge.Hosting
 {
@@ -27,6 +28,7 @@ namespace RevitCliBridge.Hosting
         private static int _actualPort;
         private static UIApplication? _uiApp;
         private static ConfigReloadCoordinator? _configReload;
+        private static HostMonitor? _hostMonitor;
 
         /// <summary>
         /// Get if CLI Bridge is enabled.
@@ -58,6 +60,12 @@ namespace RevitCliBridge.Hosting
         /// The reload coordinator, or null before Initialize and after Cleanup.
         /// </summary>
         public static ConfigReloadCoordinator? ConfigReload => _configReload;
+
+        /// <summary>
+        /// The host monitor of the running bridge, or null while it is
+        /// stopped. It owns the published host state.
+        /// </summary>
+        public static HostMonitor? HostMonitor => _hostMonitor;
 
         /// <summary>
         /// Store the UIApplication reference for use by endpoints that need
@@ -145,11 +153,6 @@ namespace RevitCliBridge.Hosting
             _configReload.Start();
         }
 
-        /// <summary>
-        /// Resolve the port to use based on configuration and Revit version.
-        /// If auto_port is enabled and a version is known, dynamically allocates
-        /// an available port from the version's range.
-        /// </summary>
         private static int ResolvePort(CliBridgeConfig config)
         {
             if (config.AutoPort && _revitVersion > 0)
@@ -159,9 +162,6 @@ namespace RevitCliBridge.Hosting
             return config.Port;
         }
 
-        /// <summary>
-        /// Start CLI Bridge.
-        /// </summary>
         private static bool StartBridge(int port)
         {
             try
@@ -188,11 +188,15 @@ namespace RevitCliBridge.Hosting
                 _cliExternalEvent = ExternalEvent.Create(handler);
                 TaskRegistry.RevitEvent = _cliExternalEvent;
 
-                _cliServer = new CliHttpServer(port);
                 int pid = Process.GetCurrentProcess().Id;
+                _cliServer = new CliHttpServer(port);
                 _cliServer.SetIdentity(_revitVersion, pid);
                 _cliServer.Start();
                 _actualPort = _cliServer.Port;
+
+                var probe = new HostProbe((uint)pid);
+                _hostMonitor = new HostMonitor(probe.Tick, HostFacts, () => CliBridgeConfigLoader.Config.HangThresholdSeconds);
+                _hostMonitor.Start();
 
                 var pluginDir = System.IO.Path.Combine(
                     System.IO.Path.GetDirectoryName(typeof(CliBridgeStateManager).Assembly.Location) ?? "",
@@ -220,10 +224,15 @@ namespace RevitCliBridge.Hosting
             }
             catch (Exception ex)
             {
+                _hostMonitor?.Stop();
+                _hostMonitor = null;
                 CliLogger.Error($"Failed to enable CLI Bridge: {ex.Message}");
                 return false;
             }
         }
+
+        private static HostTaskFacts HostFacts() =>
+            new(TaskRegistry.ActiveTaskId(), TaskRegistry.PendingCount());
 
         private static void PurgeFailureJournal()
         {
@@ -287,6 +296,8 @@ namespace RevitCliBridge.Hosting
 
             if (disposed)
             {
+                _hostMonitor?.Stop();
+                _hostMonitor = null;
                 InstanceRegistry.Unregister();
 
                 _cliServer = null;

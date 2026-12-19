@@ -129,6 +129,21 @@ categories/parameters, element class hierarchy, loaded families, project/shared
 parameters) so AI agents can discover uncovered APIs and fall back to
 `execute_raw`.
 
+### HostMonitor
+
+**Files**: `CliBridge/Host/HostMonitor.cs`, `HostProbe.cs`, `DialogScreenshot.cs`
+
+The one owner of the host state (`ui_state`, `active_task`, `queue_depth`,
+`dialog`, `last_pump_ms`, `bridge_instance_id`, `since`). The state manager
+starts one with the server and stops it with the server. A background thread
+reads the Revit windows every 250 ms through `HostProbe` (Win32: it reads
+windows and text and never clicks or posts), the UI thread reports
+`DialogBoxShowing`, and HTTP threads read the last published snapshot.
+`DialogTracker` folds both feeds into one dialog and `HostStateTracker`
+composes the state; both are pure and linked into the unit tests. The rules
+and the payload are in
+[api-reference.md](api-reference.md#host-state--get-apihost).
+
 ## CliFailurePreprocessor — Transaction Safety
 
 **File**: `CliBridge/Handlers/CliFailurePreprocessor.cs`
