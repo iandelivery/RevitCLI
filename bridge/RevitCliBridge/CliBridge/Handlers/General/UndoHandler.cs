@@ -25,9 +25,7 @@ namespace RevitCliBridge.Handlers.General
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)
         {
 
-            int? steps = HandlerUtilities.GetIntOrNull(parameters, "count")
-                ?? HandlerUtilities.GetIntOrNull(parameters, "steps")
-                ?? 1;
+            int? steps = HandlerUtilities.GetIntOrNull(parameters, "count") ?? 1;
 
             if (steps.Value < 1 || steps.Value > 20)
                 return CommandResponse.Error(cmd.TaskId, "Steps must be between 1 and 20.").ToJson();

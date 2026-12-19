@@ -137,12 +137,36 @@ namespace RevitCliBridge.Handlers
             }
             else
             {
-                view = doc.ActiveView;
-                if (view is null)
-                {
-                    failure = (ViewRejectionKind.NoActiveView, "No active view.");
-                    return false;
-                }
+                return TryResolveActiveView(doc, policy, out view, out rejection, out failure);
+            }
+
+            rejection = ViewEligibility.Evaluate(policy, ViewFactsOf(view));
+            return rejection == ViewRejection.None;
+        }
+
+        /// <summary>
+        /// Resolves the active view and judges it under <paramref name="policy"/>.
+        /// Reads no parameter, so it serves a command whose schema declares no
+        /// <c>view_id</c>. When there is no active view, <paramref name="failure"/>
+        /// names why (<see cref="ViewRejectionKind.NoActiveView"/>) with the message;
+        /// when the policy refuses the view, <paramref name="rejection"/> names the
+        /// reason and <paramref name="view"/> holds the refused view.
+        /// </summary>
+        public static bool TryResolveActiveView(
+            Document doc,
+            ViewPolicy policy,
+            out View? view,
+            out ViewRejection rejection,
+            out (ViewRejectionKind Kind, string Message)? failure)
+        {
+            view = doc.ActiveView;
+            rejection = ViewRejection.None;
+            failure = null;
+
+            if (view is null)
+            {
+                failure = (ViewRejectionKind.NoActiveView, "No active view.");
+                return false;
             }
 
             rejection = ViewEligibility.Evaluate(policy, ViewFactsOf(view));
