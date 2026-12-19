@@ -66,6 +66,7 @@ namespace RevitCliBridge.Host
 
                 var title = new StringBuilder(256);
                 GetWindowText(hwnd, title, title.Capacity);
+                if (IsOwnedBySettingsWindow(hwnd, title)) return true;
                 var texts = new List<string>();
                 var buttons = new List<string>();
                 ReadChildren(hwnd, texts, buttons, budget);
@@ -138,6 +139,16 @@ namespace RevitCliBridge.Host
             }, IntPtr.Zero);
             _mainWindow = best;
             return best;
+        }
+
+        private static bool IsOwnedBySettingsWindow(IntPtr hwnd, StringBuilder title)
+        {
+            if (title.ToString().StartsWith(HostMonitor.SettingsWindowTitlePrefix, StringComparison.OrdinalIgnoreCase)) return true;
+            var owner = GetWindow(hwnd, GW_OWNER);
+            if (owner == IntPtr.Zero) return false;
+            var ownerTitle = new StringBuilder(256);
+            GetWindowText(owner, ownerTitle, ownerTitle.Capacity);
+            return ownerTitle.ToString().StartsWith(HostMonitor.SettingsWindowTitlePrefix, StringComparison.OrdinalIgnoreCase);
         }
 
         private static void ReadChildren(IntPtr parent, List<string> texts, List<string> buttons, Stopwatch budget)

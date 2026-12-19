@@ -82,7 +82,8 @@ namespace RevitCliBridge.Tests
 
             Assert.Equal(HostUiState.WaitingForUser, state.UiState);
             Assert.Equal(0, state.Dialog!.Hwnd);
-            Assert.True(HostMonitor.IsNeverADialog("HwndWrapper", "Revit CLI Bridge"));
+            Assert.True(HostMonitor.IsNeverADialog("HwndWrapper", "Revit CLI Bridge v2019.1.11.0"));
+            Assert.False(HostMonitor.IsNeverADialog("#32770", "Revit CLI Bridge - Revit"));
             Assert.False(HostMonitor.IsNeverADialog("#32770", "Revit"));
         }
 

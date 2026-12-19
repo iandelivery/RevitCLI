@@ -122,14 +122,21 @@ namespace RevitCliBridge.Host
         }
 
         /// <summary>
+        /// The title prefix of the bridge's settings window. Revit prefixes
+        /// a task dialog it raises with the add-in's name, so a dialog is
+        /// "Revit CLI Bridge - &lt;caption&gt;" and must not match this.
+        /// </summary>
+        public const string SettingsWindowTitlePrefix = "Revit CLI Bridge v";
+
+        /// <summary>
         /// Windows that are never the dialog: Revit's progress windows,
-        /// tooltips and the bridge's own windows.
+        /// tooltips and the bridge's own settings window.
         /// </summary>
         public static bool IsNeverADialog(string className, string title)
         {
             var text = title ?? string.Empty;
             return text.IndexOf("progress", StringComparison.OrdinalIgnoreCase) >= 0
-                || text.IndexOf("revit cli bridge", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.StartsWith(SettingsWindowTitlePrefix, StringComparison.OrdinalIgnoreCase)
                 || className == "tooltips_class32";
         }
 
