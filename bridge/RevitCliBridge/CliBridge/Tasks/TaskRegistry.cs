@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Dialogs;
 using RevitCliBridge.Models;
 
 namespace RevitCliBridge.Tasks
@@ -152,6 +153,34 @@ namespace RevitCliBridge.Tasks
         public static bool SetRunning(string taskId)
         {
             return Tasks.TryGetValue(taskId, out var task) && TaskStateMachine.SetRunning(task);
+        }
+
+        /// <summary>
+        /// Answers the dialog hold of a task from any thread. The UI
+        /// thread applies the code when the hold's frame leaves.
+        /// </summary>
+        public static DialogHold.AnswerOutcome Answer(string taskId, string? button) => DialogHold.Answer(taskId, button);
+
+        /// <summary>
+        /// The task parked on a person, or null.
+        /// </summary>
+        public static string? WaitingTaskId()
+        {
+            foreach (var kvp in Tasks)
+            {
+                if (kvp.Value.Status == CliTaskStatus.WaitingForUser) return kvp.Value.TaskId;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Resumes a task parked on a person once its dialog is gone.
+        /// Returns false when the task is missing or not waiting.
+        /// </summary>
+        public static bool ResumeWaiting(string taskId)
+        {
+            if (!Tasks.TryGetValue(taskId, out var task)) return false;
+            return task.Status == CliTaskStatus.WaitingForUser && TaskStateMachine.SetRunning(task);
         }
 
         public static void SetProgress(string taskId, int progress, string? message = null)

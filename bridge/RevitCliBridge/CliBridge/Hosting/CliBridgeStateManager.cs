@@ -3,12 +3,14 @@ using RevitCliBridge.Abstractions;
 using RevitCliBridge.Models;
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using RevitCliBridge.Tasks;
 using RevitCliBridge.Transport;
 using RevitCliBridge.Discovery;
+using RevitCliBridge.Dialogs;
 using RevitCliBridge.Host;
 
 namespace RevitCliBridge.Hosting
@@ -29,6 +31,7 @@ namespace RevitCliBridge.Hosting
         private static UIApplication? _uiApp;
         private static ConfigReloadCoordinator? _configReload;
         private static HostMonitor? _hostMonitor;
+        private static DialogGate? _dialogGate;
 
         /// <summary>
         /// Get if CLI Bridge is enabled.
@@ -66,6 +69,12 @@ namespace RevitCliBridge.Hosting
         /// stopped. It owns the published host state.
         /// </summary>
         public static HostMonitor? HostMonitor => _hostMonitor;
+
+        /// <summary>
+        /// The dialog gate of the running bridge, or null while it is
+        /// stopped. BridgeApp forwards every DialogBoxShowing to it.
+        /// </summary>
+        public static DialogGate? DialogGate => _dialogGate;
 
         /// <summary>
         /// Store the UIApplication reference for use by endpoints that need
@@ -196,7 +205,23 @@ namespace RevitCliBridge.Hosting
 
                 var probe = new HostProbe((uint)pid);
                 _hostMonitor = new HostMonitor(probe.Tick, HostFacts, () => CliBridgeConfigLoader.Config.HangThresholdSeconds);
+                _hostMonitor.DialogGone += OnDialogGone;
                 _hostMonitor.Start();
+
+                DialogLadder.Active = new DialogLadder(CurrentRules, () => TimeSpan.FromSeconds(CliBridgeConfigLoader.Config.DialogWaitSeconds));
+                _dialogGate = new DialogGate(DialogLadder.Active);
+                _dialogGate.HoldOpened = taskId =>
+                {
+                    TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(taskId));
+                    _hostMonitor?.SetHold(true);
+                };
+                _dialogGate.HoldClosed = (taskId, code) =>
+                {
+                    _hostMonitor?.SetHold(false);
+                    if (code == 0) return;
+                    _hostMonitor?.ClearDialog();
+                    TaskRegistry.SetRunning(taskId);
+                };
 
                 var pluginDir = System.IO.Path.Combine(
                     System.IO.Path.GetDirectoryName(typeof(CliBridgeStateManager).Assembly.Location) ?? "",
@@ -233,6 +258,32 @@ namespace RevitCliBridge.Hosting
 
         private static HostTaskFacts HostFacts() =>
             new(TaskRegistry.ActiveTaskId(), TaskRegistry.PendingCount());
+
+        private static DateTime _rulesStamp = DateTime.MinValue;
+        private static DialogRules _rules = DialogRules.Empty;
+
+        /// <summary>
+        /// The user's dialog rules, read again whenever the file changed.
+        /// Called on the UI thread only.
+        /// </summary>
+        private static DialogRules CurrentRules()
+        {
+            var path = System.IO.Path.Combine(CliDataDirectory.Resolve(), "dialog_rules.json");
+            var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+            if (stamp != _rulesStamp)
+            {
+                _rulesStamp = stamp;
+                _rules = DialogRules.Load(path);
+                CliLogger.Info("dialog_rules_loaded", ("path", "dialog_rules.json"), ("count", _rules.Rules.Count));
+            }
+            return _rules;
+        }
+
+        private static void OnDialogGone()
+        {
+            var waiting = TaskRegistry.WaitingTaskId();
+            if (waiting is not null) TaskRegistry.ResumeWaiting(waiting);
+        }
 
         private static void PurgeFailureJournal()
         {
@@ -296,6 +347,8 @@ namespace RevitCliBridge.Hosting
 
             if (disposed)
             {
+                DialogLadder.Active = null;
+                _dialogGate = null;
                 _hostMonitor?.Stop();
                 _hostMonitor = null;
                 InstanceRegistry.Unregister();

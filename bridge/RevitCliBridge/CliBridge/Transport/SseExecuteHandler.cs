@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Dialogs;
 using RevitCliBridge.Host;
 using RevitCliBridge.Models;
 using System;
@@ -72,6 +73,14 @@ namespace RevitCliBridge.Transport
                 response.StatusCode = 400;
                 await HttpIo.WriteJsonResponseAsync(response,
                     CommandResponse.Error(input.TaskId, timeoutError));
+                return;
+            }
+
+            if (DialogButtonTable.RequestError(input.DialogAnswers, input.DialogWaitSeconds) is string dialogError)
+            {
+                response.StatusCode = 400;
+                await HttpIo.WriteJsonResponseAsync(response,
+                    CommandResponse.Error(input.TaskId, dialogError));
                 return;
             }
 
@@ -163,7 +172,9 @@ namespace RevitCliBridge.Transport
                 DryRun = input.DryRun,
                 RequestId = requestId,
                 Units = input.Units,
-                ExpectedDocument = input.ExpectedDocument
+                ExpectedDocument = input.ExpectedDocument,
+                DialogAnswers = input.DialogAnswers,
+                DialogWaitSeconds = input.DialogWaitSeconds
             };
             TaskRegistry.CommandQueue.Enqueue(queuedCommand);
             TaskRegistry.RevitEvent?.Raise();

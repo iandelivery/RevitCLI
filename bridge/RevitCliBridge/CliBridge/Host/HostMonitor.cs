@@ -99,6 +99,34 @@ namespace RevitCliBridge.Host
         /// </summary>
         public long MainWindowHandle { get; private set; }
 
+        /// <summary>
+        /// Raised on the monitor's thread when a dialog that was there is
+        /// gone, so a task parked on that dialog can resume.
+        /// </summary>
+        public event Action? DialogGone;
+
+        private volatile bool _holdOpen;
+
+        /// <summary>
+        /// Tells the monitor that the ladder holds a dialog on the UI
+        /// thread. While a hold is open the dialog has no window yet, so
+        /// the monitor keeps it instead of clearing it after the event's
+        /// grace ticks.
+        /// </summary>
+        public void SetHold(bool open) => _holdOpen = open;
+
+        /// <summary>
+        /// Forgets the dialog at once, for a hold that ended with an
+        /// answer so no window ever comes.
+        /// </summary>
+        public void ClearDialog()
+        {
+            lock (_gate)
+            {
+                _dialog.Clear();
+            }
+        }
+
         public bool IsRunning => _thread is { IsAlive: true };
 
         /// <param name="probe">Reads the windows; runs on the monitor's thread.</param>
@@ -171,7 +199,9 @@ namespace RevitCliBridge.Host
             {
                 try
                 {
+                    bool hadDialog = Snapshot?.Dialog is not null;
                     Tick(_probe(), DateTimeOffset.UtcNow);
+                    if (hadDialog && Snapshot is { Dialog: null }) DialogGone?.Invoke();
                 }
                 catch (Exception ex)
                 {
@@ -213,6 +243,7 @@ namespace RevitCliBridge.Host
                 var before = _dialog.Current?.Hwnd ?? 0;
                 var dialog = _dialog.OnProbe(modal ? DialogWindows(result) : Array.Empty<WindowSighting>(), facts.ActiveTask);
                 if (modal && dialog is null) dialog = _dialog.OnUnreadable(facts.ActiveTask);
+                if (dialog is null && _holdOpen) dialog = _dialog.OnUnreadable(facts.ActiveTask);
                 if (dialog is not null && dialog.Hwnd != 0 && dialog.Hwnd != before)
                 {
                     CliLogger.Info("host_dialog_seen",
