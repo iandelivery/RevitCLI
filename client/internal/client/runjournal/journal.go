@@ -36,6 +36,7 @@ type Step struct {
 	BridgeInstanceID string          `json:"bridge_instance_id,omitempty"`
 	Disposition      string          `json:"disposition,omitempty"`
 	ResendRequestID  string          `json:"resend_request_id,omitempty"`
+	ResendOf         int             `json:"resend_of,omitempty"`
 }
 
 // The dispositions a resume plan gives a step.
@@ -217,8 +218,14 @@ type Plan struct {
 // does not know is Found false.
 func PlanResume(steps []Step, bridgeInstanceID string, live func(Step) (Live, error), newID func() string) (Plan, error) {
 	plan := Plan{Exit: nextaction.ExitSuccess}
+	superseded := map[int]bool{}
 	for _, s := range steps {
-		if !IsOpen(s) {
+		if s.ResendOf > 0 {
+			superseded[s.ResendOf] = true
+		}
+	}
+	for _, s := range steps {
+		if !IsOpen(s) || superseded[s.Step] {
 			s.Disposition = DispositionDone
 			plan.Steps = append(plan.Steps, s)
 			continue

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,8 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"revit-cli/internal/abstractions"
+	"revit-cli/internal/client"
 	"revit-cli/internal/client/auth"
 	"revit-cli/internal/client/discovery"
+	"revit-cli/internal/client/fingerprint"
+	"revit-cli/internal/client/runjournal"
 )
 
 func newRejectedFetcher(t *testing.T) (*discovery.SchemaFetcher, string, func()) {
@@ -175,5 +180,114 @@ func TestParseGlobalOptions_UnitsRepeatable(t *testing.T) {
 	inline := parseGlobalOptions([]string{"--units=length=ft", "get_units"})
 	if len(inline.units) != 1 || inline.units[0] != "length=ft" {
 		t.Fatalf("inline units = %v", inline.units)
+	}
+}
+
+func TestParseGlobalOptions_FingerprintAndRun(t *testing.T) {
+	opts := parseGlobalOptions([]string{"--fingerprint", " step-1 ", "--run", "demo-run", "create_wall", "--start-x", "0"})
+	if opts.fingerprint != "step-1" || opts.runID != "demo-run" {
+		t.Fatalf("fingerprint/run = %q/%q", opts.fingerprint, opts.runID)
+	}
+	inline := parseGlobalOptions([]string{"--fingerprint=key", "--run=run_2", "get_elements"})
+	if inline.fingerprint != "key" || inline.runID != "run_2" {
+		t.Fatalf("inline fingerprint/run = %q/%q", inline.fingerprint, inline.runID)
+	}
+	name, rest := abstractions.FirstPositional([]string{"--run", "demo-run", "--fingerprint", "k", "next", "--task", "t1"})
+	if name != "next" || len(rest) != 2 || rest[1] != "t1" {
+		t.Fatalf("FirstPositional with the new flags = %q %v", name, rest)
+	}
+
+	if err := contractFlagError(opts); err != nil {
+		t.Fatalf("valid flags refused: %v", err)
+	}
+	if err := contractFlagError(globalOptions{fingerprint: "k", requestID: "r1"}); err == nil {
+		t.Fatal("--fingerprint beside --request-id accepted")
+	}
+	if err := contractFlagError(globalOptions{runID: "../x"}); err == nil {
+		t.Fatal("a run id that escapes the runs directory accepted")
+	}
+}
+
+func TestRequestIDFor(t *testing.T) {
+	ctx := context.Background()
+	if id, err := requestIDFor(ctx, globalOptions{}, "ping", nil); err != nil || len(id) != 8 {
+		t.Fatalf("random id = %q, %v", id, err)
+	}
+	if id, _ := requestIDFor(ctx, globalOptions{requestID: "req-7"}, "ping", nil); id != "req-7" {
+		t.Fatalf("--request-id id = %q", id)
+	}
+	params := map[string]interface{}{"start_x": 0}
+	id, err := requestIDFor(ctx, globalOptions{fingerprint: "step-1"}, "create_wall", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := fingerprint.Derive("step-1", "create_wall", params)
+	if id != want {
+		t.Fatalf("fingerprint id = %q, want %q", id, want)
+	}
+	withCtx := context.WithValue(ctx, client.RequestIDKey{}, "fresh01")
+	if id, _ := requestIDFor(withCtx, globalOptions{requestID: "req-7", fingerprint: "k"}, "create_wall", params); id != "fresh01" {
+		t.Fatalf("a resend must carry its own id, got %q", id)
+	}
+	if _, err := requestIDFor(ctx, globalOptions{fingerprint: "k"}, "ping", make(chan int)); err == nil {
+		t.Fatal("an unserializable parameter was accepted")
+	}
+}
+
+func TestIsWriteFollowsTheSchema(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	auth.SetCacheDir("")
+	t.Cleanup(func() { auth.SetCacheDir("") })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/commands/get_elements":
+			_, _ = w.Write([]byte(`{"name":"get_elements","read_only":true}`))
+		case "/api/commands/create_wall":
+			_, _ = w.Write([]byte(`{"name":"create_wall","read_only":false}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	fetcher := discovery.NewSchemaFetcher(srv.URL, srv.Client())
+
+	if isWrite(fetcher, "get_elements") {
+		t.Fatal("a read-only command counted as a write")
+	}
+	if !isWrite(fetcher, "create_wall") {
+		t.Fatal("a write counted as a read")
+	}
+	if !isWrite(fetcher, "unknown_command") {
+		t.Fatal("a command the schema does not describe must count as a write")
+	}
+}
+
+func TestJournalStepRecordsWhatTheBridgeReported(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	sse := client.NewSseClient("http://localhost:1")
+	sse.LastTaskID = "t1"
+	sse.LastStatus = "timeout"
+	sse.LastOutcome = "unknown"
+	sse.LastDocumentTitle = "FromReceipt.rvt"
+	ctx := context.WithValue(context.Background(), client.ResendOfKey{}, 3)
+
+	journalStep("demo", "create_wall", map[string]interface{}{"start_x": 0}, "abcd1234", 3, true, "Expected.rvt", "inst-1", "Probed.rvt", ctx, sse)
+
+	steps, err := runjournal.Read("demo")
+	if err != nil || len(steps) != 1 {
+		t.Fatalf("journal = %+v, %v", steps, err)
+	}
+	got := steps[0]
+	if got.Step != 1 || got.Command != "create_wall" || got.RequestID != "abcd1234" || got.TaskID != "t1" {
+		t.Fatalf("step = %+v", got)
+	}
+	if got.Status != "timeout" || got.Outcome != "unknown" || got.ExitCode != 3 || !got.Write || got.ResendOf != 3 {
+		t.Fatalf("step facts = %+v", got)
+	}
+	if got.DocumentTitle != "FromReceipt.rvt" || got.BridgeInstanceID != "inst-1" || got.Timestamp == "" {
+		t.Fatalf("step context = %+v", got)
+	}
+	if string(got.Parameters) != `{"start_x":0}` {
+		t.Fatalf("parameters = %s", got.Parameters)
 	}
 }

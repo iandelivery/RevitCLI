@@ -1,0 +1,221 @@
+package builtin
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"revit-cli/internal/client"
+	"revit-cli/internal/client/auth"
+	"revit-cli/internal/client/runjournal"
+)
+
+type runServer struct {
+	bridgeID string
+	tasks    map[string]string
+	hits     []string
+}
+
+func (s *runServer) start(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.hits = append(s.hits, r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/health":
+			fmt.Fprintf(w, `{"status":"ok","host":{"ui_state":"running","active_task":"t2","bridge_instance_id":%q,"dialog":null}}`, s.bridgeID)
+		case r.URL.Path == "/api/documents":
+			_, _ = w.Write([]byte(`{"documents":[{"title":"A.rvt","path":"C:\\A.rvt","is_active":true}],"active_path":"C:\\A.rvt"}`))
+		case strings.HasPrefix(r.URL.Path, "/api/task/"):
+			body, ok := s.tasks[r.URL.Path[len("/api/task/"):]]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":"Task not found."}`))
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func writeRun(t *testing.T, steps []runjournal.Step) {
+	t.Helper()
+	for _, s := range steps {
+		if _, err := runjournal.Append(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+type resumeOutput struct {
+	ExitCode        int  `json:"exit_code"`
+	BridgeRestarted bool `json:"bridge_restarted"`
+	Steps           []struct {
+		Step        int    `json:"step"`
+		Disposition string `json:"disposition"`
+		Resend      string `json:"resend_request_id"`
+	} `json:"steps"`
+	NextStep *struct {
+		Step        int    `json:"step"`
+		Command     string `json:"command"`
+		Disposition string `json:"disposition"`
+	} `json:"next_step"`
+	NextAction struct {
+		Do  string `json:"do"`
+		Run string `json:"run"`
+	} `json:"next_action"`
+}
+
+func TestRunHandler_JournalResumeAndContinue(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	auth.SetCacheDir("")
+	t.Cleanup(func() { auth.SetCacheDir("") })
+	writeRun(t, []runjournal.Step{
+		{RunID: "demo", Command: "get_elements", RequestID: "r1", TaskID: "t1", Status: "completed", ExitCode: 0},
+		{RunID: "demo", Command: "create_wall", Parameters: json.RawMessage(`{"start_x":0}`), RequestID: "r2", TaskID: "t2", Status: "running", ExitCode: 3, Write: true, DocumentTitle: "A.rvt", BridgeInstanceID: "inst-1"},
+	})
+	s := &runServer{bridgeID: "inst-1", tasks: map[string]string{
+		"t1": `{"task_id":"t1","status":"completed","outcome":"applied"}`,
+		"t2": `{"task_id":"t2","status":"running","progress":40}`,
+	}}
+	srv := s.start(t)
+	h := RunHandler{BaseURL: srv.URL, Client: srv.Client()}
+
+	code, stdout, stderr := runCommand(t, h, []string{"journal", "demo"})
+	if code != 0 || stderr != "" {
+		t.Fatalf("journal: exit code = %d, stderr = %q", code, stderr)
+	}
+	var steps []runjournal.Step
+	if err := json.Unmarshal([]byte(stdout), &steps); err != nil || len(steps) != 2 || steps[1].Command != "create_wall" {
+		t.Fatalf("journal stdout = %s", stdout)
+	}
+
+	code, stdout, stderr = runCommand(t, h, []string{"resume", "demo"})
+	if code != 3 {
+		t.Fatalf("resume: exit code = %d, stderr = %q", code, stderr)
+	}
+	var out resumeOutput
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatalf("resume stdout = %s", stdout)
+	}
+	if out.ExitCode != 3 || out.BridgeRestarted {
+		t.Fatalf("resume = %+v", out)
+	}
+	if out.Steps[0].Disposition != "done" || out.Steps[1].Disposition != "open" {
+		t.Fatalf("dispositions = %+v", out.Steps)
+	}
+	if out.NextStep == nil || out.NextStep.Step != 2 || out.NextAction.Do != "wait_for_task" {
+		t.Fatalf("next = %+v / %+v", out.NextStep, out.NextAction)
+	}
+	for _, hit := range s.hits {
+		if hit != "/api/health" && hit != "/api/task/t1" && hit != "/api/task/t2" {
+			t.Fatalf("resume is read-only and asks only for the host and the open tasks; got %v", s.hits)
+		}
+	}
+
+	nothingSent := func(context.Context, string, interface{}, ...map[string]interface{}) int {
+		t.Fatal("continue with an open step must not send anything")
+		return 0
+	}
+	code, _, _ = runCommandWith(t, h, []string{"continue", "demo"}, nothingSent)
+	if code != 3 {
+		t.Fatalf("continue with an open step: exit code = %d; want 3", code)
+	}
+
+	s.bridgeID = "inst-2"
+	code, stdout, _ = runCommand(t, h, []string{"resume", "demo"})
+	out = resumeOutput{}
+	_ = json.Unmarshal([]byte(stdout), &out)
+	if code != 4 || !out.BridgeRestarted || out.Steps[1].Disposition != "lost" || out.NextAction.Do != "read_back" {
+		t.Fatalf("resume after a restart = %d %+v, want the write lost and read back", code, out)
+	}
+}
+
+func TestRunHandler_ContinueResendsWithANewRequestID(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	auth.SetCacheDir("")
+	t.Cleanup(func() { auth.SetCacheDir("") })
+	writeRun(t, []runjournal.Step{
+		{RunID: "demo", Command: "create_wall", Parameters: json.RawMessage(`{"start_x":0,"end_x":5000}`), RequestID: "r1", Status: "running", ExitCode: 2, Write: true, DocumentTitle: "A.rvt", BridgeInstanceID: "inst-1"},
+	})
+	s := &runServer{bridgeID: "inst-1"}
+	srv := s.start(t)
+	h := RunHandler{BaseURL: srv.URL, Client: srv.Client()}
+
+	var gotRequestID, gotRunID, gotDoc, gotCmd string
+	var gotResendOf int
+	fakeSend := func(ctx context.Context, cmd string, params interface{}, extra ...map[string]interface{}) int {
+		gotCmd = cmd
+		gotRequestID, _ = ctx.Value(client.RequestIDKey{}).(string)
+		gotRunID, _ = ctx.Value(client.RunIDKey{}).(string)
+		gotResendOf, _ = ctx.Value(client.ResendOfKey{}).(int)
+		for _, e := range extra {
+			if v, ok := e["expected_document"].(string); ok {
+				gotDoc = v
+			}
+		}
+		if p, ok := params.(map[string]interface{}); !ok || p["end_x"] != float64(5000) {
+			t.Errorf("resent parameters = %v", params)
+		}
+		_, err := runjournal.Append(runjournal.Step{
+			RunID: gotRunID, Command: cmd, RequestID: gotRequestID, TaskID: "t9",
+			Status: "completed", Outcome: "applied", ExitCode: 0, ResendOf: gotResendOf,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return 0
+	}
+
+	code, stdout, stderr := runCommandWith(t, h, []string{"continue", "demo"}, fakeSend)
+
+	if code != 0 {
+		t.Fatalf("continue: exit code = %d, stderr = %q, stdout = %s", code, stderr, stdout)
+	}
+	if gotCmd != "create_wall" || gotRunID != "demo" || gotResendOf != 1 || gotDoc != "A.rvt" {
+		t.Fatalf("resent %q run %q of step %d against %q", gotCmd, gotRunID, gotResendOf, gotDoc)
+	}
+	if gotRequestID == "" || gotRequestID == "r1" || len(gotRequestID) != 8 {
+		t.Fatalf("request id of the resend = %q, want a fresh one", gotRequestID)
+	}
+	steps, _ := runjournal.Read("demo")
+	if len(steps) != 2 || steps[1].ResendOf != 1 {
+		t.Fatalf("journal after the resend = %+v, want the new line to name step 1", steps)
+	}
+}
+
+func TestRunHandler_RejectsBadInput(t *testing.T) {
+	h := RunHandler{BaseURL: "http://127.0.0.1:1", Client: &http.Client{}}
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no sub", []string{"demo"}, "sub-command required"},
+		{"no id", []string{"resume"}, "run id"},
+		{"bad id", []string{"resume", "../x"}, "run id"},
+		{"unknown sub", []string{"start", "demo"}, "sub-command required"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := runCommand(t, h, tc.args)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Fatalf("exit code = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+			}
+		})
+	}
+
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	code, _, stderr := runCommand(t, h, []string{"resume", "nothing"})
+	if code != 1 || !strings.Contains(stderr, "no journal for run nothing") {
+		t.Fatalf("exit code = %d, stderr = %q", code, stderr)
+	}
+}

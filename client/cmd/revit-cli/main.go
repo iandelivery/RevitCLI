@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -19,6 +21,9 @@ import (
 	"revit-cli/internal/client/auth"
 	"revit-cli/internal/client/builtin"
 	"revit-cli/internal/client/discovery"
+	"revit-cli/internal/client/fingerprint"
+	"revit-cli/internal/client/nextaction"
+	"revit-cli/internal/client/runjournal"
 	"revit-cli/internal/instance"
 	"revit-cli/internal/models"
 
@@ -44,17 +49,19 @@ const banner = ".-./`)    ____    ,---.   .--.            _______   .---.  .---.
 var exitCode int
 
 var (
-	flagURL       string
-	flagPID       int
-	flagRevit     int
-	flagTimeout   int
-	flagNoWait    bool
-	flagRequestID string
+	flagURL         string
+	flagPID         int
+	flagRevit       int
+	flagTimeout     int
+	flagNoWait      bool
+	flagRequestID   string
+	flagFingerprint string
+	flagRun         string
 )
 
 // globalOptions carries the parsed global flags shared by every execution
 // path: connection targeting (--url/--pid/--revit) and the execution
-// contract flags (--timeout/--no-wait/--request-id).
+// contract flags (--timeout/--no-wait/--request-id/--fingerprint/--run).
 type globalOptions struct {
 	url            string
 	pid            int
@@ -62,6 +69,8 @@ type globalOptions struct {
 	timeout        int
 	noWait         bool
 	requestID      string
+	fingerprint    string
+	runID          string
 	units          []string
 	expectDocument string
 }
@@ -128,6 +137,10 @@ func parseGlobalOptions(args []string) globalOptions {
 			opts.timeout = v
 		case "--request-id":
 			opts.requestID = val
+		case "--fingerprint":
+			opts.fingerprint = strings.TrimSpace(val)
+		case "--run":
+			opts.runID = strings.TrimSpace(val)
 		case "--units":
 			opts.units = append(opts.units, val)
 		case "--expect-document":
@@ -138,7 +151,24 @@ func parseGlobalOptions(args []string) globalOptions {
 			opts.expectDocument = val
 		}
 	}
+	if err := contractFlagError(opts); err != nil {
+		fmt.Fprintln(os.Stderr, "Error: "+err.Error())
+		os.Exit(1)
+	}
 	return opts
+}
+
+// contractFlagError names the first invalid combination of the execution
+// contract flags: --fingerprint beside --request-id, or a --run id that
+// would not name a journal file.
+func contractFlagError(opts globalOptions) error {
+	if opts.fingerprint != "" && opts.requestID != "" {
+		return errors.New("--fingerprint and --request-id are mutually exclusive")
+	}
+	if opts.runID != "" && !runjournal.ValidRunID(opts.runID) {
+		return fmt.Errorf("--run needs a run id of 1 to 64 letters, digits, dots, underscores or dashes, got %q", opts.runID)
+	}
+	return nil
 }
 
 func main() {
@@ -153,8 +183,8 @@ func main() {
 
 const skillHint = "AI agent integration: run 'revit-cli skill install' to register this tool with Claude Code / Cursor / Trae / CodeBuddy."
 
-const contractHint = "Global flags: --url <url>, --pid <pid>, --revit <version>, --timeout <seconds>, --no-wait, --request-id <id>, --units <project|kind=unit>, --expect-document <title or full path>\n" +
-	"Exit codes: 0 success, 1 usage error, 2 bridge unreachable or auth rejected, 3 timed out, 4 command failed"
+const contractHint = "Global flags: --url <url>, --pid <pid>, --revit <version>, --timeout <seconds>, --no-wait, --request-id <id>, --fingerprint <key>, --run <id>, --units <project|kind=unit>, --expect-document <title or full path>\n" +
+	"Exit codes: 0 success, 1 usage error, 2 bridge unreachable or auth rejected, 3 timed out and the command still runs, 4 command failed, rolled back or an unknown write, 5 waiting for a human, 6 not started (resend with a new request id), 7 host unresponsive"
 
 func newRootCmd() *cobra.Command {
 	longDesc := fmt.Sprintf("%s\n\nRevit CLI Client (Go) v%s\nCommand-line tool for AI agents to drive Autodesk Revit.\nDeveloped by %s.\n\n%s\n\n%s",
@@ -194,6 +224,8 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().IntVar(&flagTimeout, "timeout", 0, "Per-command timeout in seconds. Without it the bridge applies its default_timeout_seconds (180 unless configured). Cannot stop a running command; read late_outcome before you resend")
 	root.PersistentFlags().BoolVar(&flagNoWait, "no-wait", false, "Submit the command and return the task ID immediately")
 	root.PersistentFlags().StringVar(&flagRequestID, "request-id", "", "Stable request ID; the bridge deduplicates retries that reuse it")
+	root.PersistentFlags().StringVar(&flagFingerprint, "fingerprint", "", "Derive the request ID from this key, the command and its parameters, so a re-run replays the bridge's task. Conflicts with --request-id")
+	root.PersistentFlags().StringVar(&flagRun, "run", "", "Journal every execute of this run to <data dir>/runs/<id>.jsonl; revit-cli run resume|continue <id> reads it")
 
 	registerBuiltinCmds(root)
 	return root
@@ -251,21 +283,117 @@ func makeSend(baseURL string, opts globalOptions) abstractions.SendCommandFunc {
 	sseClient.TimeoutSeconds = opts.timeout
 	sseClient.DefaultTimeoutSeconds = instance.DefaultTimeoutFor(baseURL)
 	sseClient.NoWait = opts.noWait
-	if opts.requestID != "" {
-		sseClient.RequestID = opts.requestID
-	} else {
-		sseClient.RequestID = generateRequestID()
-	}
 	units := parseUnitsSpec(opts.units)
+	fetcher := discovery.NewSchemaFetcher(baseURL, &http.Client{Timeout: 0})
 	return abstractions.SendCommandFunc(func(ctx context.Context, cmd string, params interface{}, extra ...map[string]interface{}) int {
 		if units != nil {
 			extra = append(extra, map[string]interface{}{"units": units})
 		}
-		if opts.expectDocument != "" {
-			extra = append(extra, map[string]interface{}{"expected_document": opts.expectDocument})
+		expectDocument := opts.expectDocument
+		if expectDocument != "" {
+			extra = append(extra, map[string]interface{}{"expected_document": expectDocument})
 		}
-		return sseClient.Execute(ctx, cmd, params, extra...)
+		for _, e := range extra {
+			if v, ok := e["expected_document"].(string); ok && v != "" {
+				expectDocument = v
+			}
+		}
+		requestID, err := requestIDFor(ctx, opts, cmd, params)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error: "+err.Error())
+			return client.ExitUsage
+		}
+		sseClient.RequestID = requestID
+		runID := opts.runID
+		if v, ok := ctx.Value(client.RunIDKey{}).(string); ok && v != "" {
+			runID = v
+		}
+		write := isWrite(fetcher, cmd)
+		var bridgeInstanceID, documentTitle string
+		if runID != "" {
+			probeCtx, cancel := context.WithTimeout(ctx, runProbeTimeout)
+			bridgeInstanceID, documentTitle = probeRun(probeCtx, baseURL)
+			cancel()
+		}
+		exit := sseClient.Execute(ctx, cmd, params, extra...)
+		if runID != "" {
+			journalStep(runID, cmd, params, requestID, exit, write, expectDocument, bridgeInstanceID, documentTitle, ctx, sseClient)
+		}
+		facts := nextaction.Facts{TaskID: sseClient.LastTaskID, TaskOutcome: sseClient.LastOutcome, ErrorCode: sseClient.LastErrorCode, Write: write}
+		if action, ok := nextaction.Hint(exit, facts); ok {
+			fmt.Fprintln(os.Stderr, nextaction.HintLine(action))
+		}
+		return exit
 	})
+}
+
+const runProbeTimeout = 5 * time.Second
+
+// requestIDFor picks the X-Request-Id of one execute: the step's own id
+// when a run resends it, else --request-id, else the id --fingerprint
+// derives, else a fresh random id.
+func requestIDFor(ctx context.Context, opts globalOptions, cmd string, params interface{}) (string, error) {
+	if v, ok := ctx.Value(client.RequestIDKey{}).(string); ok && v != "" {
+		return v, nil
+	}
+	if opts.requestID != "" {
+		return opts.requestID, nil
+	}
+	if opts.fingerprint != "" {
+		return fingerprint.Derive(opts.fingerprint, cmd, params)
+	}
+	return generateRequestID(), nil
+}
+
+// isWrite reports whether a command changes the model. A command the
+// schema does not describe counts as a write, so an unknown outcome is
+// read back rather than resent.
+func isWrite(fetcher *discovery.SchemaFetcher, cmd string) bool {
+	def := fetcher.FetchCommand(cmd)
+	return def == nil || !def.ReadOnly
+}
+
+// probeRun reads the bridge instance and the active document before a
+// journaled execute, so the step line names the model it ran against.
+func probeRun(ctx context.Context, baseURL string) (bridgeInstanceID, documentTitle string) {
+	httpClient := &http.Client{Timeout: runProbeTimeout}
+	if host, err := client.FetchHost(ctx, httpClient, baseURL); err == nil {
+		bridgeInstanceID = host.BridgeInstanceID
+	}
+	return bridgeInstanceID, client.FetchDocumentTitle(ctx, httpClient, baseURL)
+}
+
+func journalStep(runID, cmd string, params interface{}, requestID string, exit int, write bool, expectDocument, bridgeInstanceID, documentTitle string, ctx context.Context, sseClient *client.SseClient) {
+	step := runjournal.Step{
+		RunID:            runID,
+		Command:          cmd,
+		RequestID:        requestID,
+		TaskID:           sseClient.LastTaskID,
+		Status:           sseClient.LastStatus,
+		Outcome:          sseClient.LastOutcome,
+		ExitCode:         exit,
+		Write:            write,
+		DocumentTitle:    firstNonEmpty(sseClient.LastDocumentTitle, documentTitle, expectDocument),
+		BridgeInstanceID: bridgeInstanceID,
+	}
+	if params != nil {
+		step.Parameters, _ = json.Marshal(params)
+	}
+	if n, ok := ctx.Value(client.ResendOfKey{}).(int); ok {
+		step.ResendOf = n
+	}
+	if _, err := runjournal.Append(step); err != nil {
+		fmt.Fprintf(os.Stderr, "Cannot journal the step to run %s: %v\n", runID, err)
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func generateRequestID() string {
@@ -435,11 +563,47 @@ func registerBuiltinCmds(root *cobra.Command) {
 	))
 
 	root.AddCommand(newBuiltinCmd(
-		"task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json]", "Query task status",
-		[]string{"revit-cli task", "revit-cli task -ti abc123 --wait 30", "revit-cli task --request-id req-7", "revit-cli task -ti abc123 --json"},
+		"task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json] | task answer <id> --button <b>", "Query task status or answer a held dialog",
+		[]string{"revit-cli task", "revit-cli task -ti abc123 --wait 30", "revit-cli task --request-id req-7", "revit-cli task -ti abc123 --json", "revit-cli task answer abc123 --button close"},
 		true,
 		func(baseURL string, httpClient *http.Client) abstractions.CliCommand {
 			return builtin.TaskHandler{BaseURL: baseURL, Client: httpClient}
+		},
+	))
+
+	root.AddCommand(newBuiltinCmd(
+		"next [--task <id> | --request-id <id>]", "Name the one next action for the host or a task, with its exit code",
+		[]string{"revit-cli next", "revit-cli next --task abc123", "revit-cli next --request-id 5b2f8d41"},
+		false,
+		func(_ string, _ *http.Client) abstractions.CliCommand {
+			return builtin.NextHandler{}
+		},
+	))
+
+	root.AddCommand(newBuiltinCmd(
+		"decide <id> <choice> [--note <text>] [--grant once|task] [--token]", "Answer a pending decision",
+		[]string{`revit-cli decide d_3f9c allow_once`, `revit-cli decide d_3f9c decline --note "Not this model"`, "revit-cli decide d_3f9c allow_for_task --grant task"},
+		true,
+		func(baseURL string, httpClient *http.Client) abstractions.CliCommand {
+			return builtin.DecideHandler{BaseURL: baseURL, Client: httpClient}
+		},
+	))
+
+	root.AddCommand(newBuiltinCmd(
+		"wait --human [--wait <seconds>]", "Wait for the first decision a person owes",
+		[]string{"revit-cli wait --human", "revit-cli wait --human --wait 60"},
+		true,
+		func(baseURL string, httpClient *http.Client) abstractions.CliCommand {
+			return builtin.WaitHandler{BaseURL: baseURL, Client: httpClient}
+		},
+	))
+
+	root.AddCommand(newBuiltinCmd(
+		"run <journal|resume|continue> <run_id>", "Read a run journal, plan its resume, or continue it",
+		[]string{"revit-cli run journal demo-run", "revit-cli run resume demo-run", "revit-cli run continue demo-run"},
+		true,
+		func(baseURL string, httpClient *http.Client) abstractions.CliCommand {
+			return builtin.RunHandler{BaseURL: baseURL, Client: httpClient}
 		},
 	))
 

@@ -56,7 +56,36 @@ type SseClient struct {
 	// RequestID is sent as X-Request-Id. The bridge deduplicates retries
 	// that reuse the same value instead of running the command twice.
 	RequestID string
+
+	// LastTaskID is the task the bridge accepted for the last Execute.
+	LastTaskID string
+	// LastStatus and LastOutcome are what the bridge last reported for
+	// that task: pending, running, waiting_for_user, completed, failed,
+	// timeout or lost, and applied, rolled_back, not_started or unknown.
+	LastStatus  string
+	LastOutcome string
+	// LastErrorCode is the error code the result carried, such as
+	// host_waiting_for_user or document_mismatch.
+	LastErrorCode string
+	// LastReceiptPresent and LastReceiptEmpty describe the receipt of a
+	// write once the task ended.
+	LastReceiptPresent bool
+	LastReceiptEmpty   bool
+	// LastDocumentTitle is the document the receipt named.
+	LastDocumentTitle string
 }
+
+// RequestIDKey carries the request id of one execute in a context, so a
+// caller that resends several steps through one send function gives each
+// its own X-Request-Id.
+type RequestIDKey struct{}
+
+// RunIDKey carries the run whose journal receives the execute's step.
+type RunIDKey struct{}
+
+// ResendOfKey carries the step number a resend replaces, so the journal
+// line of the resend names the open step it closes.
+type ResendOfKey struct{}
 
 // NewSseClient creates a new SSE client targeting the given base URL.
 func NewSseClient(baseURL string) *SseClient {
@@ -64,6 +93,51 @@ func NewSseClient(baseURL string) *SseClient {
 		httpClient: &http.Client{Timeout: 0},
 		baseURL:    baseURL,
 	}
+}
+
+// recordTask keeps what the bridge last reported for a task: the id, the
+// status once it left pending, the outcome, the error code and the
+// receipt of a write.
+func (c *SseClient) recordTask(obj map[string]interface{}) {
+	if v, ok := obj["task_id"].(string); ok && v != "" {
+		c.LastTaskID = v
+	}
+	if v, ok := obj["status"].(string); ok && v != "" && v != "pending" && v != "error" && v != "success" {
+		c.LastStatus = v
+	}
+	if v, ok := obj["outcome"].(string); ok && v != "" {
+		c.LastOutcome = v
+	}
+	if v, ok := obj["error_code"].(string); ok && v != "" {
+		c.LastErrorCode = v
+	}
+	if r, ok := obj["result"].(map[string]interface{}); ok {
+		if v, ok := r["outcome"].(string); ok && v != "" {
+			c.LastOutcome = v
+		}
+		if v, ok := r["error_code"].(string); ok && v != "" {
+			c.LastErrorCode = v
+		}
+		if receipt, ok := r["receipt"].(map[string]interface{}); ok {
+			c.recordReceipt(receipt)
+		}
+	}
+	if receipt, ok := obj["receipt"].(map[string]interface{}); ok {
+		c.recordReceipt(receipt)
+	}
+}
+
+func (c *SseClient) recordReceipt(receipt map[string]interface{}) {
+	c.LastReceiptPresent = true
+	c.LastReceiptEmpty = listEmpty(receipt["created"]) && listEmpty(receipt["deleted"]) && listEmpty(receipt["modified"])
+	if v, ok := receipt["document_title"].(string); ok {
+		c.LastDocumentTitle = v
+	}
+}
+
+func listEmpty(v interface{}) bool {
+	list, ok := v.([]interface{})
+	return !ok || len(list) == 0
 }
 
 // waitSeconds is how long the client waits for the task. It mirrors what
@@ -85,6 +159,13 @@ func (c *SseClient) waitSeconds() int {
 // callers forward bridge-level fields such as dry_run from raw JSON input.
 // Mirrors C# SseClient.ExecuteAsync.
 func (c *SseClient) Execute(ctx context.Context, command string, parameters interface{}, extraTopLevel ...map[string]interface{}) int {
+	c.LastTaskID = ""
+	c.LastStatus = ""
+	c.LastOutcome = ""
+	c.LastErrorCode = ""
+	c.LastDocumentTitle = ""
+	c.LastReceiptPresent = false
+	c.LastReceiptEmpty = false
 	exitCode, err := c.consumeSSEStream(ctx, command, parameters, extraTopLevel...)
 	if err != nil {
 		errResp := map[string]interface{}{
@@ -190,6 +271,7 @@ func (c *SseClient) handleLegacyResponse(resp *http.Response) (int, error) {
 
 	switch status, _ := obj["status"].(string); status {
 	case "pending":
+		c.recordTask(obj)
 		if taskID, ok := obj["task_id"].(string); ok {
 			if c.NoWait {
 				fmt.Printf("task_id: %s\n", taskID)
@@ -199,6 +281,7 @@ func (c *SseClient) handleLegacyResponse(resp *http.Response) (int, error) {
 			return c.pollTaskResult(context.Background(), taskID, c.waitSeconds(), 500), nil
 		}
 	case "completed", "failed", "timeout":
+		c.recordTask(obj)
 		if result, ok := obj["result"]; ok {
 			fmt.Println(formatJSON(result))
 			abstractions.PageNotice(os.Stderr, result)
@@ -301,6 +384,7 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 
 	switch eventName {
 	case "accepted":
+		c.recordTask(obj)
 		if taskID, ok := obj["task_id"].(string); ok {
 			c.lastSseTaskID = taskID
 			fmt.Fprintf(os.Stderr, "task_id: %s\n", taskID)
@@ -329,6 +413,7 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 		}
 
 	case "completed":
+		c.recordTask(obj)
 		if result, ok := obj["result"]; ok {
 			fmt.Fprintf(os.Stdout, "\n%s\n", formatJSON(result))
 			abstractions.PageNotice(os.Stderr, result)
@@ -336,6 +421,7 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 		return ExitSuccess, true
 
 	case "failed":
+		c.recordTask(obj)
 		if result, ok := obj["result"]; ok {
 			fmt.Fprintf(os.Stderr, "\n%s\n", formatJSON(result))
 		}
@@ -418,6 +504,7 @@ func (c *SseClient) pollTaskResult(ctx context.Context, taskID string, maxWaitSe
 		}
 
 		status, _ := taskObj["status"].(string)
+		c.recordTask(taskObj)
 		if status == "completed" || status == "failed" || status == "timeout" {
 			if result, ok := taskObj["result"]; ok {
 				fmt.Println(formatJSON(result))
