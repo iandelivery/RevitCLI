@@ -166,15 +166,15 @@ func inFlight(f Facts) bool {
 
 // DialogState classifies the host's dialog. A rule or a declared answer
 // that already covered it wins, then a hold the bridge keeps open for an
-// answer, then a window only the probe saw. An empty source means no
-// dialog.
-func DialogState(source, inCommand, answeredBy string) string {
+// answer, which keeps the event as its source, then a window only the
+// probe saw. An empty source means no dialog.
+func DialogState(source, answeredBy string) string {
 	switch {
 	case source == "":
 		return DialogNone
 	case answeredBy != "":
 		return DialogCovered
-	case source == "event" || inCommand != "":
+	case source == "event":
 		return DialogHoldOpen
 	}
 	return DialogForeign

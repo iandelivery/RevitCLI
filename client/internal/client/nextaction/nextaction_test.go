@@ -91,19 +91,18 @@ func TestDecideFirstRowWins(t *testing.T) {
 
 func TestDialogStatePrecedence(t *testing.T) {
 	cases := []struct {
-		source, inCommand, answeredBy string
-		want                          string
+		source, answeredBy string
+		want               string
 	}{
-		{"", "", "", DialogNone},
-		{"event", "", "", DialogHoldOpen},
-		{"probe", "doc_save", "", DialogHoldOpen},
-		{"probe", "", "", DialogForeign},
-		{"event", "doc_save", "rule", DialogCovered},
-		{"probe", "", "declared", DialogCovered},
+		{"", "", DialogNone},
+		{"event", "", DialogHoldOpen},
+		{"probe", "", DialogForeign},
+		{"event", "rule", DialogCovered},
+		{"probe", "declared", DialogCovered},
 	}
 	for _, tc := range cases {
-		if got := DialogState(tc.source, tc.inCommand, tc.answeredBy); got != tc.want {
-			t.Errorf("DialogState(%q, %q, %q) = %q, want %q", tc.source, tc.inCommand, tc.answeredBy, got, tc.want)
+		if got := DialogState(tc.source, tc.answeredBy); got != tc.want {
+			t.Errorf("DialogState(%q, %q) = %q, want %q", tc.source, tc.answeredBy, got, tc.want)
 		}
 	}
 }
