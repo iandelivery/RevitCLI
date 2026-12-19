@@ -244,10 +244,12 @@ namespace RevitCliBridge
         /// refused before a person is asked. Otherwise the decision service
         /// raises a destructive decision unless a live grant covers the
         /// task and the document, waits for the answer, and the handler
-        /// runs only when the answer allowed it and the document is still
-        /// the one the grant covers. Every refusal carries outcome
-        /// not_started and an error code. Sets <paramref name="handlerRan"/>
-        /// when the handler ran.
+        /// runs only when the answer allowed it and the document active
+        /// after the wait is still the one the decision named. That
+        /// document is read from the host again, because Revit stays
+        /// usable while a person is waited for. Every refusal carries
+        /// outcome not_started and an error code. Sets
+        /// <paramref name="handlerRan"/> when the handler ran.
         /// </summary>
         private static string AuthorizeDestructive(UIApplication app, QueuedCommand queuedCommand, IBridgeCommand handler,
             Autodesk.Revit.DB.Document? active, ref bool handlerRan)
@@ -276,9 +278,10 @@ namespace RevitCliBridge
             var (verdict, record) = decisions.AuthorizeDestructive(queuedCommand.TaskId, command, active?.Title, activeFingerprint);
             if (verdict != DecisionGate.Verdict.Allowed)
                 return DecisionGate.Refusal(queuedCommand.TaskId, command, verdict, record).ToJson();
-            if (DocumentFingerprint.Of(active?.Title, active?.PathName) != activeFingerprint)
+            var current = app.ActiveUIDocument?.Document;
+            if (DocumentFingerprint.Of(current?.Title, current?.PathName) != activeFingerprint)
                 return Refused(
-                    $"Command '{command}' was allowed for the document that was active when the decision was raised, and that document changed while the decision was pending.",
+                    $"Command '{command}' was allowed for the document that was active when the decision was raised, and the active document changed while the decision was pending.",
                     "document_mismatch");
 
             handlerRan = true;
