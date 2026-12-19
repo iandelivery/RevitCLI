@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -10,7 +11,9 @@ namespace RevitCliBridge.Host
     /// The Win32 reader behind <see cref="HostMonitor"/>. Runs on the
     /// monitor's thread. It reads windows and text and never clicks or
     /// posts anything: the only messages it sends are WM_NULL to the main
-    /// window and WM_GETTEXT to a dialog's children.
+    /// window and WM_GETTEXT to a dialog's children. A window that shows
+    /// neither text nor a button comes last among the candidates, because
+    /// Revit keeps a titled helper window on top while a dialog is up.
     /// </summary>
     public sealed class HostProbe
     {
@@ -80,7 +83,7 @@ namespace RevitCliBridge.Host
                 MainWindow = main,
                 MainWindowEnabled = IsWindowEnabled((IntPtr)main),
                 PumpAnswered = answered,
-                Windows = windows
+                Windows = windows.OrderBy(w => w.Text.Length == 0 && w.Buttons.Count == 0).ToList()
             };
         }
 
@@ -125,7 +128,7 @@ namespace RevitCliBridge.Host
                 if (text.Length == 0) return true;
                 var className = new StringBuilder(64);
                 GetClassName(child, className, className.Capacity);
-                if (className.ToString() == "Button") buttons.Add(text);
+                if (className.ToString() == "Button") buttons.Add(text.Replace("&", string.Empty));
                 else texts.Add(text);
                 return true;
             }, IntPtr.Zero);
