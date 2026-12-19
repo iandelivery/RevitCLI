@@ -182,7 +182,10 @@ first. Before `1efb29a` the command had no `CanBePrinted` check and
 zoomed whatever was active. The commit added the check, so a template
 active view now fails with "is not a graphical view". The rework still
 moves the command onto the shared resolver so that the refusal carries a
-`rejection` object like every other view refusal.
+`rejection` object like every other view refusal. It enters through
+`HandlerUtilities.TryResolveActiveView`, the half of `TryResolveView` that
+reads no `view_id`, because the command's schema declares no `view_id`
+(#247).
 
 ## The rework
 
@@ -233,11 +236,12 @@ when no id is given and judges an explicit id under the policy.
 `set_active_view` and `export_view` keep their own lookups and route
 refusals through `ViewRejected`. `set_active_view` resolves a `view_id`
 through the policy, so a template id answers a Template rejection. Its
-`view_name` path, which the schema does not declare, skips templates and
-answers a plain not-found error. `export_view` has no `view_id`. It takes a
-`view_name` or the active view. The handler also refuses a template
-active view with a Template rejection, and that is the only check on the
-active view. No caller reaches it, because Revit throws `Cannot make a
+`view_name` path skips templates and answers a plain not-found error. The
+schema declares `view_name` next to `view_id` and requires neither alone,
+so the client accepts either flag (#247). `export_view` has no `view_id`.
+It takes a `view_name` or the active view. The handler also refuses a
+template active view with a Template rejection, and that is the only check
+on the active view. No caller reaches it, because Revit throws `Cannot make a
 template view active` when a template is assigned to `ActiveView`. A
 template named in `view_name` is skipped by the lookup, so that call
 answers `View '<name>' not found in the document.` with no `rejection`
