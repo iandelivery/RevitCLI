@@ -61,6 +61,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\WriteReceiptCapture.cs" Link="Linked\WriteReceiptCapture.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Host\HostState.cs" Link="Linked\HostState.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Host\HostMonitor.cs" Link="Linked\HostMonitor.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Host\PumpProbe.cs" Link="Linked\PumpProbe.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogButtonTable.cs" Link="Linked\DialogButtonTable.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogDenyList.cs" Link="Linked\DialogDenyList.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogRules.cs" Link="Linked\DialogRules.cs" />
