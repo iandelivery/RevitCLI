@@ -21,7 +21,10 @@ namespace RevitCliBridge.Host
     /// stuck, so it would freeze this probe too. WM_NULL goes out through
     /// SendMessageCallback; the answer comes back as a callback that
     /// <see cref="Tick"/> drains with PeekMessage, and at most one probe
-    /// is in flight.
+    /// is in flight. The bookkeeping of the probe lives in one
+    /// <see cref="PumpProbe"/> per instance, because a callback meant for
+    /// a stopped monitor's thread is never delivered: a flag shared
+    /// between probes would stay set and silence every later probe.
     /// </summary>
     public sealed class HostProbe
     {
@@ -39,12 +42,9 @@ namespace RevitCliBridge.Host
         private const int MaxTextChars = 2048;
         private const int MinimizedWindowLeft = -30000;
 
-        private static readonly SendCallbackProc Answered = OnAnswered;
-        private static long _startedTicks = Stopwatch.GetTimestamp();
-        private static long _lastAnswerTicks;
-        private static int _probeInFlight;
-
         private readonly uint _processId;
+        private readonly PumpProbe _pump = new();
+        private readonly SendCallbackProc _answered;
         private long _mainWindow;
         private int _reading;
 
@@ -52,8 +52,7 @@ namespace RevitCliBridge.Host
         public HostProbe(uint processId)
         {
             _processId = processId;
-            Interlocked.Exchange(ref _startedTicks, Stopwatch.GetTimestamp());
-            Interlocked.Exchange(ref _lastAnswerTicks, 0);
+            _answered = OnAnswered;
         }
 
         public ProbeResult Tick()
@@ -64,9 +63,9 @@ namespace RevitCliBridge.Host
 
             uint uiThread = GetWindowThreadProcessId((IntPtr)main, out _);
             long lastPumpMs = SinceLastAnswer();
-            if (Interlocked.CompareExchange(ref _probeInFlight, 1, 0) == 0
-                && !SendMessageCallback((IntPtr)main, WM_NULL, IntPtr.Zero, IntPtr.Zero, Answered, UIntPtr.Zero))
-                Interlocked.Exchange(ref _probeInFlight, 0);
+            if (_pump.TrySend()
+                && !SendMessageCallback((IntPtr)main, WM_NULL, IntPtr.Zero, IntPtr.Zero, _answered, UIntPtr.Zero))
+                _pump.SendFailed();
 
             return new ProbeResult
             {
@@ -143,18 +142,13 @@ namespace RevitCliBridge.Host
             }
         }
 
-        private static long SinceLastAnswer()
+        private long SinceLastAnswer()
         {
             while (PeekMessageW(out _, IntPtr.Zero, 0, 0, PM_REMOVE)) { }
-            long last = Interlocked.Read(ref _lastAnswerTicks);
-            return (long)((Stopwatch.GetTimestamp() - (last == 0 ? _startedTicks : last)) * 1000.0 / Stopwatch.Frequency);
+            return _pump.SinceAnswerMs();
         }
 
-        private static void OnAnswered(IntPtr hWnd, uint message, UIntPtr data, IntPtr result)
-        {
-            Interlocked.Exchange(ref _lastAnswerTicks, Stopwatch.GetTimestamp());
-            Interlocked.Exchange(ref _probeInFlight, 0);
-        }
+        private void OnAnswered(IntPtr hWnd, uint message, UIntPtr data, IntPtr result) => _pump.Answered();
 
         /// <summary>
         /// A Revit task dialog is two windows: a native frame that carries
