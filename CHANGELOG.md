@@ -71,6 +71,17 @@ releases before v1.12.0 live on the
   request id and `expected_document`, and `--fingerprint <key>` derives
   the request id from the key, the command and its parameters. (#343)
 
+### Parameter schema
+
+- **Handlers read only keys their schema declares.** `export_view`
+  declares `shadow_file_type` and `export_range`; `set_active_view`
+  declares `view_name` and no longer requires `view_id` when a view name
+  is given. `undo` stops reading the undeclared `steps` alias of `count`,
+  so a raw request that sends `steps` now undoes one step, and
+  `zoom_to_fit` no longer reads a `view_id` its schema does not declare.
+  A new architecture test fails when a handler reads an undeclared key.
+  (#247)
+
 ### Commands
 
 - `doc_sync` honours `compact` and `save_local_before`, which the schema

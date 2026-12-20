@@ -35,7 +35,7 @@ namespace RevitCliBridge.Handlers.Views
             if (uiDoc is null)
                 return CommandResponse.Error(cmd.TaskId, "No active document.").ToJson();
 
-            if (!HandlerUtilities.TryResolveView(doc, parameters, ViewPolicy.AnyPrintableView,
+            if (!HandlerUtilities.TryResolveActiveView(doc, ViewPolicy.AnyPrintableView,
                     out var activeView, out var rejection, out var failure))
                 return HandlerUtilities.ViewRejected(cmd, ViewPolicy.AnyPrintableView, rejection, activeView, failure,
                     () => $"View '{activeView!.Name}' ({activeView!.ViewType}) is not a graphical view; there is nothing to zoom.").ToJson();

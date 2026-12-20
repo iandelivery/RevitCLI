@@ -19,11 +19,21 @@ namespace RevitCliBridge.Handlers.Views
             new CommandParamSchema { Name = "view_name", Type = "string", Required = false, Description = "Name of the view to export (defaults to the active view)" },
             new CommandParamSchema { Name = "output_path", Type = "string", Required = false, Description = "Output file path (defaults to temp directory)" },
             new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = new[] { "png", "bmp", "jpeg", "tiff", "targa" }, Default = "png" },
+            new CommandParamSchema
+            {
+                Name = "shadow_file_type", Type = "string", Required = false, Description = "Image format for views that show shadows",
+                EnumValues = new[] { "png", "bmp", "jpeg", "tiff", "targa" }, Default = "png"
+            },
             new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = new[] { "72", "150", "300", "600" }, Default = "300" },
             new CommandParamSchema { Name = "fit_direction", Type = "string", Required = false, Description = "Fit direction", EnumValues = new[] { "horizontal", "vertical" }, Default = "horizontal" },
             new CommandParamSchema { Name = "zoom_type", Type = "string", Required = false, Description = "Zoom type", EnumValues = new[] { "fit", "zoom" }, Default = "fit" },
             new CommandParamSchema { Name = "resolution", Type = "int", Required = false, Description = "Pixel resolution for fit-to-page mode" },
-            new CommandParamSchema { Name = "zoom_value", Type = "double", Required = false, Description = "Zoom percentage (for zoom mode)", Default = 100 }
+            new CommandParamSchema { Name = "zoom_value", Type = "double", Required = false, Description = "Zoom percentage (for zoom mode)", Default = 100 },
+            new CommandParamSchema
+            {
+                Name = "export_range", Type = "string", Required = false, Description = "Portion of the view to export: the whole view or only its visible region",
+                EnumValues = new[] { "current_view", "visible_region" }, Default = "current_view"
+            }
         };
 
         public override string[] Examples => new[]

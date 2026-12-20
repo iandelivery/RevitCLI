@@ -16,12 +16,20 @@ namespace RevitCliBridge.Handlers.Views
 
         public override CommandParamSchema[] Parameters => new[]
         {
-            new CommandParamSchema { Name = "view_id", Type = "int", Required = true, Description = "View element ID to activate" }
+            new CommandParamSchema
+            {
+                Name = "view_id", Type = "int", Required = false, Description = "View element ID to activate. Give view_id or view_name; view_id wins when both are given"
+            },
+            new CommandParamSchema
+            {
+                Name = "view_name", Type = "string", Required = false, Description = "Name of the view to activate. A name that several views share is refused; use view_id instead"
+            }
         };
 
         public override string[] Examples => new[]
         {
-            "{ \"command\": \"set_active_view\", \"parameters\": { \"view_id\": 12345 } }"
+            "{ \"command\": \"set_active_view\", \"parameters\": { \"view_id\": 12345 } }",
+            "{ \"command\": \"set_active_view\", \"parameters\": { \"view_name\": \"Level 1 - Floor Plan\" } }"
         };
 
         protected override string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd)

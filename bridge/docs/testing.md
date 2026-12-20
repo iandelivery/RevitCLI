@@ -124,6 +124,16 @@ handler is gone fails too, so the list cannot go stale. Unclassified
 writes are not refused at runtime, because that would block every new
 command until classified.
 
+`DeclaredParameterReadsTests` holds the parameter-read rule: every concrete
+handler declares, in `Parameters`, each key it reads from its `parameters`
+dictionary, whether it reads the key itself, hands the dictionary to a
+helper that reads it, or binds a `[Param]` POCO with `TryBind`. The client
+rejects a flag the schema does not declare, so an undeclared read is a
+switch no CLI caller can reach (#247). The test follows the compiled IL
+with Mono.Cecil. It also fails on a key a handler computes at run time and
+on a `Parameters` getter it cannot read. A second test keeps the sweep
+honest with a floor on the handlers and read sites it must find.
+
 ## Coverage strategy
 
 The 80% coverage target applies to **critical pure-logic components** — the
