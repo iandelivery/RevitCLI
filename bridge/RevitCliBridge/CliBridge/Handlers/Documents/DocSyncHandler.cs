@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using System;
 using System.Collections.Generic;
 
@@ -15,7 +16,7 @@ namespace RevitCliBridge.Handlers.Documents
         public override CommandParamSchema[] Parameters => new[]
         {
             new CommandParamSchema { Name = "comment", Type = "string", Required = false, Description = "Synchronize comment" },
-            new CommandParamSchema { Name = "compact", Type = "bool", Required = false, Description = "Compact the central model" },
+            new CommandParamSchema { Name = "compact", Type = "bool", Required = false, Description = "Compact the central model", Default = false },
             new CommandParamSchema { Name = "save_local_before", Type = "bool", Required = false, Description = "Save local file before synchronizing", Default = true },
             new CommandParamSchema { Name = "save_local_after", Type = "bool", Required = false, Description = "Save local file after synchronizing", Default = true },
             new CommandParamSchema { Name = "relinquish", Type = "bool", Required = false, Description = "Relinquish borrowed elements after sync" },
@@ -54,6 +55,8 @@ namespace RevitCliBridge.Handlers.Documents
                 catch { }
             }
 
+            var requested = DocSyncOptions.FromParameters(parameters);
+
             try
             {
                 var transactOptions = new TransactWithCentralOptions();
@@ -62,6 +65,8 @@ namespace RevitCliBridge.Handlers.Documents
 
                 var syncOptions = new SynchronizeWithCentralOptions();
                 syncOptions.SaveLocalAfter = saveLocal;
+                syncOptions.SaveLocalBefore = requested.SaveLocalBefore;
+                syncOptions.Compact = requested.Compact;
 
                 if (comment is not null)
                     syncOptions.Comment = comment;
@@ -86,7 +91,10 @@ namespace RevitCliBridge.Handlers.Documents
                     is_modified = doc.IsModified,
                     comment = comment ?? "",
                     relinquished = relinquish,
-                    saved_local = saveLocal
+                    saved_local = saveLocal,
+                    saved_local_before = requested.SaveLocalBefore,
+                    saved_local_after = saveLocal,
+                    compacted = requested.Compact
                 };
 
                 return CommandResponse.Success(cmd.TaskId, data, "Synchronized with central successfully.").ToJson();

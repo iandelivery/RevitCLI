@@ -165,6 +165,29 @@ way Revit's `LinkElementId` does. Linked documents are read-only, so modify
 commands cannot target them, and a `link` value that names an unloaded link
 returns an error naming that link.
 
+## Synchronize with Central
+
+`doc_sync` saves the active workshared document to central. Three of its
+parameters say what that save writes:
+
+- `compact` (default `false`) compacts the central model during the save to
+  central. It reduces the size of the central model and may make the save
+  take longer.
+- `save_local_before` (default `true`) saves the local file before the first
+  reload latest, when the local file has unsaved changes.
+- `save_local_after` (default `true`) saves the local file after the save to
+  central.
+
+Revit ignores both save-local flags when the document open in the session is
+the central model itself. `GET /api/commands` lists the other `doc_sync`
+parameters, `comment`, `relinquish` and `wait_for_lock`.
+
+The response reports the flags that were set on the sync request: `compacted`,
+`saved_local_before`, `saved_local_after` and `relinquished`. `saved_local` is
+the older name of `saved_local_after` and keeps its value. These fields echo
+the request, so `saved_local_before` reads `true` even when the open document
+is the central and Revit skipped the save.
+
 ## Parameter Binding
 
 New handlers use a declarative POCO + `[Param]` attribute instead of manual
