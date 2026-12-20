@@ -4,6 +4,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Creation
@@ -49,6 +50,8 @@ namespace RevitCliBridge.Handlers.Creation
             var elementIds = HandlerUtilities.GetIntArrayOrNull(parameters, "element_ids");
             if (elementIds is null || elementIds.Length < 2)
                 return CommandResponse.Error(cmd.TaskId, "Provide at least two element_ids referencing grid lines.").ToJson();
+            if (DimensionRequestValidator.RepeatedElementIdError(cmd.TaskId, elementIds) is { } repeatedError)
+                return repeatedError.ToJson();
 
             var grids = new List<Grid>();
             foreach (var id in elementIds)
@@ -89,22 +92,31 @@ namespace RevitCliBridge.Handlers.Creation
             }
 
             Line dimLine;
-            if (explicitLine)
+            try
             {
-                var z = bestA.Z;
-                dimLine = Line.CreateBound(
-                    new XYZ(startX!.Value, startY!.Value, z),
-                    new XYZ(endX!.Value, endY!.Value, z));
-            }
-            else
-            {
-                var shift = XYZ.Zero;
-                if (Math.Abs(offset) > 1e-9)
+                if (explicitLine)
                 {
-                    var tangent = curve1.ComputeDerivatives(0.5, true).BasisX.Normalize();
-                    shift = tangent * offset;
+                    var z = bestA.Z;
+                    dimLine = Line.CreateBound(
+                        new XYZ(startX!.Value, startY!.Value, z),
+                        new XYZ(endX!.Value, endY!.Value, z));
                 }
-                dimLine = Line.CreateBound(bestA + shift, bestB + shift);
+                else
+                {
+                    var shift = XYZ.Zero;
+                    if (Math.Abs(offset) > 1e-9)
+                    {
+                        var tangent = curve1.ComputeDerivatives(0.5, true).BasisX.Normalize();
+                        shift = tangent * offset;
+                    }
+                    dimLine = Line.CreateBound(bestA + shift, bestB + shift);
+                }
+            }
+            catch (Autodesk.Revit.Exceptions.ArgumentsInconsistentException)
+            {
+                return CommandResponse.Error(cmd.TaskId, explicitLine
+                    ? "line_start and line_end are the same point, so the dimension line has no length. Give the two ends different coordinates."
+                    : $"Grids {elementIds.First()} and {elementIds.Last()} coincide or cross, so the dimension line between them has no length. Use parallel grids that are apart.").ToJson();
             }
 
             Dimension dimension;

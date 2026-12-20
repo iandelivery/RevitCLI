@@ -77,6 +77,9 @@ releases before v1.12.0 live on the
   declared and the handler ignored. The response adds `compacted`,
   `saved_local_before` and `saved_local_after`; `saved_local` keeps its
   value. (#246)
+- `create_dimensions` refuses an `element_ids` list that names one grid
+  twice, and a dimension line whose ends coincide, with a plain error
+  instead of a stack in `error_details`. (#249)
 
 ## v3.1.0 (2026-12-16)
 
