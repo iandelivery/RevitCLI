@@ -152,6 +152,8 @@ If only one Revit instance is running, it is auto-selected. If multiple instance
 
 Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out and the command still runs, `4` command failed, rolled back or an unknown write, `5` waiting for a human, `6` not started (resend with a new request id), `7` host unresponsive. After a command exits 2, 3 or 4 the client prints one stderr line, `next_action: <do> | <command>`, naming the one next step; `revit-cli next` answers the same for a task or the host. stdout carries the result JSON only; progress, `task_id`, errors, and a `has_more: true. Run again with --offset <n> …` notice on a cut page go to stderr.
 
+A typed flag whose value does not convert to the parameter's declared type is a usage error too. `revit-cli create_view --type 3d --template_id abc` prints `Error: --template_id must be an integer` with the usage line and exits 1 before the bridge is contacted. A `double` flag reads `must be a number` and a `bool` flag reads `must be a boolean`. A value that converts is sent as before, and an omitted flag keeps its schema default.
+
 Server-side config is read from `.config/cli_bridge_setting.json`. The client also reads instance registry files from the revit-cli data directory (see cascading strategy below) for auto-discovery.
 
 ## Built-in Commands

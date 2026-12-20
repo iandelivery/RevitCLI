@@ -45,10 +45,10 @@ func (d *DynamicCommand) Metadata() abstractions.CommandMetadata {
 	}
 }
 
-// Handle parses CLI args against the schema, validates required parameters,
-// and forwards the command to the bridge via sendCommand. --help and -h
-// print the schema-derived help block and return 0 without contacting the
-// bridge.
+// Handle parses CLI args against the schema, validates required parameters
+// and the declared types of present values, and forwards the command to the
+// bridge via sendCommand. --help and -h print the schema-derived help block
+// and return 0 without contacting the bridge.
 // Mirrors C# DynamicCommand.HandleAsync.
 func (d *DynamicCommand) Handle(ctx context.Context, args []string, send abstractions.SendCommandFunc) int {
 	if abstractions.HasFlag(args, "--help", "-h") {
@@ -88,6 +88,14 @@ func (d *DynamicCommand) Handle(ctx context.Context, args []string, send abstrac
 	if len(missing) > 0 {
 		for _, name := range missing {
 			fmt.Fprintf(os.Stderr, "Error: --%s is required\n", name)
+		}
+		fmt.Fprintf(os.Stderr, "Usage: %s\n", d.buildUsage())
+		return 1
+	}
+
+	if unconverted := d.unconvertedParams(params); len(unconverted) > 0 {
+		for _, p := range unconverted {
+			fmt.Fprintf(os.Stderr, "Error: --%s must be %s\n", p.Name, typeNoun[p.Type])
 		}
 		fmt.Fprintf(os.Stderr, "Usage: %s\n", d.buildUsage())
 		return 1
@@ -206,6 +214,28 @@ func (d *DynamicCommand) parseArgs(args []string) map[string]interface{} {
 	}
 
 	return result
+}
+
+var typeNoun = map[string]string{
+	"int":    "an integer",
+	"double": "a number",
+	"bool":   "a boolean",
+}
+
+// unconvertedParams returns the declared int, double and bool parameters
+// whose value is present but still the raw string, which is what coerce
+// hands back for a value it cannot parse.
+func (d *DynamicCommand) unconvertedParams(params map[string]interface{}) []models.CommandParamSchema {
+	var unconverted []models.CommandParamSchema
+	for _, p := range d.def.Parameters {
+		if typeNoun[p.Type] == "" {
+			continue
+		}
+		if raw, ok := params[p.Name].(string); ok && coerce(raw, p.Type) == raw {
+			unconverted = append(unconverted, p)
+		}
+	}
+	return unconverted
 }
 
 // buildHelp renders the help block for this command from the schema:

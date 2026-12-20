@@ -92,6 +92,23 @@ releases before v1.12.0 live on the
   twice, and a dimension line whose ends coincide, with a plain error
   instead of a stack in `error_details`. (#249)
 
+### Typed parameters
+
+- **A typed parameter that cannot convert now fails instead of silently
+  running without it.** `create_view --template_id abc` created the view
+  without the template and exited 0. The client now prints
+  `Error: --template_id must be an integer` and exits 1 without sending.
+  A raw request or a direct API call gets
+  `Parameter 'template_id' must be an integer.` from the bridge and exits
+  4. The same check covers every `int`, `double` and `bool` parameter:
+  `undo --count abc` no longer undoes one step, and
+  `get_rooms --level_id abc` no longer returns every room. A non-numeric
+  `limit` or `offset` is refused the same way. (#248)
+- **Upgrade:** requests that only worked by accident now fail. A name or a
+  blank where a number or a boolean belongs used to read as absent, so fix
+  the value. A value that converted before still converts, and an omitted
+  parameter keeps its default.
+
 ## v3.1.0 (2026-12-16)
 
 ### Configuration and the settings window
