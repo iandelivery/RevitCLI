@@ -165,7 +165,7 @@
 - `undo` — posts Revit's Undo command; reports
   `{steps_requested, steps_posted}`. Revit accepts ONE queued undo per
   call (the loop stops when `CanPostCommand` turns false or the post
-  throws — `UndoHandler.cs:40-50`; source cannot say which fires), so
+  throws — `UndoHandler.cs:37-48`; source cannot say which fires), so
   `undo --count 2` posts 1 and says so in the message; repeat the
   command to undo more. Only `count` is read (`UndoHandler.cs:16`,
   `:28`): a raw `steps` key is ignored and the default count 1 posts —
@@ -296,7 +296,7 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   `:212-216`, `:218-220`).
 - It surfaces ONLY on the task payload — `revit-cli task -ti <id>`,
   `GET /api/task/{id}`, `?request_id=`, the dedup replay and the skip's
-  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:982`)
+  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:975`)
   — and on the terminal ledger line; never in the SSE terminal frame nor
   the sync `/api/execute` body (`TaskInfo.Receipt` is `[JsonIgnore]`,
   `TaskInfo.cs:49-50`). Shape

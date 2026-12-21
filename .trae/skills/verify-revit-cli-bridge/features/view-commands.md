@@ -119,13 +119,13 @@ schedules and browser rows fall to the generic refusal.
   `{"command":"duplicate_view","parameters":{}}` exits 4 with `Missing
   required parameter: view_id.` (`DuplicateViewHandler.cs:37-39`).
   Both live 2026-12-13. An id that names no View → `View with ID N not
-  found.` (`HandlerUtilities.cs:188` — the `TryResolveOptionalView`
+  found.` (`HandlerUtilities.cs:212` — the `TryResolveOptionalView`
   sibling; `:133` is `TryResolveView`) with a `rejection`
   {kind:"NotFound",reason:"None",policy:"AnyPrintableView"} (live
   2026-12-03; the old `Element with ID N is not a view.` is gone with the
   guard rework) and top-level `outcome:"not_started"` — every view
   refusal carries it, since each branch funnels through
-  `CommandResponse.ViewRejected` (`HandlerUtilities.cs:206-225`,
+  `CommandResponse.ViewRejected` (`HandlerUtilities.cs:230-249`,
   `Abstractions/CommandResponse.cs:178-185`; PR #333). Template source → `View N is a
   view template. Pass a
   view that is not a template.` (the shared TemplateMessage, before the
@@ -226,7 +226,7 @@ schedules and browser rows fall to the generic refusal.
   (`ExportViewHandler.cs:56-58` — no `TryResolveView`, no printability
   guard; the `cannot be exported` text is handed to `ViewRejected`, which
   emits the shared template message for a Template verdict,
-  `HandlerUtilities.cs:216-221`) — unreachable live, because the Revit
+  `HandlerUtilities.cs:240-245`) — unreachable live, because the Revit
   API refuses to make a template active (live: even `execute_raw`
   setting `ActiveView` to a template throws "Cannot make a template view
   active"). By name, templates are EXCLUDED from the match and the
@@ -482,7 +482,7 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   (auth-and-config.md).
 - Dry-run markers, as one matrix. Eight commands in this file declare
   `supports_dry_run` true (schema 2026-12-13). Since PR #264
-  (`BridgeCommandBase.cs:92` wraps every dry-run result in
+  (`BridgeCommandBase.cs:97` wraps every dry-run result in
   `CommandResponse.MarkDryRun`) all eight answer `data.dry_run:true`
   on a dry run. `create_view` is still the only one that also carries
   the `[DRY-RUN]` message marker: its handler stamps
@@ -499,7 +499,8 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   `set_section_box` (`SetSectionBoxHandler.cs:97-110`) and
   `toggle_section_box` (`ToggleSectionBoxHandler.cs:47-54`) build
   their data with no dry-run field; the stamp happens above them at
-  `BridgeCommandBase.cs:92` (source-read). The pre-#264 claim that
+  `BridgeCommandBase.cs:97` (source-read; the type gate itself stays at
+  `:92-94`). The pre-#264 claim that
   `dry_run` appears only for create_view is obsolete. Since PR #332
   `DryRunTransaction.Commit()` throws unless `Transaction.Commit()` left
   the status Committed (`DryRunTransaction.cs:78-79`), except a rollback

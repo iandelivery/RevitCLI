@@ -95,7 +95,13 @@
   `--wait` without an id and `--wait` out of range are client-side
   exit-1 usage errors (`system.go:246-252`). The mock strips query
   strings (`mock_bridge.py`), so both flags are only observable against
-  a real bridge.
+  a real bridge. PRODUCT OBSERVATION (source-read 2026-12-21): the
+  `next_action` table's pending-task row hints
+  `revit-cli task skip <id>` (`nextaction.go:126`), but the client has
+  NO `task skip` subcommand — `task skip t1` falls through to the
+  task-list path (`system.go:164-181`), silently answering the task
+  LIST with exit 0 instead of skipping anything. Only the bridge's
+  `POST /api/task/{id}/skip` skips; drive it raw.
 - `has_more` notice (PRs #252/#253) — a completed/failed/timeout result
   whose `data.has_more` is true prints one stderr line: `has_more: true.
   Run again with --offset <offset+count> for the next page.` (no offset

@@ -34,38 +34,52 @@
 - The decision window and routes — `POST /api/decisions` (201, record
   plus a single-use token shown once), `GET /api/decisions`,
   `POST /api/decisions/{id}/decide` (the ONLY route that authenticates
-  with a decision token instead of the API key —
-  `AuthPolicy.cs:41-44`, gate `CliHttpServer.cs:173-190`),
-  `GET /api/decisions/{id}` (`CliHttpServer.cs:231-249`). Unanswered
+  with a decision token instead of the API key — since PR #367 that
+  bearer must be token-shaped: `DecisionToken.IsShaped`
+  (`DecisionToken.cs:46-55`), `AuthPolicy.AcceptsDecisionToken`
+  `AuthPolicy.cs:47-51`, gate `CliHttpServer.cs:173-190`; live
+  2026-12-21: a `Bearer short` on the decide path 401s at the gate),
+  `GET /api/decisions/{id}` (`CliHttpServer.cs:244-248`). Unanswered
   decisions expire after `decision_ttl_seconds` (default 300) — a
-  command waiting on one answers `decision_expired`.
+  command waiting on one answers `decision_expired`. The client's
+  decide choice is the OPTION id verbatim: `allow_once`,
+  `allow_for_task` or `decline` (`decisions.go:66-69`); a bare
+  `allow` answers 409 `unknown_choice` "The choice is not one of the
+  decision's options; nothing changed." (live 2026-12-21).
 - Dialog holds — a Revit dialog raised inside a command goes through
   the ladder (`DialogLadder.Resolve`): the deny list first
   (`DialogDenyList`: DataFile/Data_File/Save/Discard/Overwrite —
   file-lifecycle dialogs are never held), then the user rules file
   `<data root>\dialog_rules.json` (re-read on mtime change,
-  `CliBridgeStateManager.cs:327-335`), then the request's DECLARED
+  `CliBridgeStateManager.cs:330-349`), then the request's DECLARED
   answers (`dialog_answers`, first dialog only — nested dialogs see
   deny+rules only, `DialogLadder.cs:82-90`), then a HOLD for
   `dialog_wait_seconds` (default 15, per-request `dialog_wait_seconds`
   overrides). A hold parks the task (`waiting_for_user`, the `waiting`
   SSE frame), raises a `Dialog`-kind decision, and closes by an
-  endpoint answer, a rule, or expiry.
+  endpoint answer, a rule, or expiry. Since PR #368 nothing in the
+  gate throws into Revit: `DialogGate.Handle` catches its own
+  failures and logs `dialog_gate_failed` (the dialog goes native
+  unheld), the hold catch logs `dialog_hold_failed` and closes the
+  hold with code 0, `Override` swallows its own failures
+  (`DialogGate.cs:51-106`), and `DialogGateGuardTests` forbid a
+  rethrow or code after the guard.
 - `POST /api/task/{id}/answer` — body `{"button": ...}`; 200 is the
   task payload plus `answered:true`, `button`, `code`
-  (`CliHttpServer.cs:550-605`); 400 unknown button, 409 no hold or
+  (`CliHttpServer.cs:549-604`); 400 unknown button, 409 no hold or
   already answered — client `task answer` maps 400/404 to exit 1 and
   409 to exit 5 (`client\internal\client\builtin\system.go:204-207`;
   live 2026-12-20: on a task that holds no dialog (one already ended
   `failed` by a decline) it prints "Task '<id>' holds no dialog
-  waiting for an answer." and exits 5). The answer folds into the
+  waiting for an answer." and exits 5; live 2026-12-21: `task answer`
+  on the ended destructive task exited 5 too). The answer folds into the
   pending dialog decision
   (`RecordAnswer`, `DecisionHost.cs:127-137`), the frame leaves with
   the button's code, the task resumes (`progress "Execution resumed"`)
   and completes normally.
 - Refused writes while a person is owed — `RefusedWhileWaiting`
-  (`CliHttpServer.cs:630-648`, both execute paths at
-  `:410-415`/`SseExecuteHandler.cs:95-100`) answers a non-read-only,
+  (`CliHttpServer.cs:639-647`, both execute paths at
+  `:409-414`/`SseExecuteHandler.cs:97-102`) answers a non-read-only,
   non-dry-run execute with **409** `outcome:"not_started"` and the
   "A person is needed for decision '<id>' ..." message while any
   decision is pending (live 2026-12-20: `execute_raw --no-wait` while a
@@ -73,15 +87,22 @@
   person is needed for decision 'd_5bebaf4f…' (destructive) before
   another write runs. Answer it with POST /api/decisions/{id}/decide or
   wait for it.","outcome":"not_started","error_code":"host_waiting_for_user"}`,
-  client exit 4).
-- Host-state visibility — `/api/health` and every SSE heartbeat carry
+  client exit 4; live 2026-12-21: a typed `create_wall` under a pending
+  decision exited 4).
+- Host-state visibility — every SSE heartbeat carries
   `host` (`ui_state`, `active_task`, `queue_depth`, `dialog` with
   `source` event/probe, `dialog_id`, `text`, `in_command`,
   `last_pump_ms`, `bridge_instance_id`), `pending_decisions` and
-  `decision`; `GET /api/host` serves the same snapshot (503 while
+  `decision`. Since PR #367 `/api/health` carries that host block only
+  for a caller the API key let through: unauthenticated health is
+  liveness-only `{status,timestamp,read_only}` (`HealthPayload.cs:19-24`,
+  branch `CliHttpServer.cs:1094-1096`) — the drive recipes below need
+  `Authorization: Bearer <key>` on the health probe (live 2026-12-21:
+  unkeyed → three keys, keyed → six).
+  `GET /api/host` serves the same snapshot (503 while
   stopping) and `GET /api/host/dialog.png` renders the held dialog
   (404 `No dialog is open.`, 504 render timeout,
-  `CliHttpServer.cs:1115-1156`).
+  `CliHttpServer.cs:1109-1119,1126-1150`).
 
 ## How to get to it (user POV)
 
@@ -103,10 +124,11 @@ journeys deterministic:
 # (stream captured with curl -N, Accept: text/event-stream):
 #   accepted (queue_position:0) -> progress 0 -> heartbeat(s with host payload)
 #   -> event: waiting {"status":"waiting_for_user"}
-# GET /api/health during the hold: ui_state=waiting_for_user,
+# GET /api/health (WITH the API key since PR #367) during the hold: ui_state=waiting_for_user,
 #   host.dialog.source="event", dialog_id="TaskDialog_Unresolved_References",
 #   text="Revit could not find or read 1 references...", in_command=<task>
-#   pending_decisions=1
+#   pending_decisions=1; WITHOUT the key the same route answers liveness-only
+#   {status,timestamp,read_only} (live split 2026-12-21)
 '{"button":"Ignore"}' -> POST /api/task/<id>/answer
 # 200: {..., "answered":true, "button":"Ignore", "code":5}
 # stream then carries progress "Execution resumed" -> ONE completed (outcome applied)

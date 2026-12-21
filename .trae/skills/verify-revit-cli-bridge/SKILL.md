@@ -353,6 +353,35 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > visible in view" or "No face ... was hit"; the refusal ladder was
 > proven, the happy path stands on earlier live dates). New product
 > gaps filed as issues #362 and #363, none fixed here.)
+> maintained 2026-12-21 against main `357cd72` (PRs #365-#370: the
+> pending-only skip, the UTF-8 body default, the health payload split,
+> the dialog-gate throw guard, the SSE deadline ownership and the
+> api-reference rows; all 10 features re-read from source and re-driven
+> live on a disposable Revit 2019.3.1.0 against the deployed build whose
+> SHA256 matched the fresh main build, 1148 unit + 22 arch tests green.
+> Doc fixes — PR #365: `POST /api/task/{id}/skip` is refused 409 for a
+> RUNNING task ("Only a pending task can be skipped.", live), the
+> pending 200 answers timeout/not_started "Skipped by the client before
+> it started."; PR #367: unauthenticated `GET /api/health` is
+> liveness-only `{status,timestamp,read_only}` while `host`,
+> `pending_decisions` and `decision` ride only with the API key (live
+> key/empty-key proof), and only a token-shaped 43-char bearer reaches
+> the decide path — a wrong-shaped bearer 401s at the gate (live); PR
+> #369: a client disconnect or a failed heartbeat write ends only the
+> SSE REQUEST — the task's own deadline watcher alone owns the timeout
+> (live: curl `--max-time 2` on a held sleep, the task read
+> `completed/applied`); PR #368: the dialog gate and rules lookup never
+> throw into Revit (`dialog_gate_failed`, `dialog_hold_failed`, the
+> hold closes with code 0); PR #366: request bodies decode as UTF-8
+> unless a charset is named. Not re-driven: the 429 stress
+> (2026-12-12), the golden_nugget rollback journey (2026-12-15), the
+> heartbeat cadence/payload (2026-12-19), the settings window
+> (2026-12-16), the dialog-hold journey on a real dialog (2026-12-19;
+> the decision gate it shares was driven live this pass). Product
+> observations recorded, none fixed: an async task's `timeout_seconds`
+> is still never enforced (a `timeout_seconds: 2` async sleep-6 read
+> `completed/applied`), and api-reference still says the loader
+> "normalizes four keys" where the code normalizes five.)
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -374,8 +403,11 @@ any HTTP caller.
   /api/task[/{id}]` (result only when terminal; 404 past
   retention — completed 900 s, failed/timeout 3600 s — unless the
   ledger still holds the id, see Dedup); `POST /api/task/{id}/skip`
-  (200 ends a pending task as timeout/not_started, 409 otherwise, 404
-  unknown); `POST /api/task/{id}/answer` (200 task payload plus
+  (200 ends a PENDING task as timeout/not_started "Skipped by the
+  client before it started.", 409 otherwise — since PR #365 the
+  pending check and transition are one step under the task lock, so a
+  task that already started answers 409 `its status is 'running'. Only
+  a pending task can be skipped.` — live 2026-12-21, 404 unknown); `POST /api/task/{id}/answer` (200 task payload plus
   `answered`/`button`/`code` — answers a held dialog, 400/409/404);
   `GET/POST /api/decisions`, `POST /api/decisions/{id}/decide` (the one
   route that also accepts a single-use decision token),
@@ -391,7 +423,12 @@ any HTTP caller.
   `/api/identity`, `/api/auth/status`; the key is auto-generated and
   persisted by `EnsureApiKey` whenever `api_key` is null — auth is
   effectively always on; the key also lands in the instance registry file
-  for client discovery.
+  for client discovery. Since PR #367 an unauthenticated `/api/health`
+  answers liveness-only `{status,timestamp,read_only}`; `host`,
+  `pending_decisions` and `decision` ride only with a valid key (live
+  2026-12-21), and only a token-shaped 43-char bearer reaches the
+  decide path — any other bearer 401s at the gate (auth-and-config.md,
+  decisions-and-holds.md).
 - **Gates** (PRs #233, #289, #299, then u5): before any handler the router
   checks `document_mismatch`, then `require_expected_document`'s
   `document_unconfirmed` (every handler without `IReadOnlyCommand` or
@@ -419,14 +456,24 @@ any HTTP caller.
   (units echo included) rides inside `result`, `status` is `timeout` on
   a timeout, and the bridge keeps the stream open after it (PR #332,
   sse-and-tasks.md); the frame never carries the PR #336 `receipt`, the
-  task payload does. A hold or a decision parks the task and the stream
+  task payload does. Since PR #369 the SSE handler never times a task
+  out itself: a client disconnect or a failed heartbeat write cancels
+  only the request (`clientDisconnected`, the stream ends), while the
+  task's own deadline watcher alone owns the budget — live 2026-12-21:
+  `curl --max-time 2` on a held execute_raw sleep read the task
+  `completed/applied` afterwards (`SseDeadlineOwnershipTests` pin it).
+  A hold or a decision parks the task and the stream
   carries `event: waiting {"status":"waiting_for_user"}` until the
   answer or the expiry resumes it. Task states: Pending → Running →
   Completed|Failed|Timeout, plus `waiting_for_user`, which the dialog
   hold (`DialogGate.HoldOpened`) and the decision gate
   (`DecisionGate.Authorize`) set, and `lost`, which the ledger's startup
   marking sets (no caller on a live task); task payloads and refusals
-  carry `outcome` (PR #333).
+  carry `outcome` (PR #333). Since PR #368 the dialog gate and the
+  rules lookup never throw into Revit: `DialogGate.Handle` swallows its
+  failures and logs `dialog_gate_failed` (the dialog goes native), the
+  hold catch logs `dialog_hold_failed` and closes the hold with code 0,
+  and `DialogGateGuardTests` forbid a rethrow or code after the guard.
 - **Dedup**: a repeated `X-Request-Id` on `/api/execute` replays the live
   task's status as plain JSON (200), logged `request_dedup`; since PR
   #336 the queue-full 429 runs BEFORE the dedup on both paths, a pending
