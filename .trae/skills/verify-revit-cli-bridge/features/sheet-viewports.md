@@ -26,9 +26,11 @@
   get_sheet_viewports --sheet_id <int> [--limit <int>] [--offset
   <int>]`, nothing sent (live 2026-12-20); the raw twin (`limit "abc"`
   in a `raw -j` body) is the bridge's exit 4 `Parameter 'limit' must be
-  an integer.` with NO `units` echo — live 2026-12-20 on `get_views`,
-  the shared `BridgeCommandBase.cs:92-94` gate (product gap, issue
-  #362). A page whose rows weigh more than `max_page_size_bytes`
+  an integer.` — since PRs #377/#378 a router `invalid_parameter`
+  refusal with `outcome:"not_started"` and the CANONICAL `units` echo
+  (the validator runs before units prepare), journal `refused` (no
+  units key live 2026-12-20, issue #362 closed; live 2026-12-22 on
+  `get_views`). A page whose rows weigh more than `max_page_size_bytes`
   (4 MiB default) is cut and answers has_more true.
   `get_views [--type --template --is_template]` (id,
   name, view_type, is_template, template_id — includes
@@ -173,9 +175,13 @@
   `margin must be nonnegative.` (`CheckSheetBoundsHandler.cs:161-162`,
   live 2026-12-17), and a title block with a null bounding box exits 4
   (`:168-171`, source-read). A non-numeric raw `margin "abc"` is
-  stopped before the handler: exit 4 `Parameter 'margin' must be a
-  number.` with NO `units` echo (product gap, issue #362; live
-  2026-12-20), and typed `--margin abc` never leaves the client (exit 1
+  stopped before the handler — since PR #378 by the router's
+  `ParamValidator` (`CommandRouter.cs:228-235`): exit 4 `Parameter
+  'margin' must be a number.` WITH the canonical `units` echo,
+  `outcome:"not_started"`, journal `refused` (no units key live
+  2026-12-20, issue #362 closed; live 2026-12-22 on
+  `check_sheet_bounds`), and typed `--margin abc` never leaves the
+  client (exit 1
   `Error: --margin must be a number`, PR #361, source-read
   `dynamic.go:96-102`).
 - Move — `move_viewport --moves '[{viewport_id, x, y}]'` (nested array,
@@ -220,8 +226,10 @@
   of these commands implements `IViewPolicyCommand`.
 - `--dry-run` — place/move/offset/remove AND `create_sheet` support it
   (`CreateSheetHandler.cs:15,66`); since PR #264
-  every successful dry-run result carries `data.dry_run:true` (MarkDryRun
-  stamps it above the handler, and the message stays the real-run
+  every successful dry-run result carries `data.dry_run:true` (since PR
+  #377 stamped by `ResponseFinalizer.ApplyDryRun` in the one epilogue —
+  `CommandResponse.MarkDryRun` is deleted — and the message stays the
+  real-run
   text, e.g. `Moved 1 viewports.`), so the rollback proof is the
   re-query of `get_sheet_viewports` (count and centers unchanged).
   The typed flag behaves like `raw -j` for place, move and remove

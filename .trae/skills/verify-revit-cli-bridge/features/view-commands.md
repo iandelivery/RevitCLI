@@ -7,14 +7,16 @@ the lock except `get_element_boxes` and `get_views`. Both carry
 `IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`,
 `GetViewsHandler.cs:10`), and the schema of `get_element_boxes` shows
 `read_only` true (live 2026-12-13). So the router lets them through
-while the lock is on (`CommandRouter.cs:182-188`; `get_element_boxes`
+while the lock is on (`CommandRouter.cs:272-274`; `get_element_boxes`
 source-read, not driven under the lock; `get_views` shares the branch
 with the `get_*` list commands). No write command here carries it, so
 `set_active_view`,
 `zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
 are refused with exit 4 "…is blocked: the bridge is in read-only mode."
-carrying top-level `outcome:"not_started"` (`CommandRouter.cs:186`, the
-`blocked.Outcome =` line; live 2026-12-18 for `zoom_to_fit`)
+carrying top-level `outcome:"not_started"`, the units echo and journal
+outcome `refused` (`CommandRouter.cs:272-274` then `:288-294`; live
+2026-12-18 for `zoom_to_fit`, echo + refused re-proven live 2026-12-22
+on `create_wall`)
 while the lock is on (see auth-and-config.md). `select_elements`
 carries no marker either, so the lock blocks its read half as well as
 its write half (live 2026-12-13: `select_elements --limit 1` and
@@ -83,13 +85,17 @@ schedules and browser rows fall to the generic refusal.
   types and section; PR #142 fixed `ViewPlan.Create(doc, viewFamilyTypeId,
   levelId)` — all four plan types used to fail) → `{element_id,name,
   view_type,dry_run}` (FloorPlan / CeilingPlan / EngineeringPlan / AreaPlan
-  / Section / ThreeD). Missing type → `Missing 'type' parameter. Supported:
-  plan, section, ceiling_plan, structural_plan, area_plan, 3d.` (raw only —
-  typed, the client exits 1 `Error: --type is required`); bad type →
-  `Unsupported view type: 'nope'. Supported: plan, ceiling_plan,
-  structural_plan, area_plan, section, 3d.` (live order 2026-12-08 and
-  2026-12-13 for `--type nope --level_id 311`, exit 4;
-  `CreateViewHandler.cs:84`);
+  / Section / ThreeD). Since PRs #377/#378 the missing/bad type checks
+  run in the router pre-flight (`ParamValidator` over the schema enum,
+  `CommandRouter.cs:228-235`): missing → `Parameter 'type' is
+  required.` (raw only — typed, the client exits 1 `Error: --type is
+  required`), bad type → `Parameter 'type' must be one of: plan,
+  ceiling_plan, structural_plan, area_plan, section, 3d.` — live
+  2026-12-22 for `type:"nope"` (exit 4, `invalid_parameter`,
+  `outcome:"not_started"`, canonical units echo, journal `refused`;
+  the handler's own `CreateViewHandler.cs` branches are unreachable
+  via the router); the 2026-12-08/13 build answered `Missing 'type'
+  parameter. …` / `Unsupported view type: 'nope'. …`;
   missing/bad level → `Failed to create view. Check level_id and view
   type.`. Since PR #243 a `template_id` that names no view template —
   an unknown id or an element that is not a template — refuses with
@@ -101,8 +107,9 @@ schedules and browser rows fall to the generic refusal.
   reaches that check since PR #361: typed `create_view --template_id
   abc` is a client exit 1 `Error: --template_id must be an integer`
   plus the `Usage:` line, and raw `template_id "abc"` is exit 4
-  `Parameter 'template_id' must be an integer.` with NO `units` key
-  (product gap, issue #362; both live 2026-12-20) — the silent
+  `Parameter 'template_id' must be an integer.` with the CANONICAL
+  `units` echo and journal `refused` (PRs #377/#378 closed issue #362;
+  no units key live 2026-12-20) — the silent
   without-template creation of #248 is gone. A taken
   `name` is swallowed by Revit (`Level 1(1)`), unlike `duplicate_view`.
   Dry-run: `dry_run:true`, `[DRY-RUN] View validated and rolled back.`,
@@ -116,9 +123,12 @@ schedules and browser rows fall to the generic refusal.
   --name --template_id --activate]` → `{new_view_id,name,mode,activated}`.
   A missing id stops before the view lookup. Typed, the client exits 1
   with `Error: --view_id is required` plus a Usage line. Raw
-  `{"command":"duplicate_view","parameters":{}}` exits 4 with `Missing
-  required parameter: view_id.` (`DuplicateViewHandler.cs:37-39`).
-  Both live 2026-12-13. An id that names no View → `View with ID N not
+  `{"command":"duplicate_view","parameters":{}}` exits 4 with
+  `Parameter 'view_id' is required.` — since PRs #377/#378 a router
+  `invalid_parameter` refusal (`view_id` is `Required` in the schema;
+  `DuplicateViewHandler.cs` check unreachable; live 2026-12-22 — the
+  2026-12-13 build answered `Missing required parameter: view_id.`).
+  An id that names no View → `View with ID N not
   found.` (`HandlerUtilities.cs:212` — the `TryResolveOptionalView`
   sibling; `:133` is `TryResolveView`) with a `rejection`
   {kind:"NotFound",reason:"None",policy:"AnyPrintableView"} (live
@@ -126,7 +136,8 @@ schedules and browser rows fall to the generic refusal.
   guard rework) and top-level `outcome:"not_started"` — every view
   refusal carries it, since each branch funnels through
   `CommandResponse.ViewRejected` (`HandlerUtilities.cs:230-249`,
-  `Abstractions/CommandResponse.cs:178-185`; PR #333). Template source → `View N is a
+  `Abstractions/CommandResponse.cs:118-126`; PR #333; since PRs
+  #377/#378 with the units echo and journal `refused`). Template source → `View N is a
   view template. Pass a
   view that is not a template.` (the shared TemplateMessage, before the
   cannot-be-duplicated wording); taken name → exit 4
@@ -253,8 +264,12 @@ schedules and browser rows fall to the generic refusal.
   2026-12-10: {3D} and Level 2 both survived). Without `--view_name` the
   active view is exported. `--output_path` defaults to
   `<temp>\revit_export.png` (`:79-80`); `--dpi` defaults to `300` →
-  `dpi:"DPI_300"` (72/150/300/600 are recognised, anything else is 300,
-  `:98-105`; `--resolution` defaults to 2000, `:89`). The typed client
+  `dpi:"DPI_300"`; since PR #378 `dpi` is a schema string enum, so a
+  bad value refuses in the router pre-flight `Parameter 'dpi' must be
+  one of: 72, 150, 300, 600.` before units and the view gate
+  (source-read 2026-12-22; the old in-handler "anything else is 300"
+  branch at `:98-105` now covers only the absent value;
+  `--resolution` defaults to 2000, `:89`). The typed client
   has NO `--view_id` parameter: `export_view --view_id 312` is a client
   exit 1 `Error: unknown parameter '--view_id' for 'export_view'` (live
   2026-12-15) — export a specific view by id via `set_active_view` first,
@@ -362,7 +377,7 @@ Run "cv-tpl-bad"  ($U + @("create_view","--type","plan","--level_id","311","--te
 Run "cv-tpl-lvl"  ($U + @("create_view","--type","plan","--level_id","311","--template_id","311"))         # exit 4 "Element with ID 311 is not a view template." (a level, not a template)
 Run "dup-tpl-bad" ($U + @("duplicate_view","--view_id","312","--template_id","999999999"))                # exit 4, same refusal (PR #243)
 Run "cv-tpl-abc" ($U + @("create_view","--type","3d","--name","v-cli","--template_id","abc"))              # CLIENT exit 1 "Error: --template_id must be an integer" + Usage — nothing sent (PR #361; live 2026-12-20)
-Run "cv-tpl-abc-raw" ($U + @("raw","-j",'{"command":"create_view","parameters":{"type":"plan","level_id":311,"name":"v-raw","template_id":"abc"}}'))   # exit 4 "Parameter 'template_id' must be an integer." with NO units key (issue #362; live 2026-12-20)
+Run "cv-tpl-abc-raw" ($U + @("raw","-j",'{"command":"create_view","parameters":{"type":"plan","level_id":311,"name":"v-raw","template_id":"abc"}}'))   # exit 4 "Parameter 'template_id' must be an integer." — router refusal with the CANONICAL units echo + journal "refused" since PRs #377/#378 (no units key live 2026-12-20, issue #362 closed)
 Run "avt-name" ($U + @("apply_view_template","--template_name","Architectural Elevation","--view_type","Elevation"))   # exit 0, template_id 9605, total 4
 Run "avt-all"   ($U + @("apply_view_template","--template_id","9599","--all_non_template","true"))                     # exit 0, rows for every non-template view
 Run "avt"      ($U + @("apply_view_template","--template_id","9599","--view_ids","<NEW_CEILING_PLAN_ID>"))   # typed int[] flag works (raw -j with "view_ids":[...] is equivalent) — success_count 1; live 2026-12-19 with view_ids 1093224: "Applied view template: 1 succeeded, 0 failed.", results[0].view_name "Maint 336 tpl", error null
@@ -409,9 +424,10 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
 
 - Decision gate drift (u5): `delete_element` and every `execute_raw`
   probe are decision-gated (`IDestructiveCommand`;
-  `CommandRouter.cs:189-192`) — the recorded cleanup step
+  `CommandRouter.cs:276-277`, `:309-348`) — the recorded cleanup step
   `delete_element --element_id <id>` and every raw `-j` write now raise
-  a decision (or need `--dry-run`, which skips the gate at `:189`).
+  a decision (or need `--dry-run`, which skips the gate inside
+  `:276`).
   Live 2026-12-19: a no-wait `delete_element` was allowed via the
   client `decide` command and then completed. No Views handler
   implements `IDestructiveCommand` — typed view commands are never
@@ -421,7 +437,9 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   not a template.` with `rejection` {kind:"Product",reason:"Template",
   policy, view_type, view_id} and top-level `outcome:"not_started"`, like
   every other view refusal (`CommandResponse.ViewRejected`,
-  `Abstractions/CommandResponse.cs:178-185`; live 2026-12-18 on `set_active_view`).
+  `Abstractions/CommandResponse.cs:118-126`; live 2026-12-18 on
+  `set_active_view`; live 2026-12-22 the refusal also carries
+  `error_code:"view_rejected"` and the units echo).
   The old per-command wordings
   (`View with ID 9599 not found.`, `... cannot be activated.`, `The
   specified view is a view template.`) are gone; `View with ID N not
@@ -481,33 +499,36 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   `warning_policy=rollback` rewrite when Revit warns on it
   (auth-and-config.md).
 - Dry-run markers, as one matrix. Eight commands in this file declare
-  `supports_dry_run` true (schema 2026-12-13). Since PR #264
-  (`BridgeCommandBase.cs:97` wraps every dry-run result in
-  `CommandResponse.MarkDryRun`) all eight answer `data.dry_run:true`
+  `supports_dry_run` true (schema 2026-12-13). Since PR #264, and since
+  PR #377 stamped by `ResponseFinalizer.ApplyDryRun`
+  (`ResponseFinalizer.cs:150-167`; `CommandResponse.MarkDryRun` is
+  deleted), all eight answer `data.dry_run:true`
   on a dry run. `create_view` is still the only one that also carries
   the `[DRY-RUN]` message marker: its handler stamps
-  `dry_run = t.IsDryRun` itself (`CreateViewHandler.cs:120`) and
-  MarkDryRun writes the same true. The other seven keep a success
+  `dry_run = t.IsDryRun` itself (`CreateViewHandler.cs:120`) and the
+  finalizer writes the same true. The other seven keep a success
   message that reads like a real commit, with no `[DRY-RUN]` text.
   `duplicate_view` is live 2026-12-13: `--view_id 312 --name
   "ZT dup" --activate true --dry-run` exits 0 with `View duplicated as
   'ZT dup'.`, `dry_run:true` and `activated:false`. Hide and isolate
   are live 2026-12-13 as well (`Hidden 1 element(s) in view 'Level 1'.`,
-  `Isolated 1 element(s) in view 'Plans'.`, both with `dry_run:true`).
+  `Isolated 1 element(s) in view 'Plans'.`, both with `dry_run:true`;
+  the wall dry-run re-proven live 2026-12-22 in document-commands.md).
   `unhide_elements`, `apply_view_template`
   (`ApplyViewTemplateHandler.cs:108-118`),
   `set_section_box` (`SetSectionBoxHandler.cs:97-110`) and
   `toggle_section_box` (`ToggleSectionBoxHandler.cs:47-54`) build
-  their data with no dry-run field; the stamp happens above them at
-  `BridgeCommandBase.cs:97` (source-read; the type gate itself stays at
-  `:92-94`). The pre-#264 claim that
+  their data with no dry-run field; the stamp happens in the
+  finalizer epilogue (`ResponseFinalizer.cs:150-167`). The pre-#264
+  claim that
   `dry_run` appears only for create_view is obsolete. Since PR #332
   `DryRunTransaction.Commit()` throws unless `Transaction.Commit()` left
   the status Committed (`DryRunTransaction.cs:78-79`), except a rollback
   that `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:199-211`; source-read — no drive
+  committed.` (the Execute catch, `CommandRouter.cs:155-167`;
+  source-read — no drive
   reproduced a non-Committed status). One visible
   effect remains on `duplicate_view
   --dry-run --activate true`: it SKIPS the activation (`didActivate =

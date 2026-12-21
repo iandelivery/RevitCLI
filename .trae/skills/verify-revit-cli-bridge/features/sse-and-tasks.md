@@ -148,7 +148,7 @@
   created[],deleted[],modified[]}` (`WriteReceipt.cs:12-47`), captured
   by `DryRunTransaction.cs:54-84` and `WriteReceiptCapture.cs:20-62`
   from DocumentChanged (`BridgeApp.cs:111-120`) and attached to the task
-  at `CommandRouter.cs:218-220` only when a transaction ended. Live: a
+  at `CommandRouter.cs:174-176` only when a transaction ended. Live: a
   committed wall → `commit_status:"committed"`,
   `transaction_name:"CLI Create Wall"`, `created:[1093204]`,
   `modified:[86962]`; a dry run → `commit_status:"rolled_back"`,
@@ -160,29 +160,38 @@
   refusal such as a paging range error (`limit` 0) is an ordinary failed
   task: SSE `failed`, sync JSON HTTP 500 with the `units` echo, async
   200 pending then `failed` at `GET /api/task/{id}` with the text in
-  `result.message`. The task reads `outcome:"unknown"` for a handler
-  refusal that names none (`TaskStatus.cs:58-63`; live 2026-12-18). The
+  `result.message`. Since PR #378 every ROUTER pre-flight refusal
+  (unknown_command, invalid_parameter, unsupported_dry_run,
+  invalid_units, no_document, document_mismatch,
+  document_unconfirmed, read_only) names its `error_code` and sets
+  `outcome:"not_started"` on the body AND the task record
+  (`CommandRouter.cs:288-294`; live 2026-12-22: an unknown command read
+  `status:"failed"`, `outcome:"not_started"`,
+  `error_code:"unknown_command"`), journals `refused`, and the client
+  plans `fix_input` (exit 4) on `next --task` — only a
+  timeout+`not_started` plans a resend (`journal.go:312-319`). A HANDLER
+  failure that names no outcome still reads `outcome:"unknown"` on the
+  task (`TaskStatus.cs:58-63`; live 2026-12-18). The
   client prints the result JSON to stderr and
   exits 4. Since PR #361 the split comes earlier for an UNCONVERTIBLE
   TYPED flag: `get_views --limit abc` is a CLIENT exit 1, unsent —
   `Error: --limit must be an integer` plus a `Usage: get_views ...` line
-  (`dynamic.go:96-102`; live 2026-12-20) — so the bridge's twin
-  (`ParamConverter.FirstUnconvertible`, `BridgeCommandBase.cs:92-94`)
-  is reachable only through raw: `{"limit":"abc"}` → exit 4 `Parameter
+  (`dynamic.go:96-102`; live 2026-12-20) — so the bridge's twin is
+  reachable only through raw: `{"limit":"abc"}` → exit 4 `Parameter
   'limit' must be an integer.` and create_wall `level_id "abc"` → exit
-  4 `Parameter 'level_id' must be an integer.`, both failed tasks whose
-  result carries NO `units` key (the gate returns before
-  `UnitsContext.Finish` at `:97`; live 2026-12-20). Product gap,
-  recorded and not fixed (issue #362). `--no-wait` still exits 0 with the
+  4 `Parameter 'level_id' must be an integer.` — since PRs #377/#378
+  router refusals whose results carry the CANONICAL `units` key
+  (issue #362 closed; the 2026-12-20 build had no echo; live
+  2026-12-22). `--no-wait` still exits 0 with the
   task_id receipt, so poll
   before trusting it (a bare `task -ti <id>` right after the receipt can
   still read `running`, live 2026-12-14; pass `--wait 10`). `/api/metrics`
   counts these under `total_commands` and `total_errors` since PR #290
-  (live 2026-12-14) — handler-executed refusals only: a refusal that
-  returns before the stopwatch is NOT counted (unknown command
-  `CommandRouter.cs:142-145`, document mismatch `:148-155`, missing
-  `expected_document` `:157-167`), while the read-only block IS counted
-  (`:182-188` reaches `:237`).
+  (live 2026-12-14) — and since PR #378 the stopwatch starts BEFORE
+  pre-flight, so EVERY refusal is counted, unknown command and document
+  mismatch included (live 2026-12-22: `no_such_cmd` appeared in
+  `by_command` with errors=1); the snapshot carries
+  `finalization_failures` (PR #377 review).
 - Pre-queue refusals (PRs #269-#271) — an unknown top-level key
   (`dryRun`, `bogus`, anything unlisted) and a `dry_run` key directly
   under `parameters` are refused before dedup and before the SSE
@@ -393,7 +402,7 @@ Run "nowait" ($U + @("--no-wait","create_wall","--start-x","0","--start-y","0",
 Run "poll"  ($U + @("task","-ti","<GUID>"))          # single GET: status completed + result
 # body keys (live 2026-12-20, a ping): command, completed_at, outcome, progress, request_id, result, started_at, status, task_id
 #   a committed create_wall also carries receipt (BuildTaskStatusPayload CliHttpServer.cs:988-989, attached to
-#   the task at CommandRouter.cs:218-220; source-read, not re-driven 2026-12-20)
+#   the task at CommandRouter.cs:174-176; source-read, not re-driven 2026-12-20)
 Run "undo"  ($U + @("undo"))                          # clean up the wall
 
 # dedup: same X-Request-Id twice (raw, so the Content-Type switch is visible)

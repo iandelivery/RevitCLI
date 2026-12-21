@@ -6,24 +6,33 @@
   `IDestructiveCommand` whose `IsDestructive(queuedCommand)` is true,
   and whose request is NOT a dry run, is routed through
   `AuthorizeDestructive` before any handler code
-  (`CommandRouter.cs:189-192`, the private `:254-289`): a fingerprint
-  mismatch refuses `document_mismatch` first (`:267-270`), a dead
-  decision service refuses `decision_service_down` (`:273-276`), the
+  (`CommandRouter.cs:276-277`, the private `:309-348`): a fingerprint
+  mismatch refuses `document_mismatch` first (`:322-325`), a dead
+  decision service refuses `decision_service_down` (`:328-331`), the
   gate raises a decision and PARKS the task
   (`DecisionHost.cs:88-104` — `SetWaitingForUser` at `:96`, resume at
-  `:97`), and only an allow verdict runs the handler (`:287-288`).
+  `:97`), and only an allow verdict runs the handler (`:334-347`) —
+  after the wait the router re-checks the active document (`:336-340`)
+  and `read_only` (`:341-344`; live 2026-12-22: read-only flipped on
+  during a pending `delete_element` decision, then allowed → the task
+  fails `not_started` / `read_only` "the bridge entered read-only mode
+  while the decision was pending" and the journal gains a `refused`
+  record).
   Refusals carry `outcome:"not_started"` with `error_code`
-  `declined_by_human` / `decision_expired` (`DecisionGate.cs:136-147`).
+  `declined_by_human` / `decision_expired` (`DecisionGate.cs:136-147`)
+  and now journal `refused` with their text (PR #378; live 2026-12-22:
+  the declined decision's task record read `outcome:"not_started"`,
+  `error_code:"declined_by_human"`).
   The implementors are exactly four: `execute_raw` (always),
   `delete_element`, `doc_close` (unless `save=true`) and
   `doc_save_as --overwrite true` — every other command is never gated.
-  Gate order: the gate runs before the handler
-  (`CommandRouter.cs:189-191`) while the PR #361 type gate runs inside
-  it (`BridgeCommandBase.cs:92-94`), so a RAW destructive request with
-  an unconvertible value asks the person FIRST and fails only after an
-  allow (Gotchas — Product gap, recorded and not fixed (issue #363)).
-  The typed client never reaches that order: a bad typed value exits 1
-  before any request, so no decision is raised
+  Gate order: `ParamValidator.Validate` refuses an unconvertible
+  parameter BEFORE the gate (`CommandRouter.cs:228-236` before
+  `:276-277`) — PR #378 closed issue #363: a RAW destructive request
+  with a bad value answers `invalid_parameter` / `not_started` and
+  raises NO decision (`/api/decisions` stays empty; live 2026-12-22).
+  The typed client still exits 1
+  before any request, so no decision is raised either
   (`client\internal\client\discovery\dynamic.go:96-102`, source-read);
   only a valid id does — live 2026-12-20: typed `delete_element` on id
   198694 (`--no-wait`) parked on the pending decision `d_ec97a1f8…`
@@ -197,17 +206,19 @@ revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
   u5 — older recipes whose cleanup step was a bare `delete_element` now
   need a decision answer (or `--dry-run`, which skips the gate).
 - Gate order — a RAW destructive command with an unconvertible typed
-  value raises the human decision FIRST and fails only after the
-  allow: the destructive gate runs before the handler
-  (`CommandRouter.cs:189-191`) and the type gate lives inside `Handle`
-  (`BridgeCommandBase.cs:92-94`). Product gap, recorded and not fixed
-  (issue #363). Live 2026-12-20: raw `delete_element` with
-  `element_id "abc"` `--no-wait` → task
-  `c2a42cfa-8b11-438e-aeb3-529be3c06153` accepted; `GET /api/decisions`
-  → pending decision `d_622c559175e74197b0df91ac9d7a9c76` "Command
-  'delete_element' can destroy or overwrite work in 'model'. Allow
-  it?"; `decide … allow_once` → `outcome: decided` (`choice
-  allow_once`, `grant once`); `task` → `status failed`, `outcome
-  unknown` (not `not_started`), result "Parameter 'element_id' must be
-  an integer.". The typed client exits 1 before sending and never
+  value is refused BEFORE any decision since PR #378 (issue #363
+  closed): `ParamValidator.Validate` runs in the router pre-flight
+  (`CommandRouter.cs:228-236`) ahead of the destructive gate
+  (`:276-277`), answering `invalid_parameter` / `outcome:"not_started"`
+  with the canonical units echo and a `refused` journal record.
+  Live 2026-12-22: raw `delete_element` with
+  `element_id "abc"` `--no-wait` → exit 4 `Parameter 'element_id' must
+  be an integer.` and `GET /api/decisions?state=pending` →
+  `{"decisions":[],"count":0}`. (The 2026-12-20 build asked FIRST and
+  failed after the allow with outcome `unknown` — that ordering is
+  gone.) A valid id still parks the decision "Command 'delete_element'
+  can destroy or overwrite work in 'model'. Allow it?" — the question
+  names the ACTIVE document; `decide … allow_once` runs the handler,
+  `decline` fails the task `not_started` / `declined_by_human` and
+  journals `refused`. The typed client exits 1 before sending and never
   raises that decision.

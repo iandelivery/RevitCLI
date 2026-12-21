@@ -11,9 +11,9 @@
   the RESOLVED project kinds, which on the mm-based sample models equal
   the canonical mm/m2/m3/deg — a dropped `project` resolution is
   invisible there; a project display unit outside the sixteen mapped
-  ones echoes the canonical unit — `UnitsContext.cs:161-183` on the
-  R19/R20 branch, the identical `Map` at `:197-216` for Revit 2021+
-  builds, source-read). Declared `unit_kind` inputs (schema-level, incl.
+  ones echoes the canonical unit — `UnitsContext.cs:135-157` on the
+  R19/R20 branch, the identical `Map` at `:159-190` for Revit 2021+
+  builds, source-read 2026-12-22). Declared `unit_kind` inputs (schema-level, incl.
   defaults and nested object items) convert request-unit → internal
   units (feet, ft2, ft3, radians; factor table `UnitContracts.cs:50-90`,
   the unrounded multiply at `:120-126` applied by
@@ -26,57 +26,51 @@
   kinds — `{"length":"ft","area":"m2","volume":"m3","angle":"deg"}` for
   `--units length=ft` — on success AND on error, and it survives a
   paging range error (live 2026-12-13: `get_rooms --limit 0 --units
-  area=ft2` exits 4 with the echo). The echo is absent on:
-  a units parse failure, `"project"` without a document, `--dry-run` on
-  an unsupported command, an unknown command, a document mismatch
-  (`--expect-document`, `CommandRouter.cs:148-155`), the
-  `require_expected_document` refusal (`CommandRouter.cs:157-167`,
-  PR #289), the read-only block
-  (`CommandRouter.cs:182-188`; both live 2026-12-14), the
-  `warning_policy=rollback` rewrite (`CommandRouter.cs:223`, PR #299:
-  live 2026-12-14, `--units length=ft` on a rolled-back `create_wall`
-  answers exit 4 with no `units` key), and any exception
-  thrown out of a handler (all built outside `UnitsContext.Finish`; the
-  unsupported-dry-run branch needs `raw -j` — typed, the client exits 1
-  before the bridge). Also echo-less since u5: the dialog-answers 400
+  area=ft2` exits 4 with the echo). Since PRs #377/#378 the echo is
+  stamped by `ResponseFinalizer.Run` — the ONE exit of
+  `CommandRouter.Execute` (`UnitsContext.Finish` is deleted) — on EVERY
+  /api/execute answer: success, handler error, `warning_policy=rollback`
+  rewrite (PR #299's fresh error body is rebuilt IN PLACE now, keeping
+  `data` and the echo), an exception escaping a handler, and every
+  router-level refusal (unknown command, invalid parameter,
+  unsupported dry-run, units parse failure, `"project"` without a
+  document, document mismatch `--expect-document`
+  (`CommandRouter.cs:251-257`), the `require_expected_document` refusal
+  (`:259-270`), the read-only block (`:272-274`), the destructive-gate
+  fingerprint mismatch (`:322-325`) and the decision-gate decline/expiry
+  (`:309-348`)). The echo VALUE is `cmd.ResolvedUnits ??
+  UnitContracts.CanonicalUnits`: refusals that fire before units
+  prepare echo the canonical mm/m2/m3/deg — live 2026-12-22: raw
+  `get_units` with `units length=yard` answers `Unit 'yard' is not
+  allowed for kind 'length'. Allowed units: mm, cm, m, ft, in.` WITH
+  `{"angle":"deg","area":"m2","length":"mm","volume":"m3"}` (exit 4,
+  `outcome:"not_started"`), and raw `get_views` with `limit "abc"` and
+  `units {"area":"ft2"}` answers `Parameter 'limit' must be an
+  integer.` WITH the canonical m2 echo — the ParamValidator pre-flight
+  runs BEFORE `UnitsContext.Prepare` (`CommandRouter.cs:228-236` before
+  `:242`), closing issue #362. Errors that fire AFTER prepare keep the
+  requested units — the control still holds: `--units area=ft2
+  get_views --limit 0` answers `Parameter 'limit' must be an integer
+  from 1 to 5000. Got '0'.` WITH
+  `"units":{"angle":"deg","area":"ft2","length":"mm","volume":"m3"}`
+  (re-proven live 2026-12-22). Typed, the client still exits 1 before
+  any request (`Error: --limit must be an integer`), so the type
+  refusal is reachable only through `raw -j`. The only echo-less
+  answers left are the HTTP pre-queue refusals: the dialog-answers 400
   (`CliHttpServer.cs:393-399` / `SseExecuteHandler.cs:81-87`), the
   fingerprint 400 (`CliHttpServer.cs:401-407` /
   `SseExecuteHandler.cs:89-95`), the `RefusedWhileWaiting` 409
-  (`CliHttpServer.cs:409-414`, built by `WaitingRefusal` `:639-647`),
-  the destructive-gate fingerprint mismatch (`CommandRouter.cs:266-270`)
-  and the decision-gate refusal (`CommandRouter.cs:278-280`).
-  `RefusedWhileWaiting` calls `CommandRouter.GetHandler` (`:633`), so an
-  unknown command while a person is owed answers 409, not the
-  unknown-command error — still no echo. Gate order is unchanged: the
-  three pre-queue refusals run strictly before units parsing
-  (`BridgeCommandBase.cs:86`). Live 2026-12-19: a raw `get_units` with
-  `units length=yard` AND `dialog_answers {"dlg":"nope"}` answered the
-  dialog-answers 400, not the yard error; the same with
-  `document_fingerprint "deadbeef"` answered the fingerprint 400; the
-  yard error alone kept its no-echo; a handler error under
-  `--units length=ft` kept the four-kind units echo. Since PR #361 the
-  echo-less list also holds the parameter type gate: the base answers
-  `CommandResponse.Error` from `ParamConverter.FirstUnconvertible`
-  (`BridgeCommandBase.cs:92-94`) BEFORE `UnitsContext.Finish` at `:97`,
-  and the units-prepare error at `:86-88` is built the same way —
-  neither carries a `units` key. Product gap, recorded and not fixed
-  (issue #362). Live 2026-12-20: raw `get_views` with `limit "abc"` and
-  `units {"area":"ft2"}` exits 4 `Parameter 'limit' must be an
-  integer.` with no units key; `create_wall` with `level_id "abc"`
-  likewise; `create_wall` with units `length "yard"` answers `Unit
-  'yard' is not allowed for kind 'length'. Allowed units: mm, cm, m, ft,
-  in.` with no units key (the `get_units` twin the same). Control:
-  `--units area=ft2 get_views --limit 0` answers `Parameter 'limit' must
-  be an integer from 1 to 5000. Got '0'.` WITH
-  `"units":{"angle":"deg","area":"ft2","length":"mm","volume":"m3"}` —
-  a range error is the handler's and keeps the echo. Typed, the client
-  exits 1 before any request (`Error: --limit must be an integer`), so
-  the gap is reachable only through `raw -j`. The gate sits inside
-  `handler.Handle`, so on a destructive command the human decision is
-  raised FIRST and the task then fails with outcome `unknown`, not
-  `not_started` (live 2026-12-20: raw `delete_element` with
-  `element_id "abc"`, allowed once → `Parameter 'element_id' must be an
-  integer.`) — product gap, recorded and not fixed (issue #363). The
+  (`CliHttpServer.cs:409-414`, built by `WaitingRefusal`), and
+  non-object JSON bodies. The three pre-queue refusals still run
+  strictly before units parsing. Live 2026-12-19 (re-stamped shape):
+  a raw `get_units` with `units length=yard` AND `dialog_answers
+  {"dlg":"nope"}` still answers the dialog-answers 400, not the yard
+  error. A bad parameter on a DESTRUCTIVE command now refuses BEFORE
+  any decision is raised (PR #378 closed issue #363): the refusal is
+  `invalid_parameter` / `not_started`, the journal gains a `refused`
+  record, and `/api/decisions` stays empty — live 2026-12-22: raw
+  `delete_element` with `element_id "abc"` answered the type refusal
+  with zero pending decisions. The
   rewrite recurses into paged item arrays:
   `get_pipes` (x/y/z/diameter/length), `get_ducts`, `get_cable_trays`
   and `get_cable_tray_types` (source-read), and — since PR #231 —
@@ -146,7 +140,7 @@ Run "units-no-doc" ($U + @("get_units"))
 Run "units-doc" ($U + @("get_units"))       # project matrix populated (live 2026-12-19: length mm, area m2, volume m3, angle deg)
 
 Run "units-bad-unit" ($U + @("raw","-j",'{"command":"get_units","units":{"length":"yard"}}'))
-# failed event: "Unit 'yard' is not allowed for kind 'length'. Allowed units: mm, cm, m, ft, in." (exit 4, NO units key — live 2026-12-19)
+# failed event: "Unit 'yard' is not allowed for kind 'length'. Allowed units: mm, cm, m, ft, in." (exit 4 WITH the canonical units echo + journal "refused" — no units key live 2026-12-19, echo since PRs #377/#378, re-proven live 2026-12-22)
 Run "units-bad-kind" ($U + @("raw","-j",'{"command":"get_units","units":{"mass":"kg"}}'))
 # "Unknown unit kind 'mass' in 'units'. Allowed kinds: length, area, volume, angle." (exit 4; live 2026-12-19)
 
@@ -180,13 +174,14 @@ Run "undo" ($U + @("undo"))    # one per created wall
 
 # echo-on-error proof (live): a handler-returned error still carries the units map —
 Run "err-echo" ($U + @("--units","length=ft","get_element_by_id","--element_id","99999999"))
-# exit 4 "Element with ID 99999999 not found." WITH "units":{"length":"ft","area":"m2","volume":"m3","angle":"deg"} (live 2026-12-19: units.length ft)
-# ...but the parse failures above and "project" without a document carry NO units key,
-# and neither do an unknown command or a handler exception.
-# ...nor does the PR #361 type gate (product gap, issue #362; live 2026-12-20) — raw only,
+# exit 4 "Element with ID 99999999 not found." WITH "units":{"length":"ft","area":"m2","volume":"m3","angle":"deg"} (live 2026-12-19: units.length ft; re-proven live 2026-12-22 with a just-undone wall id, units.length m)
+# since PRs #377/#378 EVERY execute answer carries the echo — unknown command, parse
+# failures, "project" without a document, handler exceptions, all router refusals.
+# The PR #361 type error is now a router invalid_parameter refusal — raw only,
 # because typed `--limit abc` exits 1 at the client with "Error: --limit must be an integer":
 Run "type-gate-raw" ($U + @("raw","-j",'{"command":"get_views","parameters":{"limit":"abc"},"units":{"area":"ft2"}}'))
-# exit 4 "Parameter 'limit' must be an integer." with NO units key
+# exit 4 "Parameter 'limit' must be an integer." WITH the CANONICAL echo (m2, not ft2 —
+# the validator runs before units prepare) and journal outcome "refused" (live 2026-12-22)
 Run "limit0-ft2" ($U + @("--units","area=ft2","get_views","--limit","0"))
 # control: exit 4 "Parameter 'limit' must be an integer from 1 to 5000. Got '0'." WITH "units":{"angle":"deg","area":"ft2","length":"mm","volume":"m3"}
 
@@ -228,7 +223,8 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
   rows in INTERNAL units before this rewrite
   (`PaginatedQueryHandler.cs:144` calling
   `PagedResultBuilder.TrimToByteBudget`, `PagedResultBuilder.cs:152-174`
-  with the PR #297 counting writer, then `UnitsContext.cs:92-96`),
+  with the PR #297 counting writer, then the `ResponseFieldKinds`
+  rewrite at `ResponseFinalizer.cs:81-82`),
   so an mm2 page can exceed the budget on the wire. Live 2026-12-13 on
   golden_nugget with a 2400 budget: `get_rooms` answered 26 rows under
   m2, mm2 and ft2 at 2337, 2494 and 2367 wire bytes.

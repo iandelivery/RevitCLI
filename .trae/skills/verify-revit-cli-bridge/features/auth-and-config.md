@@ -60,7 +60,7 @@
   implements `IDestructiveCommand` and `IsDestructive` is always true
   (`Handlers\Raw\ExecuteRawHandler.cs:19`, `:27`), so the router parks
   it on a human decision before any handler code
-  (`CommandRouter.cs:189-191`; decisions-and-holds.md). Live
+  (`CommandRouter.cs:276-277`, `:309-348`; decisions-and-holds.md). Live
   2026-12-20: an unanswered decision ended the task `not_started` with
   exit 4 "Command 'execute_raw' was not allowed in time: the decision
   expired unanswered. Decision d_…." (`error_code decision_expired`);
@@ -270,28 +270,33 @@
   with top-level `outcome:"not_started"` (PR #333; live 2026-12-18 for
   `execute_raw` and `zoom_to_fit`: exit 4, the task row reading the
   same outcome; live 2026-12-20 for `create_wall`: exit 4, the same
-  message, `outcome "not_started"`, no `units` key, while
+  message, `outcome "not_started"`; since PRs #377/#378 the refusal
+  carries `error_code:"read_only"`, the CANONICAL units echo, and
+  journals outcome `refused` in the failure journal with the refusal
+  text (no-units + "journals nothing" live 2026-12-17/20; issue #362
+  adjacent behavior closed; live 2026-12-22 for `create_wall` under the
+  lock: exit 4 with echo + a `refused` record, while
   `get_levels --limit 1` passed under the lock with its units echo);
-  client exit 4; the refusal journals NOTHING in the
-  failure journal — `handlerRan` false
-  fails `answeredError`, so `JournalFailure` early-returns
-  (the guard at `CommandRouter.cs:294-303`, early return `:301-303`;
-  the call at `:237`); live
-  2026-12-17: the failures count
-  13→13 across the refusal and only the `command_executed`
-  `status=error` line is logged) — but the task keeps its `accepted`
+  client exit 4 — but the task keeps its `accepted`
   ledger line and ends `pending` → `failed` with outcome `not_started`
   in `operations\*.jsonl` (the arrival written at
   `TaskRegistry.cs:66`). A handler-RETURNED error IS journaled in the
   failure journal: the raw-mode refusal "Raw execution is disabled. Set
   'allow_raw_execution: true' in cli_bridge_setting.json to enable."
   (exit 4, units echo present) landed as a `failed` record under
-  `suppress` (live 2026-12-19, seq 102). It is the THIRD gate, after
-  `document_mismatch` and `require_expected_document`'s
-  `document_unconfirmed` (`CommandRouter.cs:148-167`, `:182-188`): with both keys
+  `suppress` (live 2026-12-19, seq 102). It is the FOURTH gate, after
+  `ParamValidator.Validate`, `document_mismatch` and
+  `require_expected_document`'s
+  `document_unconfirmed` (`CommandRouter.cs:228-236`, `:251-257`,
+  `:259-270`, `:272-274`): with both keys
   on, an unpinned write answers the expected_document refusal, and the
   same write pinned with `--expect-document` meets the lock (live
-  2026-12-14). 31 read handlers carry the
+  2026-12-14). Since PR #378 the gate ALSO re-reads `read_only` once
+  after a decision wait: flip the lock on while a destructive decision
+  is pending, allow, and the approved write is refused "the bridge
+  entered read-only mode while the decision was pending"
+  (`CommandRouter.cs:341-344`; live 2026-12-22 on `delete_element`).
+  31 read handlers carry the
   marker (ping, document_info, doc_list, get_units, search_elements,
   check_sheet_bounds, check_viewport_overlaps, and the get_* list
   commands); `execute_raw`, `batch`, every create/modify/delete, the
@@ -308,7 +313,10 @@
   `/api/health` carries `read_only`; every CommandDef publishes
   `read_only` (schema). Client: `read-only [--enable | --disable]`
   (builtin, GET when bare). The settings window (the VS Code-style panel
-  the ribbon `Setting` button toggles, `BridgeStatusWindow.cs`) exposes
+  the ribbon button — named `Setting` at launch (PR #317), renamed
+  `Settings` and kept enabled with no document by PR #374,
+  `BridgeApp.cs` / `ToggleBridgeCommand.cs` — toggles,
+  `BridgeStatusWindow.cs`) exposes
   read-only as a checkbox row — the SetReadOnly path is sync config, no
   ExternalEvent — and the runtime override survives config reloads
   (sticky; live 2026-12-16). The lock is advisory: any client
@@ -456,7 +464,7 @@ try {
 Run "raw-on" ($U + @("execute_raw","--code","return 6*7;"))
 # exit 0, result "42" (always a string) — proves raw is enabled by default (needs a document open)
 # NON-DRY-RUN execute_raw IS DESTRUCTIVE (ExecuteRawHandler.cs:19, :27): the task parks on a
-# decision (CommandRouter.cs:189-191) and the exit 0 is read only AFTER `decide <id> allow_once`;
+# decision (CommandRouter.cs:276-277) and the exit 0 is read only AFTER `decide <id> allow_once`;
 # unanswered -> exit 4 "Command 'execute_raw' was not allowed in time: the decision expired unanswered. Decision d_…."
 # (live 2026-12-20); `execute_raw --dry-run --code ...` skips the gate -> exit 0, data.dry_run true,
 # "[DRY-RUN] Code compiled without errors. Nothing was executed." (live 2026-12-20)
@@ -479,7 +487,7 @@ Run "ro-query"   ($U + @("read-only"))                                  # {"read
 Run "ro-ping"    ($U + @("ping"))                                       # exit 0 (marker)
 Run "ro-levels"  ($U + @("get_levels"))                                 # exit 0 (marker)
 Run "ro-raw"     ($U + @("execute_raw","--code","return doc.Title;"))   # exit 4 "...is blocked: the bridge is in read-only mode."
-Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; that JSON has no units key (live 2026-12-13) and carries "outcome": "not_started" (every blocked command, `CommandRouter.cs:186`; live 2026-12-18 on execute_raw and zoom_to_fit)
+Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; since PRs #377/#378 the body carries "outcome": "not_started", "error_code": "read_only" and the CANONICAL units echo, and the journal gains a "refused" record (no units key live 2026-12-13; live 2026-12-22; every blocked command, `CommandRouter.cs:272-274` then `:288-294`)
 Run "ro-health"  — Invoke-RestMethod "$B/api/health"                    # read_only true
 Run "ro-off"     ($U + @("read-only","--disable"))                      # exit 0, "Read-only mode disabled..."
 Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again, after its decision is allowed
@@ -533,7 +541,7 @@ $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
 # Sticky override: POST /api/read-only {"enabled":true}, then edit any other key ->
 #   the reload line lists overrides=read_only and GET /api/read-only still answers true.
 
-# settings window (PR #317; live 2026-12-16): the ribbon "Setting" button toggles ONE
+# settings window (PR #317; live 2026-12-16; button renamed "Settings" + no-document enablement in PR #374, source-read 2026-12-22): the ribbon button toggles ONE
 # window. The window exposes 17 rows including the four u5 keys
 #   (SettingDefinition.cs:84,88,92,113); Save logs config_ui_set (:427).
 # From the shell, drive the same static ShowWindow through execute_raw reflection:
