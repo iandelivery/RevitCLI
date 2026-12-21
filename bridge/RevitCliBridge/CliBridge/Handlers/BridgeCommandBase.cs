@@ -14,7 +14,7 @@ namespace RevitCliBridge.Handlers
     /// Provides safe defaults for <see cref="IBridgeCommand"/> metadata properties
     /// so existing handlers remain compatible without changes.
     /// </summary>
-    public abstract class BridgeCommandBase : IBridgeCommand
+    public abstract class BridgeCommandBase : IBridgeCommand, IResponseFieldKinds
     {
         public abstract string CommandName { get; }
 
@@ -93,8 +93,7 @@ namespace RevitCliBridge.Handlers
             if (typeError is not null)
                 return CommandResponse.Error(cmd.TaskId, typeError).ToJson();
 
-            var result = Execute(app, cmd);
-            return UnitsContext.Finish(this, units, cmd.DryRun ? CommandResponse.MarkDryRun(result) : result);
+            return Execute(app, cmd);
         }
 
         /// <summary>

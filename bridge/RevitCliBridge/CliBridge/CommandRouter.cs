@@ -220,7 +220,9 @@ namespace RevitCliBridge
                 receiptTask.Receipt = receipt.Receipt;
 
             sw.Stop();
-            resultJson = CommandResponse.ApplyWarningPolicy(resultJson, capture.RollbackFailures);
+            resultJson = ResponseFinalizer.Run(queuedCommand, resultJson,
+                (handler as IResponseFieldKinds)?.ResponseFieldKinds,
+                capture.RollbackFailures, capture.ResolvedErrors).Json;
             var success = !CommandResponse.IsError(resultJson);
             MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
             CliLogger.Info("command_executed",
@@ -235,7 +237,7 @@ namespace RevitCliBridge
                 ("rollback_failures", capture.RollbackFailures.Count),
                 ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
             JournalFailure(handlerFailure, handlerRan, resultJson, queuedCommand, active?.Title, capture);
-            return CommandResponse.WithResolvedFailures(resultJson, capture.ResolvedErrors);
+            return resultJson;
         }
 
         /// <summary>

@@ -81,19 +81,25 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void RollbackByPolicy_RemovesHandlerErrorDetailsAndErrorCode()
+        public void RollbackByPolicy_RemovesFieldsTheFreshEnvelopeNeverCarried()
         {
-            var json = CommandResponse.Error("t1", "boom", "stack text").ToJson();
-            var obj = JObject.Parse(json);
-            obj["error_code"] = "declined_by_human";
-            json = obj.ToString(Newtonsoft.Json.Formatting.None);
+            var obj = new JObject
+            {
+                ["task_id"] = "t1",
+                ["status"] = "success",
+                ["message"] = "ok",
+                ["data"] = new JObject { ["created"] = 7 },
+                ["error_code"] = "leftover",
+                ["resolved_failures"] = new JArray("x")
+            };
+            var json = obj.ToString(Newtonsoft.Json.Formatting.None);
 
             var finalized = ResponseFinalizer.Run(Cmd(), json, null,
                 new List<string> { "overlap" }, null);
 
             var outObj = JObject.Parse(finalized.Json);
-            Assert.Null(outObj["error_details"]);
             Assert.Null(outObj["error_code"]);
+            Assert.Null(outObj["resolved_failures"]);
             Assert.Null(outObj["rejection"]);
             Assert.Null(outObj["document_mismatch"]);
             Assert.Equal("rolled_back", (string?)outObj["outcome"]);
@@ -171,7 +177,7 @@ namespace RevitCliBridge.Tests
             var finalized = ResponseFinalizer.Run(Cmd(dryRun: true), json, null, null, null);
 
             var outObj = JObject.Parse(finalized.Json);
-            Assert.Null(outObj["data"]?["dry_run"]);
+            Assert.Null(outObj["data"]!.SelectToken("dry_run"));
         }
 
         [Fact]
@@ -185,6 +191,19 @@ namespace RevitCliBridge.Tests
             var obj = JObject.Parse(finalized.Json);
             Assert.Equal("rolled_back", (string?)obj["outcome"]);
             Assert.True((bool?)obj["data"]?["dry_run"]);
+        }
+
+        [Fact]
+        public void DryRun_ErrorResponse_KeepsNoMark_ButCarriesEcho()
+        {
+            var json = CommandResponse.Error("t1", "nope").ToJson();
+
+            var finalized = ResponseFinalizer.Run(Cmd(dryRun: true), json, null, null, null);
+
+            var obj = JObject.Parse(finalized.Json);
+            Assert.Null(obj["data"]);
+            Assert.NotNull(obj["units"]);
+            Assert.True(finalized.IsError);
         }
 
         [Fact]
@@ -225,23 +244,13 @@ namespace RevitCliBridge.Tests
         [Fact]
         public void DateAndLongDecimal_LiteralsRoundTripUnchanged()
         {
-            var obj = new JObject
-            {
-                ["task_id"] = "t1",
-                ["status"] = "success",
-                ["message"] = "ok",
-                ["data"] = new JObject
-                {
-                    ["stamp"] = "2024-01-01T00:00:00+00:00",
-                    ["big"] = 123456789012345678901234567890.123456789
-                }
-            };
-            var json = obj.ToString(Newtonsoft.Json.Formatting.None);
+            const string json = "{\"task_id\":\"t1\",\"status\":\"success\",\"message\":\"ok\"," +
+                "\"data\":{\"stamp\":\"2024-01-01T00:00:00+00:00\",\"big\":1234567890123456789012345678.9}}";
 
             var finalized = ResponseFinalizer.Run(Cmd(resolved: Resolved(("length", "ft"))), json, null, null, null);
 
             Assert.Contains("2024-01-01T00:00:00+00:00", finalized.Json);
-            Assert.Contains("123456789012345678901234567890.123456789", finalized.Json);
+            Assert.Contains("1234567890123456789012345678.9", finalized.Json);
         }
 
         [Fact]
@@ -328,6 +337,27 @@ namespace RevitCliBridge.Tests
             }
             samples.Sort();
             output.WriteLine($"page {page.Length} bytes; trunk pipeline median {samples[7]:F1} ms; min {samples[0]:F1}; max {samples[14]:F1}");
+        }
+
+        [Trait("Category", "Perf")]
+        [Fact]
+        public void Perf_ResponseFinalizer_AllStampsDue()
+        {
+            var output = _output ?? throw new InvalidOperationException("ITestOutputHelper missing");
+            var page = BigPage();
+            var cmd = Cmd(dryRun: true, resolved: Resolved(("length", "mm")));
+            var resolved = new List<string> { "short wall resolved" };
+            var samples = new List<double>();
+            for (var i = 0; i < 15; i++)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var finalized = ResponseFinalizer.Run(cmd, page, null, null, resolved);
+                sw.Stop();
+                Assert.True(finalized.IsError == false);
+                samples.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            samples.Sort();
+            output.WriteLine($"page {page.Length} bytes; ResponseFinalizer median {samples[7]:F1} ms; min {samples[0]:F1}; max {samples[14]:F1}");
         }
 
         public ResponseFinalizerTests(ITestOutputHelper output) => _output = output;

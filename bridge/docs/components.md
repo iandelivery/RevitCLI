@@ -211,9 +211,9 @@ button — without this, the workflow freezes. Apply via
 failure goes to the command's `WarningCapture` scope: deleted warnings in
 `Warnings`, resolved errors in `ResolvedErrors`. The `command_executed` line
 logs both as `warnings=N warning_texts=…` and
-`resolved_errors=N resolved_error_texts=…`. `CommandRouter` adds the top-level
-`resolved_failures` field and its message suffix to a success that names none
-(`CommandResponse.WithResolvedFailures`), so a handler on a plain `Transaction`
+`resolved_errors=N resolved_error_texts=…`. `ResponseFinalizer` adds the top-level
+`resolved_failures` field and its message suffix to a success that names none,
+so a handler on a plain `Transaction`
 reports its resolved errors the same way a `DryRunTransaction` handler does,
 and the `data` shape stays stable.
 
@@ -224,9 +224,11 @@ without deleting or resolving anything, so `Commit()` returns with the
 transaction rolled back. `HandlerUtilities.ApplyFailureHandling` sets
 `SetClearAfterRollback(true)` under that policy, because Revit 2019 otherwise
 shows the pending warnings in a modal dialog that blocks `Commit()`.
-`CommandRouter` runs `CommandResponse.ApplyWarningPolicy` on the handler's
-result: a success becomes the error `Rolled back by warning_policy=rollback:
-N warning(s): <texts>` (the client exits 4), an error the handler built stays
+`ResponseFinalizer` rebuilds the handler's
+result in place when the capture holds such failures: a success becomes the
+error `Rolled back by warning_policy=rollback:
+N warning(s): <texts>` with `outcome: rolled_back` (the client exits 4), `data`
+is kept, an error the handler built stays
 as it is, and the `command_executed` line gains
 `rollback_failures=N rollback_texts=…`. A dry run never reaches the
 preprocessor, so it rolls back as before.

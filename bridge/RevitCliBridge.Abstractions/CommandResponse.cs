@@ -93,74 +93,15 @@ namespace RevitCliBridge.Abstractions
         }
 
         /// <summary>
-        /// Adds the top-level <c>resolved_failures</c> field and the message
-        /// suffix of <see cref="SuccessWithResolvedFailures"/> to a serialized
-        /// success response that names none yet. An error response, a response
-        /// that already carries the field, an empty list, and text that is not
-        /// JSON come back unchanged.
+        /// The message suffix naming the Revit errors the failure preprocessor
+        /// auto-resolved. One wording for both paths that stamp
+        /// <c>resolved_failures</c>: <see cref="SuccessWithResolvedFailures"/>
+        /// and the response finalizer.
         /// </summary>
-        public static string WithResolvedFailures(string json, IReadOnlyList<string>? resolvedFailures)
-        {
-            if (resolvedFailures is null || resolvedFailures.Count == 0)
-                return json;
-            try
-            {
-                var obj = JObject.Parse(json);
-                if ((string?)obj["status"] != "success" || obj["resolved_failures"] is not null)
-                    return json;
-                obj["message"] = ResolvedSuffix((string?)obj["message"] ?? string.Empty, resolvedFailures.Count);
-                obj["resolved_failures"] = new JArray(resolvedFailures.Select(text => (JToken)text).ToArray());
-                return obj.ToString(Formatting.None);
-            }
-            catch
-            {
-                return json;
-            }
-        }
-
-        private static string ResolvedSuffix(string message, int count) =>
+        public static string ResolvedSuffix(string message, int count) =>
             message.Length == 0
                 ? $"Revit auto-resolved {count} error(s), see resolved_failures."
                 : $"{message} Revit auto-resolved {count} error(s), see resolved_failures.";
-
-        /// <summary>
-        /// The refusal for a transaction that warning_policy=rollback rolled
-        /// back. <paramref name="failures"/> are the descriptions the
-        /// preprocessor recorded; a repeated text is listed once and the
-        /// count in the message is that distinct count.
-        /// </summary>
-        public static CommandResponse RolledBackByPolicy(string taskId, IReadOnlyList<string> failures)
-        {
-            var texts = failures.Distinct().ToList();
-            var response = Error(taskId,
-                $"Rolled back by warning_policy=rollback: {texts.Count} warning(s): {string.Join(" | ", texts)}");
-            response.Outcome = OutcomeRolledBack;
-            return response;
-        }
-
-        /// <summary>
-        /// Turns a success response into the <see cref="RolledBackByPolicy"/>
-        /// error when the command's capture holds failures the policy rolled
-        /// a transaction back for. An error response (the handler noticed
-        /// the rollback and said so itself), a null or empty list, and text
-        /// that is not JSON come back unchanged.
-        /// </summary>
-        public static string ApplyWarningPolicy(string json, IReadOnlyList<string>? rollbackFailures)
-        {
-            if (rollbackFailures is null || rollbackFailures.Count == 0)
-                return json;
-            try
-            {
-                var obj = JObject.Parse(json);
-                if ((string?)obj["status"] != "success")
-                    return json;
-                return RolledBackByPolicy((string?)obj["task_id"] ?? string.Empty, rollbackFailures).ToJson();
-            }
-            catch
-            {
-                return json;
-            }
-        }
 
         public static CommandResponse Error(string taskId, string message, string? errorDetails = null) =>
             new CommandResponse
@@ -251,37 +192,6 @@ namespace RevitCliBridge.Abstractions
             catch
             {
                 return null;
-            }
-        }
-
-        /// <summary>
-        /// Marks a successful response as the result of a dry run by
-        /// setting <c>data.dry_run</c> to true. A response without
-        /// <c>data</c> gains <c>data</c> with that one key. An error
-        /// response, a response whose <c>data</c> is not an object, and
-        /// text that is not JSON come back unchanged.
-        /// </summary>
-        public static string MarkDryRun(string json)
-        {
-            try
-            {
-                var obj = JObject.Parse(json);
-                if ((string?)obj["status"] != "success")
-                    return json;
-
-                var data = obj["data"];
-                if (data is JObject bag)
-                    bag["dry_run"] = true;
-                else if (data is null || data.Type == JTokenType.Null)
-                    obj["data"] = new JObject { ["dry_run"] = true };
-                else
-                    return json;
-
-                return obj.ToString(Formatting.None);
-            }
-            catch
-            {
-                return json;
             }
         }
 

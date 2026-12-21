@@ -34,7 +34,6 @@ namespace RevitCliBridge.ArchTests
 
         private static readonly (string FromType, Module To)[] KnownBackEdges =
         {
-            ("RevitCliBridge.Units.UnitsContext", Module.Handlers),
             ("RevitCliBridge.Tasks.CliCommandHandler", Module.Hosting),
             ("RevitCliBridge.Transport.CliHttpServer", Module.Hosting),
         };
