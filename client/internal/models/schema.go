@@ -50,6 +50,8 @@ type CommandParamSchema struct {
 	Default     interface{}          `json:"default,omitempty"`
 	ShortFlag   string               `json:"short_flag,omitempty"`
 	EnumValues  []string             `json:"enum_values,omitempty"`
+	Minimum     *float64             `json:"minimum,omitempty"`
+	Maximum     *float64             `json:"maximum,omitempty"`
 	Properties  []CommandParamSchema `json:"properties,omitempty"`
 	Context     interface{}          `json:"context,omitempty"`
 }
