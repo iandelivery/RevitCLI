@@ -55,7 +55,11 @@ line in `operations\<date>.jsonl` under the data directory, written and
 flushed before the bridge reports the transition. The line carries `seq`,
 `timestamp`, `task_id`, `request_id`, `command`, `status`, `outcome`,
 `dry_run`, `document_title` and, for a write, `receipt`. A request whose
-arrival line cannot be written answers 503 and nothing runs. A transition
+arrival line cannot be written answers 503 and nothing runs on
+`POST /api/execute`; the same request with `Accept: text/event-stream`
+answers HTTP 200 with the error as `application/json` and no frames,
+because the stream has not started, so a client reads the Content-Type
+there, not the status. A transition
 line that cannot be written is logged and the task still reports. Day files
 older than 30 days are purged at startup, when every task the previous
 session left open is also written as `lost`.
@@ -72,7 +76,10 @@ queued caller reads what it waits behind and whether a person is needed
 without another request. The terminal frame is
 `{"task_id", "status", "result"}`, with `status: "timeout"` when the task
 timed out. The bridge keeps the stream open after that frame. The Go client
-closes it at the first terminal frame.
+closes it at the first terminal frame. A request the bridge refuses before
+any task exists, an unwritable ledger arrival line included, never starts
+the stream: it answers 200 `application/json` with the error body and no
+frames.
 
 ## Command Versioning
 
@@ -673,9 +680,9 @@ noticed the rollback itself and answered an error keeps its own response.
 | `decision_ttl_seconds` | `int` | `300` | How long a raised decision waits for an answer when its caller names none; a destructive command parks on a person for this long before it fails `not_started`. A value of 0 or less falls back to the default at load |
 | `notify_command` | `string?` | `null` | A command run once for every raised decision with the record on stdin and `REVIT_CLI_DECISION_ID` in its environment; killed after 10 s, never retried. Empty turns it off |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
-| `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
+| `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
-| `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` at load. Restart required |
+| `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` at load |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
 | `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |
@@ -691,6 +698,13 @@ value. Every other key is
 deserialized into the class and kept as written. Invalid JSON or a wrong JSON
 type is the only load failure. A key that the file omits keeps the default in
 the table or in `CliBridgeConfig`.
+
+The bridge watches the file and applies a change live, with a
+`config_reloaded` log line naming the generation and the changed keys;
+`warning_policy` and `require_expected_document` apply to the next command.
+Only `schema_version`, `enabled`, `api_key` and `allow_unsigned_plugins`
+keep the value Revit started with until it restarts; a change to one of
+those logs `config_key_deferred` with `reason=restart_required`.
 
 The Go client keeps its own copy of this config for `configure`. That copy runs
 `Validate` on load and only logs a warning (`client/internal/config/config.go`).
