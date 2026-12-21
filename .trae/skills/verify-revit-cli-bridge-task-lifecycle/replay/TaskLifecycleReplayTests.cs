@@ -355,6 +355,57 @@ namespace RevitCliBridge.Tests
                 $"{torn} of {Trials} trials ended with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
         }
 
+        private const string SkipJson = "{\"status\":\"error\",\"message\":\"Skipped by the client before it started.\"}";
+
+        /// <summary>
+        /// The client's skip (PR #365) races the Revit thread: thread A runs
+        /// <see cref="TaskStateMachine.SetRunning"/>, thread B the one locked step
+        /// <see cref="TaskStateMachine.SkipPending"/> (TaskRegistry.Skip's body).
+        /// SkipEndsOnlyPending must hold on the real code: the skip either wins from
+        /// pending (timeout / not_started, the skipped-by-the-client result, the
+        /// request id released) or is refused while the task runs to completion.
+        /// A task that has started is never ended by a skip as unknown.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Concurrent_StartVsSkip_TheSkipNeverEndsAStartedTask()
+        {
+            int skipWon = 0, startWon = 0;
+            var (torn, closestNs, samples) = Race(
+                (t, _) => TaskStateMachine.SetRunning(t),
+                (t, _) => TaskStateMachine.SkipPending(t, SkipJson),
+                after: t =>
+                {
+                    TaskStateMachine.SetCompleted(t, OkJson);
+                    if (t.Status == CliTaskStatus.Timeout) skipWon++;
+                    else if (t.Status == CliTaskStatus.Completed) startWon++;
+                },
+                consistent: (t, wire) =>
+                {
+                    string? tcs = TcsJson(t);
+                    var frames = TerminalFrames(wire);
+                    if (t.Status == CliTaskStatus.Timeout)
+                    {
+                        if (t.Outcome != TaskOutcome.NotStarted) return false;
+                        if (t.ResultJson != SkipJson || tcs != SkipJson) return false;
+                        if (t.RequestId != null) return false;
+                        return frames.Count == 1 && frames[0] == "failed" && wire[wire.Count - 1] == "failed";
+                    }
+                    if (t.Status == CliTaskStatus.Completed)
+                    {
+                        if (t.Outcome != TaskOutcome.Applied) return false;
+                        if (t.ResultJson != OkJson || tcs != OkJson) return false;
+                        if (t.RequestId == null) return false;
+                        return frames.Count == 1 && frames[0] == "completed" && wire[wire.Count - 1] == "completed";
+                    }
+                    return false;
+                });
+            RequireOverlap(closestNs);
+            Assert.True(skipWon > 0 && startWon > 0,
+                $"INCONCLUSIVE: only one order occurred (skip won {skipWon}, start won {startWon} of {Trials} trials); rerun on an idle machine");
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended with a skip that ended a started task or a record that disagrees (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+        }
+
         /// <summary>
         /// The deadline watcher (PR #314) races the Revit thread: thread A arms the real
         /// deadline (alternating 0 ms and 1 ms budgets so both orders occur), thread B posts

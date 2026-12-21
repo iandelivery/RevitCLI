@@ -57,8 +57,6 @@ const lostLabel = (p) => {
 const skipLabel = (p, v) => {
   switch (p) {
     case "called": return "skip not called yet";
-    case "decided": return "the skip read the status: pending, about to end the task";
-    case "wantRead": return `the skip's timeout read the status, will answer ${timeoutAnswer(v.skipWant)}`;
     case "statusSet":
     case "resultSet": return "the skip writes 'timed out'";
     case "idReleased": return "the skip releases the request id";
@@ -106,9 +104,7 @@ export const step = (action, from, to) => {
     case "LostEnd": return to.lostPc === "exit" ? "the lost marker takes the lock: already ended, writes nothing" : endWrite("the bridge's restart", to);
     case "LostResultWrite": return "the lost marker stores the lost error";
     case "LostTcsWrite": return from.tcs !== none ? "the lost marker tries to hand over the lost error, the client already has one" : "the lost marker hands the lost error to the client";
-    case "SkipDecide": return to.skipPc === "exit" ? "the skip reads the status: not pending, answers 409 and writes nothing" : "the skip reads the status: pending, goes on";
-    case "SkipWant": return from.status === "pending" ? "the skip's timeout reads the status: pending, will answer not started" : `the skip's timeout reads the status: ${statusLabel(from.status)}, will answer unknown`;
-    case "SkipEnd": return to.skipPc === "finalPending" ? "the skip takes the lock: the move is not legal, writes nothing" : `${endWrite("the skip", to)}, answers 200`;
+    case "SkipEnd": return to.skipPc === "finalPending" ? "the skip takes the lock: not pending any more, the move is refused, writes nothing (409)" : `${endWrite("the skip", to)}, answers 200`;
     case "SkipResultWrite": return "the skip stores the skipped-by-the-client error";
     case "SkipIdStep": return to.requestId === none ? "the skip releases the request id" : "the skip keeps the request id";
     case "SkipTcsWrite": return from.tcs !== none ? "the skip tries to hand over the timeout error, the client already has one" : "the skip hands the timeout error to the waiting client";
