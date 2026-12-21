@@ -16,11 +16,11 @@
 | POST | `/api/decisions` | ✓ | Raise a decision: `{"kind", "question", "options", "task_id", "run_id", "ttl_seconds", "document_fingerprint"}`. 201 with the record and its single-use token |
 | GET  | `/api/decisions` | ✓ | The newest decisions, `?state=` and `?limit=`. With `?wait=N` (0 to 60), the long poll that answers the oldest pending decision or `still_waiting: true` |
 | GET  | `/api/decisions/{decision_id}` | ✓ | One decision record. 404 unknown |
-| POST | `/api/decisions/{decision_id}/decide` | ✓ | Answer a decision with `{"choice", "note", "grant", "by", "channel", "token"}`. The API key or the decision's token authenticates. 409 for a decided, expired or cancelled decision |
+| POST | `/api/decisions/{decision_id}/decide` | ✓ | Answer a decision with `{"choice", "note", "grant", "by", "channel", "token"}`. The API key or the decision's single-use token authenticates; a bearer with any other shape is refused at the gate and never counts against the token. 409 for a decided, expired or cancelled decision |
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
-| GET  | `/api/health` | — | Health check (public). Carries the `host` state |
+| GET  | `/api/health` | — | Liveness for anyone: `status`, `timestamp`, `read_only`. With the API key it also carries the `host` state, `pending_decisions` and the oldest pending `decision` |
 | GET  | `/api/host` | ✓ | The host state: `ui_state`, `active_task`, `queue_depth`, `dialog`, `last_pump_ms`, `bridge_instance_id`, `since` |
 | GET  | `/api/host/dialog.png` | ✓ | The open dialog as a PNG. 404 when none is open |
 | GET  | `/api/identity` | — | Instance identity: version, PID, port, `bridge_instance_id` (public) |
@@ -36,7 +36,14 @@
 `/api/identity`, `/api/auth/status` require
 `Authorization: Bearer <api_key>`. Comparison is constant-time. The bridge
 generates a key at load when the config has none, so no config value disables
-auth. Server listens on `localhost` only.
+auth. The public `GET /api/health` answers liveness only (`status`,
+`timestamp`, `read_only`); the host state with the open dialog, the pending
+decision count and the oldest decision id are added only when the request's
+bearer is the API key. `POST /api/decisions/{id}/decide` also admits a bearer
+shaped like a decision's single-use token (43 URL-safe base64 characters), so
+the handler can compare it with the decision; a bearer of any other shape
+answers 401 here like on every other path and is never counted against the
+token. Server listens on `localhost` only.
 
 **Request tracing**: Every response includes an `X-Request-Id` header. Clients
 may pass their own `X-Request-Id` to correlate; otherwise a short ID is
@@ -259,8 +266,8 @@ command without a transaction carries no `receipt`.
 ## Host state — `GET /api/host`
 
 What the Revit UI is doing, as far as the bridge can tell from the outside.
-The same payload is the `host` object of `GET /api/health` and of every SSE
-`heartbeat`. All three are served on HTTP threads and read the last
+The same payload is the `host` object of a keyed `GET /api/health` and of
+every SSE `heartbeat`. All three are served on HTTP threads and read the last
 published snapshot; none touches a Revit object.
 
 ```json
@@ -477,7 +484,10 @@ answer a rule gave (the default is `human`), and `"channel": "remote"`
 one that traveled through a tunnel (the default is `cli`). The caller
 needs the API key or the decision's single-use token, as the bearer of
 the request or in the body as `token`; the token answers that one
-decision once and nothing else. The first answer wins.
+decision once and nothing else. A bearer that is neither the key nor
+shaped like a token is refused at the auth gate and never reaches the
+registry, so it cannot count as one of the five failures that burn the
+token. The first answer wins.
 
 | Status | `outcome` | `error_code` | When |
 |---|---|---|---|
@@ -547,9 +557,10 @@ that must not act twice dedupes on the id.
 a decision whose last journal line is `raised` or `token_burned` gets a
 `cancelled` line when the bridge starts again.
 
-`GET /api/health` carries `pending_decisions` and the oldest pending
-`decision` (`decision_id`, `kind`, `task_id`, `expires_at`), and so does
-every heartbeat. Every event is a `decision_raised`, `decision_decide`,
+A `GET /api/health` that presents the API key carries `pending_decisions`
+and the oldest pending `decision` (`decision_id`, `kind`, `task_id`,
+`expires_at`), and so does every heartbeat; the public answer carries neither
+the count nor the id. Every event is a `decision_raised`, `decision_decide`,
 `decision_applied` or `destructive_gate` log line.
 
 ## Request Model — `RevitCommandInput`

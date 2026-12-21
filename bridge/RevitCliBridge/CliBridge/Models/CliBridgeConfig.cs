@@ -199,7 +199,8 @@ namespace RevitCliBridge.Models
         /// API key for authenticating CLI requests. When non-empty, all
         /// /api/* endpoints (except /api/health, /api/identity and
         /// /api/auth/status) require
-        /// an "Authorization: Bearer &lt;api_key&gt;" header.
+        /// an "Authorization: Bearer &lt;api_key&gt;" header. The public
+        /// /api/health answers liveness only unless the request carries the key.
         /// A null or empty value is replaced by a generated key when the
         /// config loads, so authentication is never disabled by the file.
         /// </summary>

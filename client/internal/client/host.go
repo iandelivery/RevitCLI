@@ -21,7 +21,8 @@ type HostDialog struct {
 	InCommand   string   `json:"in_command"`
 }
 
-// HostSnapshot is the host state GET /api/health publishes.
+// HostSnapshot is the host state GET /api/health publishes to a caller
+// whose API key the bridge accepted.
 type HostSnapshot struct {
 	UiState          string        `json:"ui_state"`
 	ActiveTask       string        `json:"active_task"`
@@ -42,8 +43,11 @@ type HostDecision struct {
 }
 
 // FetchHost reads GET /api/health, the public endpoint, and returns the
-// host state it carries. A connection failure and any status other than
-// 200 are errors, so a caller treats them as a refused health check.
+// host state it carries. The bridge adds the host object only for a caller
+// whose API key it accepted, and answers a null one until its first host
+// probe and while it stops, so a connection failure, any status other
+// than 200 and a payload without the host object are all errors, and a
+// caller treats them as a refused health check.
 func FetchHost(ctx context.Context, httpClient *http.Client, baseURL string) (*HostSnapshot, error) {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 5 * time.Second}
@@ -69,7 +73,7 @@ func FetchHost(ctx context.Context, httpClient *http.Client, baseURL string) (*H
 		return nil, err
 	}
 	if health.Host == nil {
-		health.Host = &HostSnapshot{}
+		return nil, fmt.Errorf("GET /api/health answered without the host state: the key was not accepted, or the bridge has no host state yet (starting or stopping)")
 	}
 	health.Host.PendingDecisions = health.PendingDecisions
 	return health.Host, nil

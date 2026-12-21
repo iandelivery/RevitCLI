@@ -52,6 +52,12 @@ releases before v1.12.0 live on the
   (`dialog_wait_seconds`) that raises a decision for
   `POST /api/task/{id}/answer`; a hold nobody answers goes native, and
   destructive commands pass the same gate. (#339)
+- **The public `GET /api/health` answers liveness only**: `status`,
+  `timestamp` and `read_only`. The `host` state with the dialog text, the
+  active task, `pending_decisions` and the pending `decision` id are added
+  only when the request carries the API key, as `GET /api/host` always
+  required. The client sends its key on the read and treats an answer
+  without the host state as a refused health check. (#345)
 
 ### Human decisions
 
@@ -63,6 +69,12 @@ releases before v1.12.0 live on the
   one. A destructive operation, an unknown outcome or a change to review
   raises one; a refusal ends the task `failed` with
   `error_code: declined_by_human`. (#340)
+- **The decide path admits only a token-shaped bearer** without the API
+  key. Any non-empty bearer used to pass the auth gate there and every
+  mismatch counted, so five requests with an arbitrary bearer burned the
+  token the remote channel holds; with the pending decision id now behind
+  the key on `GET /api/health`, a caller who has neither the key nor the
+  token can no longer reach the registry's failure count. (#349)
 
 ### The agent contract in the client
 
