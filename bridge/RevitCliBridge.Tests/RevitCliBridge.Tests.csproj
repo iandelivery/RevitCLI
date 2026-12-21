@@ -37,6 +37,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\FailureJournal.cs" Link="Linked\FailureJournal.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Transport\HttpPrefixes.cs" Link="Linked\HttpPrefixes.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Transport\FailureQueryParser.cs" Link="Linked\FailureQueryParser.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Transport\HealthPayload.cs" Link="Linked\HealthPayload.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetBoundsCalculator.cs" Link="Linked\SheetBoundsCalculator.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\SheetPlacementParser.cs" Link="Linked\SheetPlacementParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Units\UnitContracts.cs" Link="Linked\UnitContracts.cs" />

@@ -261,7 +261,7 @@ namespace RevitCliBridge.Transport
                 }
                 else if (path == "/api/health" && request.HttpMethod == "GET")
                 {
-                    await HandleHealthCheckAsync(response);
+                    await HandleHealthCheckAsync(request, response);
                 }
                 else if (path == "/api/host" && request.HttpMethod == "GET")
                 {
@@ -648,9 +648,9 @@ namespace RevitCliBridge.Transport
         }
 
         /// <summary>
-        /// The pending decision a health or heartbeat payload names, or
-        /// null when nobody is needed: the oldest pending decision's id,
-        /// kind, task and expiry.
+        /// The pending decision a keyed health read or a heartbeat payload
+        /// names, or null when nobody is needed: the oldest pending
+        /// decision's id, kind, task and expiry.
         /// </summary>
         internal static object? DecisionSummary()
         {
@@ -1089,18 +1089,19 @@ namespace RevitCliBridge.Transport
             await HttpIo.WriteJsonResponseAsync(response, MetricsCollector.GetSnapshot());
         }
 
-        private async Task HandleHealthCheckAsync(HttpListenerResponse response)
+        /// <summary>
+        /// GET /api/health — liveness for anyone: <c>status</c>,
+        /// <c>timestamp</c> and <c>read_only</c>. The host state, the
+        /// pending count and the oldest pending decision are added for a
+        /// caller the API key let through, or while auth is off.
+        /// </summary>
+        private static async Task HandleHealthCheckAsync(HttpListenerRequest request, HttpListenerResponse response)
         {
-            var health = new
-            {
-                status = "ok",
-                timestamp = DateTime.Now.ToString("o"),
-                read_only = CliBridgeConfigLoader.Config.ReadOnly,
-                host = HostPayload(),
-                pending_decisions = PendingDecisions(),
-                decision = DecisionSummary()
-            };
-            await HttpIo.WriteJsonResponseAsync(response, health);
+            bool readOnly = CliBridgeConfigLoader.Config.ReadOnly;
+            var payload = CliBridgeConfigLoader.ValidateToken(request.Headers["Authorization"])
+                ? HealthPayload.WithHost(HostPayload(), PendingDecisions(), DecisionSummary(), readOnly)
+                : HealthPayload.Liveness(readOnly);
+            await HttpIo.WriteJsonResponseAsync(response, payload);
         }
 
         /// <summary>
