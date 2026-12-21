@@ -17,6 +17,17 @@
   The implementors are exactly four: `execute_raw` (always),
   `delete_element`, `doc_close` (unless `save=true`) and
   `doc_save_as --overwrite true` — every other command is never gated.
+  Gate order: the gate runs before the handler
+  (`CommandRouter.cs:189-191`) while the PR #361 type gate runs inside
+  it (`BridgeCommandBase.cs:92-94`), so a RAW destructive request with
+  an unconvertible value asks the person FIRST and fails only after an
+  allow (Gotchas — Product gap, recorded and not fixed (issue #363)).
+  The typed client never reaches that order: a bad typed value exits 1
+  before any request, so no decision is raised
+  (`client\internal\client\discovery\dynamic.go:96-102`, source-read);
+  only a valid id does — live 2026-12-20: typed `delete_element` on id
+  198694 (`--no-wait`) parked on the pending decision `d_ec97a1f8…`
+  with the same question, then declined.
   A `allow_for_task` answer grants task+document and covers later
   calls in the same task (a batch binds its synthetic sub-commands to
   the running root, `DecisionHost.cs:90`).
@@ -43,7 +54,12 @@
 - `POST /api/task/{id}/answer` — body `{"button": ...}`; 200 is the
   task payload plus `answered:true`, `button`, `code`
   (`CliHttpServer.cs:550-605`); 400 unknown button, 409 no hold or
-  already answered. The answer folds into the pending dialog decision
+  already answered — client `task answer` maps 400/404 to exit 1 and
+  409 to exit 5 (`client\internal\client\builtin\system.go:204-207`;
+  live 2026-12-20: on a task that holds no dialog (one already ended
+  `failed` by a decline) it prints "Task '<id>' holds no dialog
+  waiting for an answer." and exits 5). The answer folds into the
+  pending dialog decision
   (`RecordAnswer`, `DecisionHost.cs:127-137`), the frame leaves with
   the button's code, the task resumes (`progress "Execution resumed"`)
   and completes normally.
@@ -52,7 +68,12 @@
   `:410-415`/`SseExecuteHandler.cs:95-100`) answers a non-read-only,
   non-dry-run execute with **409** `outcome:"not_started"` and the
   "A person is needed for decision '<id>' ..." message while any
-  decision is pending.
+  decision is pending (live 2026-12-20: `execute_raw --no-wait` while a
+  destructive decision was pending → `{"status":"error","message":"A
+  person is needed for decision 'd_5bebaf4f…' (destructive) before
+  another write runs. Answer it with POST /api/decisions/{id}/decide or
+  wait for it.","outcome":"not_started","error_code":"host_waiting_for_user"}`,
+  client exit 4).
 - Host-state visibility — `/api/health` and every SSE heartbeat carry
   `host` (`ui_state`, `active_task`, `queue_depth`, `dialog` with
   `source` event/probe, `dialog_id`, `text`, `in_command`,
@@ -107,6 +128,22 @@ revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
 
 # allow_once instead -> the sleep RUNS for 30 s (main thread held),
 # the task completes outcome applied; pings queue behind it
+
+# Re-proven live 2026-12-20 at the shipped 300 s ttl (raw-mode OFF, so an
+# allowed execute_raw answers the raw-gate refusal instead of running):
+#   execute_raw --no-wait -> task accepted; GET /api/decisions shows the pending
+#   "destructive" decision "Command 'execute_raw' can destroy or overwrite work in 'model'. Allow it?"
+#   expiry (300 s unanswered) -> task: status failed, outcome not_started,
+#   error_code decision_expired, "Command 'execute_raw' was not allowed in time: the decision expired unanswered. Decision d_5bebaf4f…."
+#   decide <id> decline --note "verify pass" -> {"outcome": "decided"}; task: status failed,
+#   outcome not_started, error_code declined_by_human,
+#   "Command 'execute_raw' was declined by a person. Decision d_8a64727…."
+#   decide <id> allow_once -> {"outcome": "decided"}; the handler RAN: task status failed,
+#   outcome unknown, "Raw execution is disabled. Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable."
+#   while a decision is pending: execute_raw --no-wait -> exit 4 (the 409 RefusedWhileWaiting, text under Sub-features)
+#   decide d_00000000000000000000000000000000 allow_once -> exit 1
+#   {"decision": null, "error": "No decision has the id 'd_00000000000000000000000000000000'.", "error_code": "decision_not_found", "outcome": "unknown_decision"}
+#   task answer <ended task id> --button ok -> exit 5 "Task '<id>' holds no dialog waiting for an answer."
 ```
 
 ## Gotchas
@@ -125,12 +162,30 @@ revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
   `TaskDialog_Unresolved_References` (its message says "could not find
   or read"); use the full id or a message fragment like
   `could not find or read`.
-- Buttons must be table-known (`DialogButtonTable.Common`: ok, cancel,
-  ignore, yes, no, close, commandlink1-4, or a numeric code); the 400
-  validation rejects anything else before the task exists.
+- Buttons must be table-known (`DialogButtonTable.Common`,
+  `DialogButtonTable.cs:14-33`, source-read: ok, cancel, abort, retry,
+  ignore, yes, no, close, help, tryagain — also spelled `try again` —
+  continue, commandlink1-4, matched case-insensitively, or a positive
+  numeric result code, `TryCode` at `:46-56`); the 400 validation
+  rejects anything else before the task exists.
 - `decision_ttl_seconds` and `notify_command` are live at raise time
   but absent from the reload diff line (`changed=-`) — do not read the
   diff as "did not reload" (live 2026-12-19).
 - `delete_element` and every `raw -j` write are decision-gated since
   u5 — older recipes whose cleanup step was a bare `delete_element` now
   need a decision answer (or `--dry-run`, which skips the gate).
+- Gate order — a RAW destructive command with an unconvertible typed
+  value raises the human decision FIRST and fails only after the
+  allow: the destructive gate runs before the handler
+  (`CommandRouter.cs:189-191`) and the type gate lives inside `Handle`
+  (`BridgeCommandBase.cs:92-94`). Product gap, recorded and not fixed
+  (issue #363). Live 2026-12-20: raw `delete_element` with
+  `element_id "abc"` `--no-wait` → task
+  `c2a42cfa-8b11-438e-aeb3-529be3c06153` accepted; `GET /api/decisions`
+  → pending decision `d_622c559175e74197b0df91ac9d7a9c76` "Command
+  'delete_element' can destroy or overwrite work in 'model'. Allow
+  it?"; `decide … allow_once` → `outcome: decided` (`choice
+  allow_once`, `grant once`); `task` → `status failed`, `outcome
+  unknown` (not `not_started`), result "Parameter 'element_id' must be
+  an integer.". The typed client exits 1 before sending and never
+  raises that decision.
