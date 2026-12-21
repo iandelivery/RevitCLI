@@ -36,7 +36,7 @@ type validationCaseFile struct {
 // findCaseFile walks up from the package directory to the repository root
 // looking for contracts/param-validation.json, so the test runs from any
 // checkout depth and from `go test .` in the package directory.
-func findCaseFile(t *testing.T) string {
+func findCaseFile(t testing.TB) string {
 	t.Helper()
 	dir, err := os.Getwd()
 	if err != nil {
@@ -55,7 +55,7 @@ func findCaseFile(t *testing.T) string {
 	}
 }
 
-func loadCaseFile(t *testing.T) []validationCase {
+func loadCaseFile(t testing.TB) []validationCase {
 	t.Helper()
 	raw, err := os.ReadFile(findCaseFile(t))
 	if err != nil {
