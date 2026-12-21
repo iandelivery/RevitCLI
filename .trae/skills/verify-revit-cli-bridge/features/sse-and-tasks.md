@@ -23,7 +23,10 @@
   the raw `CommandResponse` (`task_id,status,message,data,units` — the
   units echo, live 2026-12-10) rides inside `result`. A completed stream
   is accepted, progress, one `completed` (live 2026-12-18 against main
-  `029b802`). A timeout ends with ONE `failed` frame whose `status` is
+  `029b802`, and live 2026-12-20 against main b599d12: `queue_position`
+  0, progress 0 "Execution started", the connection still open after
+  `completed` — the raw probe returned only on `--max-time`). A timeout
+  ends with ONE `failed` frame whose `status` is
   `"timeout"` and whose `result` is the error CommandResponse with
   message "Revit API execution timed out." (`TaskStateMachine.cs:156-167`).
   The stream stays OPEN after the terminal frame: the bridge skips
@@ -123,8 +126,11 @@
   task never waits (the dedup paths do
   not read `wait`); `task --request-id <id> --wait 30` is the way to
   wait for it. The client prints the replayed body (the same task_id as
-  the first run) and exits by its status (live 2026-12-14 for `ping`).
-  Since PR #332 a PENDING task that times out releases its request id at
+  the first run) and exits by its status (live 2026-12-14 for `ping`;
+  live 2026-12-20: the same `--request-id` sent twice → the same task_id
+  `515987f5-…`, the first run streaming accepted/progress/completed and
+  the resend printing the plain-JSON snapshot, exit 0 both). Since PR
+  #332 a PENDING task that times out releases its request id at
   once (`TaskStateMachine.cs:165`): `GET /api/task?request_id=<id>`
   answers 404 right after the deadline and a resend with the same
   `X-Request-Id` runs as a NEW task, while a completed or failed task
@@ -157,7 +163,18 @@
   `result.message`. The task reads `outcome:"unknown"` for a handler
   refusal that names none (`TaskStatus.cs:58-63`; live 2026-12-18). The
   client prints the result JSON to stderr and
-  exits 4. `--no-wait` still exits 0 with the task_id receipt, so poll
+  exits 4. Since PR #361 the split comes earlier for an UNCONVERTIBLE
+  TYPED flag: `get_views --limit abc` is a CLIENT exit 1, unsent —
+  `Error: --limit must be an integer` plus a `Usage: get_views ...` line
+  (`dynamic.go:96-102`; live 2026-12-20) — so the bridge's twin
+  (`ParamConverter.FirstUnconvertible`, `BridgeCommandBase.cs:92-94`)
+  is reachable only through raw: `{"limit":"abc"}` → exit 4 `Parameter
+  'limit' must be an integer.` and create_wall `level_id "abc"` → exit
+  4 `Parameter 'level_id' must be an integer.`, both failed tasks whose
+  result carries NO `units` key (the gate returns before
+  `UnitsContext.Finish` at `:97`; live 2026-12-20). Product gap,
+  recorded and not fixed (issue #362). `--no-wait` still exits 0 with the
+  task_id receipt, so poll
   before trusting it (a bare `task -ti <id>` right after the receipt can
   still read `running`, live 2026-12-14; pass `--wait 10`). `/api/metrics`
   counts these under `total_commands` and `total_errors` since PR #290
@@ -199,14 +216,23 @@
   `timeout_seconds:2` answered accepted, progress, one `failed` with
   `status:"timeout"`; the task then read `outcome:"unknown"` and, once
   Revit finished, `late_outcome:{status:"completed",outcome:"applied",
-  result:{…}}`. A `timeout_seconds` of 0 or less never starts a task:
-  sync, SSE and the typed client all answer 400
+  result:{…}}`. A `timeout_seconds` of 0 or less never starts a task,
+  and the two layers refuse it differently (live 2026-12-20): the typed
+  client's `--timeout 0` is a CLIENT exit 1 before any request —
+  `Invalid --timeout value: 0 (expected a positive number of seconds)`
+  (`client\cmd\revit-cli\main.go:131-136`, `Atoi` then `< 1`, so a
+  negative or non-numeric value refuses the same way) — so the typed
+  flag never produces the bridge's 400 (the 2026-12-18 note "the client
+  printing the body and exiting 4 for `--timeout 0`" does not hold for
+  the typed flag; only a raw post reaches the 400). The bridge refusal
+  is raw-only: sync and SSE answer 400
   `{task_id,status:"error",message:"Invalid request: 'timeout_seconds'
   must be greater than 0."}` as plain JSON before dedup and before the
   SSE headers, zero frames, and the body's `task_id` answers 404
   (`RevitCommandInput.cs:46-49`, `CliHttpServer.cs:386-392`,
-  `SseExecuteHandler.cs:71-77`; live 2026-12-18, the client printing the
-  body and exiting 4 for `--timeout 0`). The client's own
+  `SseExecuteHandler.cs:71-77`; live 2026-12-18, and live 2026-12-20: a
+  raw `{"command":"ping","timeout_seconds":0}` → exit 4 with that
+  body). The client's own
   polling limit is a backstop,
   not the enforcement point; on a failed command the client prints the
   whole result object (no `event:` lines) to stderr — `task_id:` line,
@@ -323,8 +349,9 @@ curl.exe -s -N --max-time 10 -X POST "$B/api/execute" -H "Content-Type: applicat
   -H "Authorization: Bearer $key" --data-binary "@$env:TEMP\to.json" | Set-Content "$EV\timeout.txt"
 # events: accepted, progress, failed {"task_id":…,"status":"timeout","result":{"task_id":…,"status":"error","message":"Revit API execution timed out."}} — ONE failed frame
 
-# timeout_seconds 0 (live 2026-12-18): 400 before any task, on the client too
-Run "timeout0" ($U + @("--timeout","0","create_wall"))       # exit 4; body {"task_id":…,"status":"error","message":"Invalid request: 'timeout_seconds' must be greater than 0."}
+# timeout_seconds 0, two layers (live 2026-12-20):
+Run "timeout0" ($U + @("--timeout","0","create_wall"))       # CLIENT exit 1, nothing sent: "Invalid --timeout value: 0 (expected a positive number of seconds)" (client\cmd\revit-cli\main.go:131-136)
+Run "timeout0-raw" ($U + @("raw","-j",'{"command":"ping","timeout_seconds":0}'))   # exit 4; body {"task_id":…,"status":"error","message":"Invalid request: 'timeout_seconds' must be greater than 0."} — the bridge 400 is raw-only
 Run "timeout0-404" ($U + @("task","-ti","<BODY_TASK_ID>"))  # 404 "Task '<id>' not found." — the 400 created no task
 # a queued timeout (live 2026-12-18): hold the Revit thread with a 9 s execute_raw, then raw-post
 #   {"command":"ping","timeout_seconds":1} with X-Request-Id: verify-queued → accepted, ONE failed {"status":"timeout"}, no progress
@@ -354,9 +381,12 @@ curl.exe -s -X POST "$B/api/task/<PING_TASK_ID>/skip" -H "Authorization: Bearer 
 Run "nowait" ($U + @("--no-wait","create_wall","--start-x","0","--start-y","0",
                      "--end-x","3000","--end-y","0","--level-id","<LEVEL_ID>"))
 # exit 0; "task_id: <GUID>" on STDOUT (the --no-wait receipt); the SSE
-# accepted task_id on a normal run goes to stderr
+# accepted task_id on a normal run goes to stderr (live 2026-12-20: a --no-wait
+#   ping printed the receipt, exit 0, and task -ti read completed/applied, exit 0)
 Run "poll"  ($U + @("task","-ti","<GUID>"))          # single GET: status completed + result
-# body keys: command, completed_at, outcome, progress, request_id, result, started_at, status, task_id
+# body keys (live 2026-12-20, a ping): command, completed_at, outcome, progress, request_id, result, started_at, status, task_id
+#   a committed create_wall also carries receipt (BuildTaskStatusPayload CliHttpServer.cs:995-996, attached to
+#   the task at CommandRouter.cs:218-220; source-read, not re-driven 2026-12-20)
 Run "undo"  ($U + @("undo"))                          # clean up the wall
 
 # dedup: same X-Request-Id twice (raw, so the Content-Type switch is visible)

@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"revit-cli/internal/abstractions"
+	"revit-cli/internal/client"
 	"revit-cli/internal/client/auth"
 )
 
@@ -68,7 +69,7 @@ func (h RawModeHandler) set(enabled bool) int {
 		printErr(fmt.Sprintf("Cannot build request: %v", err))
 		return 1
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", client.JSONContentType)
 	auth.WithAuth(req, h.BaseURL)
 
 	resp, err := h.Client.Do(req)

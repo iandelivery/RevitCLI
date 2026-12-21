@@ -42,12 +42,12 @@
   is the only one; `skipped_active` is `activeDoc is not null`,
   `DocCloseHandler.cs:94`). With NO document open the command never
   reaches the handler — the base refusal `No active document.` answers
-  (`BridgeCommandBase.cs:136-138`) — and since u5 that refusal sits
+  (`BridgeCommandBase.cs:141-143`) — and since u5 that refusal sits
   BEHIND the decision for every non-`save:true` `doc_close` (the gate
   parks the task first), so the handler's own branch is
   reachable only with a document open (live 2026-12-17: `closed_count
   0, skipped_active true`). Bool flags read by value since PR #207
-  (`DocCloseHandler.cs:31-32`): `doc_close --all false --save false`
+  (`DocCloseHandler.cs:34-35`): `doc_close --all false --save false`
   answers the SAME "Cannot close the active document via API." refusal
   as a bare `doc_close` (pre-#207 an explicit false was read as true and
   closed-and-saved the other documents; live 2026-12-11 with two
@@ -167,7 +167,15 @@
   call (the loop stops when `CanPostCommand` turns false or the post
   throws — `UndoHandler.cs:40-50`; source cannot say which fires), so
   `undo --count 2` posts 1 and says so in the message; repeat the
-  command to undo more.
+  command to undo more. Only `count` is read (`UndoHandler.cs:16`,
+  `:28`): a raw `steps` key is ignored and the default count 1 posts —
+  live 2026-12-20, `steps:2` → "Undo posted: 1 of 1 step(s). Revit
+  accepts one queued undo at a time; repeat the command to undo more
+  steps." Since PR #361 an unconvertible value is stopped twice: typed
+  `undo --count abc` exits 1 at the client (`Error: --count must be an
+  integer` + `Usage: undo [--count <int>]`, nothing sent), raw
+  `count "abc"` exits 4 `Parameter 'count' must be an integer.` with
+  NO units echo (product gap, issue #362) (live 2026-12-20).
 - `--dry-run` — `DryRunTransaction` executes then rolls back; on
   `create_wall` the response says dry-run (`dry_run:true`, a
   `[DRY-RUN] … rolled back.` message and a dangling id echo —
@@ -240,6 +248,12 @@ Run "wall-h0"    ($U + @("create_wall",...,"--height","0"))               # igno
 # --element_ids 1093204 -> max_z 2000 (the omitted height still gives 4000);
 # undo, then ~2 s later get_element_by_id --element_id 1093204 -> exit 4
 # "Element with ID 1093204 not found."
+# live 2026-12-20 (same copy): create_wall 0,0 -> 6000,0 --level-id 311 --height 2500
+# -> element_id 1093201, height 2500; get_element_boxes --element_ids 1093201 ->
+# max_x 6000, max_z 2500; undo -> "Undo posted: 1 of 1 step(s). …"; get_element_boxes
+# --element_ids 1093201 -> found:false. A --dry-run wall 0,1000 -> 6000,1000
+# (no height) echoed element_id 1093203, height 4000, dry_run:true,
+# "[DRY-RUN] Wall validated and rolled back."; 1093203 re-queried -> found:false.
 
 # undo --count 2 over two fresh walls (live 2026-11-26):
 Run "undo-2" ($U + @("undo","--count","2"))
@@ -252,7 +266,8 @@ Start-Sleep 2
 Run "gone-1st" ($U + @("get_element_by_id","--element_id","<FIRST_WALL>"))    # exit 4
 Run "undo-0"  ($U + @("undo","--count","0"))    # exit 4 "Steps must be between 1 and 20."
 Run "undo-21" ($U + @("undo","--count","21"))   # exit 4, same message
-Run "undo-steps" ($U + @("undo","--steps","1")) # CLIENT exit 1 "Error: unknown parameter '--steps' for 'undo'" (raw -j with "steps":1 still exits 0)
+Run "undo-steps" ($U + @("undo","--steps","1")) # CLIENT exit 1 "Error: unknown parameter '--steps' for 'undo'" (raw -j with "steps":2 exits 0 but posts 1, the default count — live 2026-12-20)
+Run "undo-count-abc" ($U + @("undo","--count","abc"))   # CLIENT exit 1 "Error: --count must be an integer" + "Usage: undo [--count <int>]" (live 2026-12-20, PR #361; raw count "abc" -> exit 4 "Parameter 'count' must be an integer." with no units echo, issue #362)
 Run "undo-dry"   ($U + @("undo","--dry-run"))   # CLIENT exit 1 "command 'undo' does not support --dry-run"
 
 # doc_open over a dirty active document + doc_close shapes (live 2026-12-02, after the wall/undo drives):
@@ -281,7 +296,7 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   `:212-216`, `:218-220`).
 - It surfaces ONLY on the task payload — `revit-cli task -ti <id>`,
   `GET /api/task/{id}`, `?request_id=`, the dedup replay and the skip's
-  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:995-996`)
+  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:982`)
   — and on the terminal ledger line; never in the SSE terminal frame nor
   the sync `/api/execute` body (`TaskInfo.Receipt` is `[JsonIgnore]`,
   `TaskInfo.cs:49-50`). Shape
@@ -301,10 +316,10 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
 - Outcome refinement: a handler that answers an error AFTER a commit
   reads `failed` + `applied`, because
   `OutcomeOf(result).RefinedByReceipt(task.Receipt)`
-  (`CliCommandHandler.cs:45-47`, `TaskStatus.cs:72-77`) turns `unknown`
+  (`CliCommandHandler.cs:48`, `TaskStatus.cs:72-77`) turns `unknown`
   into `applied` when the receipt is committed and not empty; a
   rolled_back receipt leaves `unknown`. Handlers that use a raw
-  `Transaction` (e.g. `export_view`, `ExportViewHandler.cs:135`), reads
+  `Transaction` (e.g. `export_view`, `ExportViewHandler.cs:145`), reads
   and pre-handler refusals record no receipt. `create_walls` records one
   too — its `t` is a `DryRunTransaction` (`CreateWallsHandler.cs:84`).
 
@@ -350,9 +365,20 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   (before #242 the client exited 1 `unknown parameter '--wait_for_lock'`
   because the handler read keys its schema did not declare). Since #242
   the schema lists six parameters (`save_local_after` wired to the save
-  switch, `wait_for_lock` declared default true); `compact` and
-  `save_local_before` remain declared-but-unread (issue #246), and four
-  other handlers read undeclared keys (issue #247).
+  switch, `wait_for_lock` declared default true); since PR #358 (issue
+  #246, closed) `compact` and `save_local_before` are read AND applied:
+  `DocSyncOptions.FromParameters` (`DocSyncOptions.cs:32-49`) defaults
+  them to false and true, `DocSyncHandler.cs:58` takes the request and
+  `:68-69` sets `SaveLocalBefore` and `Compact` on the sync options, and
+  the success data carries `compacted`, `saved_local_before` and
+  `saved_local_after` (`:95-97`). PR #360 closed #247: no handler reads
+  undeclared keys. Live 2026-12-20: the `doc_sync` schema shows
+  `compact` default false, `save_local_before` and `save_local_after`
+  default true; a `doc_sync` whose parameters were `compact:true,
+  save_local_before:false` (plus the two true defaults) on the
+  non-workshared document was refused before the sync, exit 4 `Document
+  is not workshared. Synchronize with central requires a workshared
+  document.` (the error JSON keeps the units echo).
 - `search_elements` matches enum-backed parameters by label AND number
   (live 2026-12-06, `--category OST_Walls`, wall `Structural`: `eq "No"`
   → 45, `eq "Yes"` → 11, `eq "0"` → 45 — the matcher compares
@@ -370,10 +396,17 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
 - `steps_posted` counts accepted `PostCommand` calls, not completed undos;
   the handler returns before the Revit UI thread runs them. Sleep ~2 s
   before the element-level proof, and re-query once if it still says found.
-- `steps` still works as a parameter name for `raw -j` callers, but the
-  schema declares only `count` — typed `undo --steps 1` is stopped by the
-  client (exit 1 `Error: unknown parameter '--steps' for 'undo'`, PR
-  #168). Same client-side stop for a missing `--path` on `doc_open`
+- `steps` is NOT a parameter: `undo` reads only `count`
+  (`UndoHandler.cs:16`, `:28`), so a raw `steps:2` is ignored and posts
+  1 (live 2026-12-20: "Undo posted: 1 of 1 step(s). Revit accepts one
+  queued undo at a time; repeat the command to undo more steps.").
+  Typed `undo --steps 1` is stopped by the client (exit 1 `Error:
+  unknown parameter '--steps' for 'undo'`, PR #168) — and since PR #361
+  so is an unconvertible value: `undo --count abc` exits 1 `Error:
+  --count must be an integer` before any request, while its raw twin
+  `count "abc"` is the bridge's exit 4 `Parameter 'count' must be an
+  integer.` with no units echo (issue #362; live 2026-12-20). Same
+  client-side stop for a missing `--path` on `doc_open`
   (`Error: --path is required`).
 - Typed dispatch reads each command's schema LIVE (`GET
   /api/commands/{name}`, `fetcher.go:53-96`) in every process; the 30-min

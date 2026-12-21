@@ -37,7 +37,15 @@ Rows are ordered by a stable key (element id or viewport id).
 `limit` is 1 to 5000 and `offset` 0 or more. Any other value is status
 `error`: client exit 4, raw sync HTTP 500, a `--no-wait` task that
 later reads `failed`, and `/api/metrics` books it as an error in
-`total_errors` and `by_command.<name>.errors` (PR #290; live 2026-12-14). A page
+`total_errors` and `by_command.<name>.errors` (PR #290; live 2026-12-14).
+That is the RANGE error, which carries the units echo (live 2026-12-20:
+`--units area=ft2 get_views --limit 0` answers exit 4 with
+`units.area ft2`). A NON-INTEGER value never reaches the range check:
+the typed client refuses it before sending — `--limit 5o0` -> exit 1
+`Error: --limit must be an integer`, no request (PR #361) — and a raw
+`{"limit":"abc"}` answers the PR #361 type error, exit 4 `Parameter
+'limit' must be an integer.`, with NO units key (issue #362; live
+2026-12-20). A page
 whose rows weigh more than `max_page_size_bytes` (config, default 4
 MiB) is cut and answers `has_more: true`, and the client prints
 `has_more: true. Run again with --offset <count> for the next page.`
