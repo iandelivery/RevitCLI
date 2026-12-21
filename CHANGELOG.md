@@ -58,6 +58,13 @@ releases before v1.12.0 live on the
   only when the request carries the API key, as `GET /api/host` always
   required. The client sends its key on the read and treats an answer
   without the host state as a refused health check. (#345)
+- **The dialog gate never throws into Revit.** The ladder lookup and the
+  `dialog_rules.json` stamp ran before the gate's first try, so a data
+  directory that could not be resolved, or an IO error on the file, threw
+  out of `DialogBoxShowing` instead of letting Revit show the dialog. Both
+  now log (`dialog_gate_failed`, `dialog_rules_unreadable`) and the dialog
+  goes native; a hold that fails ends with code 0, so the host state does
+  not stay `waiting_for_user` for a hold that is not open. (#347)
 
 ### Human decisions
 

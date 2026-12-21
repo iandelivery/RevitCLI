@@ -322,19 +322,30 @@ namespace RevitCliBridge.Hosting
 
         /// <summary>
         /// The user's dialog rules, read again whenever the file changed.
-        /// Called on the UI thread only.
+        /// Called on the UI thread only. A data directory that cannot be
+        /// resolved, or a file that cannot be stamped or read, logs
+        /// <c>dialog_rules_unreadable</c> and answers with no rules, so
+        /// the ladder still runs and no dialog is lost to an exception.
         /// </summary>
         private static DialogRules CurrentRules()
         {
-            var path = System.IO.Path.Combine(CliDataDirectory.Resolve(), "dialog_rules.json");
-            var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
-            if (stamp != _rulesStamp)
+            try
             {
-                _rulesStamp = stamp;
-                _rules = DialogRules.Load(path);
-                CliLogger.Info("dialog_rules_loaded", ("path", "dialog_rules.json"), ("count", _rules.Rules.Count));
+                var path = System.IO.Path.Combine(CliDataDirectory.Resolve(), "dialog_rules.json");
+                var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+                if (stamp != _rulesStamp)
+                {
+                    _rulesStamp = stamp;
+                    _rules = DialogRules.Load(path);
+                    CliLogger.Info("dialog_rules_loaded", ("path", "dialog_rules.json"), ("count", _rules.Rules.Count));
+                }
+                return _rules;
             }
-            return _rules;
+            catch (Exception ex)
+            {
+                CliLogger.Warn("dialog_rules_unreadable", ("error", ex.Message));
+                return DialogRules.Empty;
+            }
         }
 
         private static void OnDialogGone()

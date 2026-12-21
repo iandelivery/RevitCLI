@@ -365,7 +365,9 @@ every dialog a bridge command raises:
    "<caption or code>"}]`. A rule names a dialog by Revit's dialog id or by
    a fragment of its message, because a task dialog raised through the API
    has an empty id. A rule with an unknown button is dropped with a
-   `dialog_rule_dropped` log line.
+   `dialog_rule_dropped` log line. A file that cannot be read, or a data
+   directory that cannot be resolved, logs `dialog_rules_unreadable` and
+   the ladder runs on without rules.
 3. **Declared answers.** The request's `dialog_answers`, validated before
    the task is created.
 4. **Hold.** The bridge answers nothing, so it holds the dialog: the task
@@ -380,6 +382,12 @@ every dialog a bridge command raises:
 5. **Native.** Nobody answered, or the hold is `0`: Revit shows the dialog.
    The task stays `waiting_for_user` until the person closes it, then
    resumes; the probe names the window meanwhile.
+
+The gate never throws into Revit. Whatever fails while it decides is logged
+as `dialog_gate_failed` and the dialog goes native; a hold that fails logs
+`dialog_hold_failed`, ends with code 0 like a hold that ran out, and the
+dialog goes native too, so the host state never stays `waiting_for_user`
+for a hold that is not open.
 
 Destructive buttons (`Delete`, `Overwrite`, `Discard`, `Purge`, `Remove`,
 `Destroy`) are decided by a person only: a rule or a declared answer that
