@@ -84,6 +84,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamMatcher.cs" Link="Linked\ParamMatcher.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\DimensionRequestValidator.cs" Link="Linked\DimensionRequestValidator.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\GeometryPointGuard.cs" Link="Linked\GeometryPointGuard.cs" />
   </ItemGroup>
 
   <ItemGroup>

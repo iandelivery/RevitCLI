@@ -85,7 +85,14 @@ namespace RevitCliBridge.Handlers
                 return CommandResponse.Error(cmd.TaskId,
                     $"Invalid UIApplication parameter: expected UIApplication, got {(uiApplication == null ? "null" : uiApplication.GetType().Name)}").ToJson();
 
-            return Execute(app, cmd);
+            try
+            {
+                return Execute(app, cmd);
+            }
+            catch (Exception ex) when (ex.GetType().Name == "ArgumentsInconsistentException")
+            {
+                return CommandResponse.Error(cmd.TaskId, ex.Message).ToJson();
+            }
         }
 
         /// <summary>

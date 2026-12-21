@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Handlers;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Creation
@@ -55,6 +57,9 @@ namespace RevitCliBridge.Handlers.Creation
             if (string.IsNullOrWhiteSpace(gridName))
                 return CommandResponse.Error(cmd.TaskId, "Missing required parameter: name.").ToJson();
 
+            if (GeometryPointGuard.CoincidentError(cmd.TaskId, startX.Value, startY.Value, endX.Value, endY.Value) is { } coincident)
+                return coincident.ToJson();
+
             using (var t = new DryRunTransaction(doc, "CLI Create Grid", cmd.DryRun))
             {
                 t.ConfigureFailureHandling();
@@ -62,7 +67,18 @@ namespace RevitCliBridge.Handlers.Creation
                 var start = new XYZ(startX.Value, startY.Value, 0);
                 var end = new XYZ(endX.Value, endY.Value, 0);
 
-                var line = Line.CreateBound(start, end);
+                Line line;
+                try
+                {
+                    line = Line.CreateBound(start, end);
+                }
+                catch (Exception ex) when (ex.GetType().Name == "ArgumentsInconsistentException")
+                {
+                    return CommandResponse.Error(cmd.TaskId,
+                        GeometryPointGuard.CoincidentError(cmd.TaskId, startX.Value, startY.Value, endX.Value, endY.Value)?.Message
+                        ?? ex.Message).ToJson();
+                }
+
                 var grid = Grid.Create(doc, line);
                 grid.Name = gridName;
 
