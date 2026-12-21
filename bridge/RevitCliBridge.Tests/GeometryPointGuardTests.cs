@@ -33,7 +33,7 @@ namespace RevitCliBridge.Tests
             Assert.NotNull(response);
             var body = JObject.Parse(response!.ToJson());
             Assert.False(((JObject)body).ContainsKey("error_details"));
-            Assert.Contains("(-12.5, 3.25)", body["message"]?.Value<string>);
+            Assert.Contains("(-12.5, 3.25)", body["message"]?.Value<string>());
         }
 
         [Fact]

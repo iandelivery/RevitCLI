@@ -39,9 +39,29 @@ namespace RevitCliBridge.ArchTests
             var handle = assembly.MainModule.GetType(Base).Methods
                 .Single(m => m.Name == "Handle");
 
-            Assert.True(handle.Body.ExceptionHandlers.Any(eh => eh.CatchType?.FullName == Inconsistent),
+            Assert.True(handle.Body.ExceptionHandlers.Any(IsInconsistentCatch),
                 "BridgeCommandBase.Handle has no catch for ArgumentsInconsistentException; " +
                 "a geometry factory that throws escapes to the router catch, which attaches error_details.");
+        }
+
+        // The 2019 API keeps the exception internal, so the base catches by
+        // type name in a filter; versions with a public type can catch it
+        // directly. Both shapes count.
+        private static bool IsInconsistentCatch(ExceptionHandler handler)
+        {
+            if (handler.CatchType?.FullName == Inconsistent)
+                return true;
+            if (handler.FilterStart == null)
+                return false;
+            for (var instruction = handler.FilterStart;
+                 instruction != null && instruction != handler.HandlerStart;
+                 instruction = instruction.Next)
+            {
+                if (instruction.OpCode == OpCodes.Ldstr
+                    && instruction.Operand as string == "ArgumentsInconsistentException")
+                    return true;
+            }
+            return false;
         }
 
         [Fact]
@@ -86,13 +106,16 @@ namespace RevitCliBridge.ArchTests
         }
 
         // A `using` block compiles to a try/finally, which does not stop the
-        // exception from escaping to the router catch — only a catch region
-        // answers it locally.
+        // exception from escaping to the router catch. Only a catch region
+        // answers it locally; a filtered catch (the type-name filter the
+        // internal 2019 exception needs) is recorded as a Filter-typed
+        // handler and counts the same.
         private static bool InsideCatchRegion(MethodBody body, Instruction instruction)
         {
             foreach (var handler in body.ExceptionHandlers)
             {
-                if (handler.HandlerType != ExceptionHandlerType.Catch)
+                if (handler.HandlerType != ExceptionHandlerType.Catch
+                    && handler.HandlerType != ExceptionHandlerType.Filter)
                     continue;
                 if (instruction.Offset >= handler.TryStart.Offset
                     && instruction.Offset < handler.TryEnd.Offset)
