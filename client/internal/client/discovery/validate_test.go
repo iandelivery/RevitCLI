@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,7 +196,7 @@ func TestSchemaRoundTripsMinimumMaximum(t *testing.T) {
 	if *back.Parameters[0].Minimum != 1 || *back.Parameters[0].Maximum != 5000 {
 		t.Fatalf("bounds corrupted: min %v max %v", *back.Parameters[0].Minimum, *back.Parameters[0].Maximum)
 	}
-	if !strings.Contains(string(blob), "\"minimum\":1") || !strings.Contains(string(blob), fmt.Sprintf("%s", "\"maximum\":5000")) {
+	if !strings.Contains(string(blob), "\"minimum\":1") || !strings.Contains(string(blob), "\"maximum\":5000") {
 		t.Fatalf("bounds not serialized: %s", blob)
 	}
 }

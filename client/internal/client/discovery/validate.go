@@ -63,36 +63,42 @@ func refusal(text string) ValidationResult {
 	return ValidationResult{OK: false, Error: text}
 }
 
+// refusalError is a bridge wire sentence, not a Go-style error message: it
+// carries the trailing period the shared case file expects.
+type refusalError string
+
+func (e refusalError) Error() string { return string(e) }
+
 func validateValue(schema models.CommandParamSchema, value interface{}) (interface{}, error) {
 	switch schema.Type {
 	case "int":
 		number, ok := parseIntValue(value)
 		if !ok {
-			return nil, fmt.Errorf("Parameter '%s' must be an integer.", schema.Name)
+			return nil, refusalError(fmt.Sprintf("Parameter '%s' must be an integer.", schema.Name))
 		}
 		if text := checkRange(schema, schema.Name, number); text != "" {
-			return nil, fmt.Errorf("%s", text)
+			return nil, refusalError(fmt.Sprintf("%s", text))
 		}
 		return int(number), nil
 	case "double":
 		number, ok := parseDoubleValue(value)
 		if !ok {
-			return nil, fmt.Errorf("Parameter '%s' must be a number.", schema.Name)
+			return nil, refusalError(fmt.Sprintf("Parameter '%s' must be a number.", schema.Name))
 		}
 		if text := checkRange(schema, schema.Name, number); text != "" {
-			return nil, fmt.Errorf("%s", text)
+			return nil, refusalError(fmt.Sprintf("%s", text))
 		}
 		return number, nil
 	case "bool":
 		parsed, ok := parseBoolValue(value)
 		if !ok {
-			return nil, fmt.Errorf("Parameter '%s' must be a boolean.", schema.Name)
+			return nil, refusalError(fmt.Sprintf("Parameter '%s' must be a boolean.", schema.Name))
 		}
 		return parsed, nil
 	case "string":
 		text, ok := scalarText(value)
 		if !ok {
-			return nil, fmt.Errorf("Parameter '%s' must be a string.", schema.Name)
+			return nil, refusalError(fmt.Sprintf("Parameter '%s' must be a string.", schema.Name))
 		}
 		canonical, err := matchEnum(schema, text)
 		if err != nil {
@@ -102,26 +108,26 @@ func validateValue(schema models.CommandParamSchema, value interface{}) (interfa
 	case "int[]", "double[]":
 		items, ok := value.([]interface{})
 		if !ok {
-			return nil, fmt.Errorf("Parameter '%s' must be %s.", schema.Name, arrayNoun(schema.Type))
+			return nil, refusalError(fmt.Sprintf("Parameter '%s' must be %s.", schema.Name, arrayNoun(schema.Type)))
 		}
 		output := make([]interface{}, 0, len(items))
 		for i, item := range items {
 			name := fmt.Sprintf("%s[%d]", schema.Name, i)
 			if item == nil || isSequence(item) {
-				return nil, fmt.Errorf("Parameter '%s' must be %s.", name, elementNoun(schema.Type))
+				return nil, refusalError(fmt.Sprintf("Parameter '%s' must be %s.", name, elementNoun(schema.Type)))
 			}
 			number, ok := parseIntValue(item)
 			if schema.Type == "int[]" && !ok {
-				return nil, fmt.Errorf("Parameter '%s' must be an integer.", name)
+				return nil, refusalError(fmt.Sprintf("Parameter '%s' must be an integer.", name))
 			}
 			if schema.Type == "double[]" {
 				number, ok = parseDoubleValue(item)
 				if !ok {
-					return nil, fmt.Errorf("Parameter '%s' must be a number.", name)
+					return nil, refusalError(fmt.Sprintf("Parameter '%s' must be a number.", name))
 				}
 			}
 			if text := checkRange(schema, name, number); text != "" {
-				return nil, fmt.Errorf("%s", text)
+				return nil, refusalError(fmt.Sprintf("%s", text))
 			}
 			if schema.Type == "int[]" {
 				output = append(output, int(number))
@@ -133,28 +139,28 @@ func validateValue(schema models.CommandParamSchema, value interface{}) (interfa
 	case "double[][][]":
 		groups, ok := value.([]interface{})
 		if !ok {
-			return nil, fmt.Errorf("Parameter '%s[0]' must be a number.", schema.Name)
+			return nil, refusalError(fmt.Sprintf("Parameter '%s[0]' must be a number.", schema.Name))
 		}
 		output := make([]interface{}, 0, len(groups))
 		for g, groupValue := range groups {
 			points, ok := groupValue.([]interface{})
 			if !ok {
-				return nil, fmt.Errorf("Parameter '%s[%d]' must be a number.", schema.Name, g)
+				return nil, refusalError(fmt.Sprintf("Parameter '%s[%d]' must be a number.", schema.Name, g))
 			}
 			group := make([]interface{}, 0, len(points))
 			for p, pointValue := range points {
 				coords, ok := pointValue.([]interface{})
 				if !ok {
-					return nil, fmt.Errorf("Parameter '%s[%d][%d]' must be a number.", schema.Name, g, p)
+					return nil, refusalError(fmt.Sprintf("Parameter '%s[%d][%d]' must be a number.", schema.Name, g, p))
 				}
 				point := make([]interface{}, 0, len(coords))
 				for c, coord := range coords {
 					if coord == nil || isSequence(coord) {
-						return nil, fmt.Errorf("Parameter '%s[%d][%d][%d]' must be a number.", schema.Name, g, p, c)
+						return nil, refusalError(fmt.Sprintf("Parameter '%s[%d][%d][%d]' must be a number.", schema.Name, g, p, c))
 					}
 					number, ok := parseDoubleValue(coord)
 					if !ok {
-						return nil, fmt.Errorf("Parameter '%s[%d][%d][%d]' must be a number.", schema.Name, g, p, c)
+						return nil, refusalError(fmt.Sprintf("Parameter '%s[%d][%d][%d]' must be a number.", schema.Name, g, p, c))
 					}
 					point = append(point, number)
 				}
@@ -316,7 +322,7 @@ func matchEnum(schema models.CommandParamSchema, text string) (string, error) {
 			return option, nil
 		}
 	}
-	return "", fmt.Errorf("Parameter '%s' must be one of: %s.", schema.Name, strings.Join(schema.EnumValues, ", "))
+	return "", refusalError(fmt.Sprintf("Parameter '%s' must be one of: %s.", schema.Name, strings.Join(schema.EnumValues, ", ")))
 }
 
 func checkRange(schema models.CommandParamSchema, name string, number float64) string {
