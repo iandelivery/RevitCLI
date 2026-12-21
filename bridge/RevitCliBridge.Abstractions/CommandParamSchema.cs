@@ -39,6 +39,20 @@ namespace RevitCliBridge.Abstractions
         public string[]? EnumValues { get; set; }
 
         /// <summary>
+        /// Inclusive lower bound for numeric parameters. The router refuses a
+        /// value below it before any destructive authorization; the Go client
+        /// pre-validates the same bound.
+        /// </summary>
+        [JsonProperty("minimum", NullValueHandling = NullValueHandling.Ignore)]
+        public double? Minimum { get; set; }
+
+        /// <summary>
+        /// Inclusive upper bound for numeric parameters. See <see cref="Minimum"/>.
+        /// </summary>
+        [JsonProperty("maximum", NullValueHandling = NullValueHandling.Ignore)]
+        public double? Maximum { get; set; }
+
+        /// <summary>
         /// Sub-properties when Type is "object".
         /// </summary>
         [JsonProperty("properties", NullValueHandling = NullValueHandling.Ignore)]
