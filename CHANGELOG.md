@@ -142,6 +142,19 @@ releases before v1.12.0 live on the
   `charset=utf-8` on every JSON body, and the bridge honors a charset the
   Content-Type does name. (#330)
 
+### Docs
+
+- **The api-reference names both ledger refusals.** A request whose
+  arrival line cannot be written answers 503 on `POST /api/execute`, and
+  HTTP 200 `application/json` with no frames on the SSE path, where the
+  stream has not started; the page promised a 503 the SSE path never
+  sends. (#353)
+- **`warning_policy` and `require_expected_document` are no longer marked
+  restart required.** The bridge reloads both live; only `schema_version`,
+  `enabled`, `api_key` and `allow_unsigned_plugins` keep their startup
+  value until Revit restarts, which the README and the api-reference now
+  say. (#354)
+
 ## v3.1.0 (2026-12-16)
 
 ### Configuration and the settings window
