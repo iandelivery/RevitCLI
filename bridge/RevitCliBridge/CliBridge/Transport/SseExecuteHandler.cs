@@ -212,7 +212,8 @@ namespace RevitCliBridge.Transport
                         }
                         catch
                         {
-                            heartbeatCts.Cancel();
+                            clientDisconnected = true;
+                            sseCts.Cancel();
                         }
                     }
                 }
