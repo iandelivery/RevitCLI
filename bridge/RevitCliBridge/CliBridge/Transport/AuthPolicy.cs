@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RevitCliBridge.Decisions;
 using RevitCliBridge.Models;
 
 namespace RevitCliBridge.Transport
@@ -33,15 +34,21 @@ namespace RevitCliBridge.Transport
         }
 
         /// <summary>
-        /// True for <c>POST /api/decisions/{id}/decide</c>, the one path a
-        /// caller may reach with a decision's single-use token instead of
-        /// the API key. The handler checks the token against the decision
-        /// and counts the failures; a wrong token still answers 401.
+        /// True for <c>POST /api/decisions/{id}/decide</c> when the bearer
+        /// has the shape of a decision token
+        /// (<see cref="DecisionToken.IsShaped"/>): the one way a caller
+        /// reaches the handler without the API key, to answer with the
+        /// decision's single-use token. The handler checks the token against
+        /// the decision and counts the failures; a wrong token still
+        /// answers 401. A bearer of any other shape is refused at the gate
+        /// like on every other path, so it is never counted and cannot burn
+        /// the token.
         /// </summary>
-        public static bool AcceptsDecisionToken(string path, string method) =>
+        public static bool AcceptsDecisionToken(string path, string method, string? authorization) =>
             string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)
             && path.StartsWith("/api/decisions/", StringComparison.OrdinalIgnoreCase)
-            && path.EndsWith("/decide", StringComparison.OrdinalIgnoreCase);
+            && path.EndsWith("/decide", StringComparison.OrdinalIgnoreCase)
+            && DecisionToken.IsShaped(BearerOf(authorization));
 
         /// <summary>
         /// The bearer of an Authorization header without the
@@ -56,12 +63,5 @@ namespace RevitCliBridge.Transport
                 text = text.Substring(6).Trim();
             return text.Length == 0 ? null : text;
         }
-
-        /// <summary>
-        /// The token path with the bearer in hand: the decide path for a
-        /// caller whose bearer is checked against the decision's token.
-        /// </summary>
-        public static bool AcceptsDecisionToken(string path, string method, string? authorization) =>
-            AcceptsDecisionToken(path, method);
     }
 }

@@ -63,6 +63,12 @@ releases before v1.12.0 live on the
   one. A destructive operation, an unknown outcome or a change to review
   raises one; a refusal ends the task `failed` with
   `error_code: declined_by_human`. (#340)
+- **The decide path admits only a token-shaped bearer** without the API
+  key. Any non-empty bearer used to pass the auth gate there and every
+  mismatch counted, so five requests with an arbitrary bearer burned the
+  token the remote channel holds; with the pending decision id now behind
+  the key on `GET /api/health`, a caller who has neither the key nor the
+  token can no longer reach the registry's failure count. (#349)
 
 ### The agent contract in the client
 

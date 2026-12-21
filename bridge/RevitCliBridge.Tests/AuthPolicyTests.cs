@@ -19,9 +19,9 @@ namespace RevitCliBridge.Tests
         [InlineData("/api/decisions/d_1/decide/again", "POST", false)]
         [InlineData("/api/task/d_1/decide", "POST", false)]
         [InlineData("/api/execute", "POST", false)]
-        public void AcceptsDecisionToken_OnlyTheDecidePath_WithAnyBearer(string path, string method, bool expected)
+        public void AcceptsDecisionToken_OnlyTheDecidePath_ForATokenShapedBearer(string path, string method, bool expected)
         {
-            Assert.Equal(expected, AuthPolicy.AcceptsDecisionToken(path, method, "Bearer anything"));
+            Assert.Equal(expected, AuthPolicy.AcceptsDecisionToken(path, method, "Bearer " + DecisionToken.Issue().Token));
         }
 
         [Fact]

@@ -16,7 +16,7 @@
 | POST | `/api/decisions` | ✓ | Raise a decision: `{"kind", "question", "options", "task_id", "run_id", "ttl_seconds", "document_fingerprint"}`. 201 with the record and its single-use token |
 | GET  | `/api/decisions` | ✓ | The newest decisions, `?state=` and `?limit=`. With `?wait=N` (0 to 60), the long poll that answers the oldest pending decision or `still_waiting: true` |
 | GET  | `/api/decisions/{decision_id}` | ✓ | One decision record. 404 unknown |
-| POST | `/api/decisions/{decision_id}/decide` | ✓ | Answer a decision with `{"choice", "note", "grant", "by", "channel", "token"}`. The API key or the decision's token authenticates. 409 for a decided, expired or cancelled decision |
+| POST | `/api/decisions/{decision_id}/decide` | ✓ | Answer a decision with `{"choice", "note", "grant", "by", "channel", "token"}`. The API key or the decision's single-use token authenticates; a bearer with any other shape is refused at the gate and never counts against the token. 409 for a decided, expired or cancelled decision |
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
@@ -39,7 +39,11 @@ generates a key at load when the config has none, so no config value disables
 auth. The public `GET /api/health` answers liveness only (`status`,
 `timestamp`, `read_only`); the host state with the open dialog, the pending
 decision count and the oldest decision id are added only when the request's
-bearer is the API key. Server listens on `localhost` only.
+bearer is the API key. `POST /api/decisions/{id}/decide` also admits a bearer
+shaped like a decision's single-use token (43 URL-safe base64 characters), so
+the handler can compare it with the decision; a bearer of any other shape
+answers 401 here like on every other path and is never counted against the
+token. Server listens on `localhost` only.
 
 **Request tracing**: Every response includes an `X-Request-Id` header. Clients
 may pass their own `X-Request-Id` to correlate; otherwise a short ID is
@@ -478,7 +482,10 @@ answer a rule gave (the default is `human`), and `"channel": "remote"`
 one that traveled through a tunnel (the default is `cli`). The caller
 needs the API key or the decision's single-use token, as the bearer of
 the request or in the body as `token`; the token answers that one
-decision once and nothing else. The first answer wins.
+decision once and nothing else. A bearer that is neither the key nor
+shaped like a token is refused at the auth gate and never reaches the
+registry, so it cannot count as one of the five failures that burn the
+token. The first answer wins.
 
 | Status | `outcome` | `error_code` | When |
 |---|---|---|---|
