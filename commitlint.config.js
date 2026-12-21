@@ -33,7 +33,7 @@ module.exports = {
 	rules: {
 		'no-local-paths': [2, 'always'],
 		'header-max-length': [2, 'always', 200],
-		'body-max-line-length': [2, 'always', 200],
-		'footer-max-line-length': [2, 'always', 200],
+		'body-max-line-length': [0, 'always'],
+		'footer-max-line-length': [0, 'always'],
 	},
 };
