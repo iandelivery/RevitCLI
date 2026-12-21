@@ -142,7 +142,8 @@ namespace RevitCliBridge
                 var message = $"Unknown command: {queuedCommand.Command}";
                 if (suggestions.Count > 0)
                     message += $". Did you mean: {string.Join(", ", suggestions)}?";
-                return CommandResponse.Error(queuedCommand.TaskId, message).ToJson();
+                return ResponseFinalizer.Run(queuedCommand,
+                    CommandResponse.Error(queuedCommand.TaskId, message).ToJson(), null, null, null).Json;
             }
 
             var active = app.ActiveUIDocument?.Document;
@@ -150,8 +151,10 @@ namespace RevitCliBridge
             {
                 CliLogger.Warn("document_mismatch", ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command),
                     ("expected", queuedCommand.ExpectedDocument!), ("actual_title", active?.Title ?? string.Empty));
-                return CommandResponse.DocumentMismatched(queuedCommand.TaskId, queuedCommand.ExpectedDocument!,
-                    active?.Title, active?.PathName).ToJson();
+                return ResponseFinalizer.Run(queuedCommand,
+                    CommandResponse.DocumentMismatched(queuedCommand.TaskId, queuedCommand.ExpectedDocument!,
+                        active?.Title, active?.PathName).ToJson(),
+                    (handler as IResponseFieldKinds)?.ResponseFieldKinds, null, null).Json;
             }
 
             if (CliBridgeConfigLoader.Config.RequireExpectedDocument
@@ -161,9 +164,11 @@ namespace RevitCliBridge
             {
                 CliLogger.Warn("document_unconfirmed",
                     ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command));
-                return CommandResponse.Error(queuedCommand.TaskId,
-                    $"Command '{queuedCommand.Command}' modifies the document but the request named no expected_document. " +
-                    "Pass --expect-document <title or path> from document_info, or set require_expected_document to false.").ToJson();
+                return ResponseFinalizer.Run(queuedCommand,
+                    CommandResponse.Error(queuedCommand.TaskId,
+                        $"Command '{queuedCommand.Command}' modifies the document but the request named no expected_document. " +
+                        "Pass --expect-document <title or path> from document_info, or set require_expected_document to false.").ToJson(),
+                    (handler as IResponseFieldKinds)?.ResponseFieldKinds, null, null).Json;
             }
 
             queuedCommand.ProgressReporter =
@@ -220,8 +225,11 @@ namespace RevitCliBridge
                 receiptTask.Receipt = receipt.Receipt;
 
             sw.Stop();
-            resultJson = CommandResponse.ApplyWarningPolicy(resultJson, capture.RollbackFailures);
-            var success = !CommandResponse.IsError(resultJson);
+            var finalized = ResponseFinalizer.Run(queuedCommand, resultJson,
+                (handler as IResponseFieldKinds)?.ResponseFieldKinds,
+                capture.RollbackFailures, capture.ResolvedErrors);
+            resultJson = finalized.Json;
+            var success = !finalized.IsError;
             MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
             CliLogger.Info("command_executed",
                 ("command", queuedCommand.Command),
@@ -234,8 +242,8 @@ namespace RevitCliBridge
                 ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())),
                 ("rollback_failures", capture.RollbackFailures.Count),
                 ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
-            JournalFailure(handlerFailure, handlerRan, resultJson, queuedCommand, active?.Title, capture);
-            return CommandResponse.WithResolvedFailures(resultJson, capture.ResolvedErrors);
+            JournalFailure(handlerFailure, handlerRan, finalized, queuedCommand, active?.Title, capture);
+            return resultJson;
         }
 
         /// <summary>
@@ -288,7 +296,7 @@ namespace RevitCliBridge
             return handler.Handle(app, queuedCommand);
         }
 
-        private static void JournalFailure(Exception? failure, bool handlerRan, string resultJson,
+        private static void JournalFailure(Exception? failure, bool handlerRan, FinalizedResponse finalized,
             QueuedCommand queuedCommand, string? documentTitle, WarningCapture.Scope capture)
         {
             try
@@ -297,7 +305,7 @@ namespace RevitCliBridge
                 bool hasRollbackFailures = capture.RollbackFailures.Count > 0;
                 bool threw = failure is not null;
                 bool rolledBack = hasRollbackFailures && !queuedCommand.DryRun;
-                bool answeredError = handlerRan && !threw && !rolledBack && CommandResponse.IsError(resultJson);
+                bool answeredError = handlerRan && !threw && !rolledBack && finalized.IsError;
                 if (!threw && !rolledBack && !answeredError && capture.Warnings.Count == 0
                     && !hasResolvedErrors && !hasRollbackFailures)
                     return;
@@ -332,7 +340,7 @@ namespace RevitCliBridge
                 {
                     error = failure is not null
                         ? $"{failure.GetType().FullName}: {failure.Message}"
-                        : CommandResponse.MessageOf(resultJson);
+                        : finalized.Message;
                     if (string.IsNullOrEmpty(error))
                         error = "Command answered with an error.";
                 }

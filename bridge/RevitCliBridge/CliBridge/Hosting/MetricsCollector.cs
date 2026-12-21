@@ -18,6 +18,7 @@ namespace RevitCliBridge.Hosting
         private static int _totalErrors;
         private static long _totalDurationMs;
         private static int _activeTasks;
+        private static long _finalizationFailures;
         private static readonly ConcurrentDictionary<string, CommandStats> _byCommand = new();
 
         /// <summary>
@@ -51,6 +52,12 @@ namespace RevitCliBridge.Hosting
         public static void DecrementActiveTasks() => Interlocked.Decrement(ref _activeTasks);
 
         /// <summary>
+        /// Counts responses the finalizer could not stamp. The response is
+        /// preserved on that path, so the metric is the only signal.
+        /// </summary>
+        public static void RecordFinalizationFailure() => Interlocked.Increment(ref _finalizationFailures);
+
+        /// <summary>
         /// Returns a snapshot suitable for JSON serialization. Reads are
         /// eventually-consistent (atomic reads of each counter).
         /// </summary>
@@ -80,6 +87,7 @@ namespace RevitCliBridge.Hosting
                 total_errors = errors,
                 avg_duration_ms = total > 0 ? (int)(totalMs / total) : 0,
                 active_tasks = active,
+                finalization_failures = Interlocked.CompareExchange(ref _finalizationFailures, 0, 0),
                 by_command = byCommand
             };
         }
@@ -93,6 +101,7 @@ namespace RevitCliBridge.Hosting
             Interlocked.Exchange(ref _totalErrors, 0);
             Interlocked.Exchange(ref _totalDurationMs, 0);
             Interlocked.Exchange(ref _activeTasks, 0);
+            Interlocked.Exchange(ref _finalizationFailures, 0);
             _byCommand.Clear();
         }
 

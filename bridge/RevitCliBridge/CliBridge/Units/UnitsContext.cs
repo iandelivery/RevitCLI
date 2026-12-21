@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
-using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
 
 namespace RevitCliBridge.Units
@@ -75,37 +74,6 @@ namespace RevitCliBridge.Units
                 return;
 
             UnitsJson.ApplyToParameters(parameters, schemas, kind => UnitFor(prepared, kind));
-        }
-
-        /// <summary>
-        /// Stamps the units echo and applies the handler's response field
-        /// rewrites onto the serialized response.
-        /// </summary>
-        internal static string Finish(
-            Handlers.BridgeCommandBase handler, Prepared prepared, string json)
-        {
-            try
-            {
-                var obj = JObject.Parse(json);
-                var data = obj["data"];
-
-                if (data is not null && handler.ResponseFieldKinds.Count > 0)
-                {
-                    data.Replace(UnitsJson.RewriteData(data, handler.ResponseFieldKinds,
-                        kind => UnitFor(prepared, kind)));
-                }
-
-                var echo = new JObject();
-                foreach (var pair in prepared.Effective)
-                    echo[pair.Key] = pair.Value;
-                obj["units"] = echo;
-
-                return obj.ToString(Newtonsoft.Json.Formatting.None);
-            }
-            catch
-            {
-                return json;
-            }
         }
 
         private static string UnitFor(Prepared prepared, string kind)

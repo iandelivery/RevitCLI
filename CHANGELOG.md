@@ -9,6 +9,25 @@ releases before v1.12.0 live on the
 
 ## Unreleased
 
+### Response contract
+
+- **Every response carries the units echo.** The bridge now stamps `units`,
+  the dry-run mark and `resolved_failures` on every path through
+  `CommandRouter.Execute`, including refusals, throws and policy rollbacks,
+  so an error body always names the units its values are in. (#362)
+- **A policy rollback keeps `data`.** Under `warning_policy=rollback` the
+  rolled-back error is rebuilt in place: `data`, the dry-run mark and the
+  units echo survive, `error_details`, `error_code`, `rejection`,
+  `document_mismatch` and `resolved_failures` are removed, and the body
+  carries `outcome: rolled_back`.
+- **Upgrade:** date-like strings and long decimals inside `data` keep their
+  spelling on every path. A string such as
+  `2024-01-01T00:00:00+00:00` is no longer shifted to the host's local time
+  zone, and a decimal keeps up to the 28 significant digits of the .NET
+  `decimal` type instead of the 17 of a double. A response the bridge cannot
+  parse as JSON passes through unchanged, and a stamping failure is counted
+  in `MetricsCollector.finalization_failures` without changing the response.
+
 ### Failure journal
 
 - **The failure journal** records every command that warned, resolved a
