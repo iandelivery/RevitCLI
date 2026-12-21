@@ -20,6 +20,7 @@ namespace RevitCliBridge.Tests
     {
         private const string OkJson = "{\"status\":\"success\",\"data\":{\"element_id\":12345}}";
         private const string TimeoutJson = "{\"status\":\"error\",\"message\":\"Revit API execution timed out.\"}";
+        private const string RefusalJson = "{\"status\":\"error\",\"outcome\":\"not_started\",\"error_code\":\"invalid_parameter\",\"message\":\"Parameter 'limit' must be an integer.\"}";
         private const string LostText = "Revit restarted while the command was open";
         private const int Trials = 20000;
 
@@ -265,6 +266,57 @@ namespace RevitCliBridge.Tests
             Assert.Null(task2.StartedAt);
             Assert.Contains("\"outcome\":\"applied\"", task2.LateOutcomeJson);
             Assert.Null(task2.RequestId);
+        }
+
+        /// <summary>
+        /// Since PR #378 a command the router refused before Execute ends the task
+        /// failed with outcome not_started: the table admits (Failed, NotStarted)
+        /// from a running task, the id is NOT released (the release lives only in
+        /// the pending-timeout path, so a resend reads the failed snapshot and
+        /// plans fix_input), and the same refusal arriving after another writer
+        /// won is a late outcome that carries not_started.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Sequential_Refusal_FailedCarriesNotStarted()
+        {
+            var wire1 = new List<string>();
+            var task1 = NewTask(1, wire1, "req-r");
+            TaskStateMachine.SetRunning(task1);
+            TaskStateMachine.SetFailed(task1, RefusalJson, TaskOutcome.NotStarted);
+            Assert.Equal(CliTaskStatus.Failed, task1.Status);
+            Assert.Equal(TaskOutcome.NotStarted, task1.Outcome);
+            Assert.Equal(RefusalJson, task1.ResultJson);
+            Assert.Equal("failed", OutcomeOf(TcsJson(task1)));
+            Assert.Equal(new[] { "progress", "failed" }, wire1);
+            Assert.Equal("req-r", task1.RequestId);
+            Assert.Null(task1.LateOutcomeJson);
+
+            var wire2 = new List<string>();
+            var task2 = NewTask(2, wire2, "req-2");
+            TaskStateMachine.SetRunning(task2);
+            TaskStateMachine.SetTimeout(task2, TimeoutJson);
+            TaskStateMachine.SetFailed(task2, RefusalJson, TaskOutcome.NotStarted);
+            Assert.Equal(CliTaskStatus.Timeout, task2.Status);
+            Assert.Equal(TaskOutcome.Unknown, task2.Outcome);
+            Assert.Equal(TimeoutJson, task2.ResultJson);
+            Assert.Equal(new[] { "failed" }, TerminalFrames(wire2));
+            Assert.Equal("req-2", task2.RequestId);
+            Assert.Contains("\"outcome\":\"not_started\"", task2.LateOutcomeJson);
+
+            var pendingRefusal = NewTask(3, new List<string>(), "req-3");
+            TaskStateMachine.SetFailed(pendingRefusal, RefusalJson, TaskOutcome.NotStarted);
+            Assert.Equal(CliTaskStatus.Failed, pendingRefusal.Status);
+            Assert.Equal(TaskOutcome.NotStarted, pendingRefusal.Outcome);
+            Assert.Equal("req-3", pendingRefusal.RequestId);
+
+            var second = NewTask(4, new List<string>(), "req-4");
+            TaskStateMachine.SetRunning(second);
+            TaskStateMachine.SetFailed(second, TimeoutJson, TaskOutcome.Unknown);
+            TaskStateMachine.SetFailed(second, RefusalJson, TaskOutcome.NotStarted);
+            Assert.Equal(CliTaskStatus.Failed, second.Status);
+            Assert.Equal(TaskOutcome.Unknown, second.Outcome);
+            Assert.Equal(TimeoutJson, second.ResultJson);
+            Assert.Null(second.LateOutcomeJson);
         }
 
         /// <summary>

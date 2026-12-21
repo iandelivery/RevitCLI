@@ -5,7 +5,47 @@ description: Model-check the RevitCliBridge task lifecycle promise — TaskState
 
 # Verify the bridge task lifecycle (formal)
 
-**Sync commit:** `357cd72` (main tip, 2026-12-21; PRs #365-#370 merged after the
+**Sync commit:** `89945b9` (main tip, 2026-12-22; PRs #377/#378, the command
+contract, merged after the previous sync). Re-synced there on 2026-12-22 for
+C2m through `/maintain-formal-verification-skill`. The covered files
+(`Tasks/`, `Operations/`, `Transport/`, `Hosting/`, `OperationLedger`,
+`WriteReceiptCapture`, the replay's `.csproj` links) are **unchanged** from
+`357cd72` except `RevitCliBridge.Tests.csproj` (+3 lines: the C2 case-file
+`contracts/param-validation.json` link) — no guarded write moved. What
+changed is a caller's value set: since PR #378 a command the ROUTER refused
+before `Execute` (unknown command, invalid parameter, unsupported dry-run,
+invalid units, no document, read-only) answers its error body with
+`outcome: "not_started"`, and `CliCommandHandler.cs:46-48` passes
+`OutcomeOf(resultJson).ToTaskOutcome()` to `SetFailed` — so the Revit
+thread's failure kind set grew from {unknown, rolled_back} to {unknown,
+rolled_back, **not_started**}. The table row
+`(Failed, RolledBack or NotStarted or Applied or Unknown) => true`
+(TaskStateMachine.cs:45-46) already admitted the pair, and the model's
+`OutcomeMatchesStatus` invariant already allowed it — what was missing was
+coverage: no model action ever produced it and no replay test drove it. The
+model's `RevitFinishes` now draws `failKind` from the three kinds
+(TaskLifecycle.tla, with the C2 evidence comment), and the replay gained
+`TestVerify_Sequential_Refusal_FailedCarriesNotStarted` (a running task's
+refusal ends failed/not_started and KEEPS its request id — the release
+lives only in the pending-timeout path, so a resend reads the failed
+snapshot and the client plans fix_input; a refusal after a running timeout
+wins is a late outcome carrying not_started; a second refusal after any
+terminal write is refused). Re-ran both halves on `89945b9`: baseline
+(all-green before the edit, matching the `357cd72` record), then **exit 0**
+— replay twelve of twelve PASS, TLC 18706 states (trunk 14674; P2m wall
+time sub-2 s on both, well under twice trunk's and the runner budget),
+**all eight rules and `NoDeadlock` hold**. The mutation drill confirmed the
+new coverage can still fail: with `(Failed, NotStarted)` scratch-removed
+from the code's table row, ONLY the new test fails — the refusal no longer
+ends the task (`Expected: Failed, Actual: Running`); the scratch edit was
+reversed and `git status -- bridge` verified clean before the final green
+run. Open issue #371 (SetTimeout picks the outcome outside the task lock)
+is UNCHANGED by these PRs and still open; if it lands, its suggested fix
+(`EndAsTimeout` falling through to `(Timeout, Unknown)` under the lock)
+moves the `HttpDecide`/`WatcherDecide` actions and this model needs
+another pass.
+
+Previous sync `357cd72` (main tip, 2026-12-21; PRs #365-#370 merged after the
 previous sync). Re-synced there on 2026-12-21 under
 `/maintain-formal-verification-skill`. The change that matters is PR #365
 (commit `3706856`): **the open finding `SkipEndsOnlyPending` is FIXED in the
@@ -193,10 +233,11 @@ threads and asserts the same rules.
 
 ## Expected result at the sync commit
 
-The check **passes** (`357cd72`, the first all-green run):
+The check **passes** (`89945b9`):
 
 - `run.ps1` exits **0**.
-- `replay.txt`: all eleven tests PASS — `TestVerify_Sequential_FirstTerminalWins`,
+- `replay.txt`: all twelve tests PASS — `TestVerify_Sequential_FirstTerminalWins`,
+  `TestVerify_Sequential_Refusal_FailedCarriesNotStarted`,
   `TestVerify_PendingTimeout_ReleasesRequestId_RunningTimeout_KeepsIt`,
   `TestVerify_Sequential_WaitingTask_SurvivesItsDeadline_And_LostEndsIt`,
   `TestVerify_Sequential_LedgerLineIsOnDiskBeforeTheFrame_AFailingLedgerStillReports`,
@@ -210,7 +251,7 @@ The check **passes** (`357cd72`, the first all-green run):
   concurrent tests run 20000 gated two-thread trials each, zero torn; the skip
   race requires both orders to occur, the three watcher races alternate 0 ms and
   1 ms budgets and require both orders too).
-- TLC: 14674 states, **all eight rules and `NoDeadlock` hold**. That is above the
+- TLC: 18706 states, **all eight rules and `NoDeadlock` hold**. That is above the
   chart budget of 500, so the runner writes no `chart.mmd`.
 
 Anything else is news: a rule breaking (a guard was removed or a new writer
@@ -386,7 +427,8 @@ model fits the budget or a rule breaks, `tlc.out`).
 (`ResultJson`: none/the ok result/the error result/the timeout error/the lost error), `tcs`
 (the `TaskCompletionSource` result), `winner` (which writer recorded the first terminal
 status: revit/http/watcher/skip/lost), `outcome` (what the Revit handler returned: ok or fail)
-and `failKind` (the outcome a failure carries: unknown or rolled back, two of the caller's four
+and `failKind` (the outcome a failure carries: unknown, rolled back, or — since the
+`89945b9` sync — not_started for a router refusal, three of the caller's four
 choices), `requestId` (held or released), `parked` (never/parked/resumed), `revitPc`,
 `httpPc`, `watchPc`, `lostPc`, `skipPc` (each writer's program counter), `httpWant`,
 `watchWant` and `skipWant` (the outcome `SetTimeout` decided from the status it read),
@@ -397,14 +439,16 @@ the code holds `_lock` across both and the broadcast (TaskInfo.cs:68-74): no thr
 observe the status before the line is written, so a separate action would invent an
 interleaving the code cannot produce.
 
-All `File.cs:line` anchors below are at the sync commit `1f4d745`.
+All `File.cs:line` anchors below are at the sync commit `89945b9` (the
+covered files are byte-identical back to `357cd72`, where they were last
+re-anchored).
 
 | Model action | Code at the sync commit |
 |---|---|
 | `RevitStart` — the dequeue loop reads the status. Terminal → skip the command (`exit`) and, through `SetSkipped`, release the request id of a timed-out task; else `status' = Running`, the "progress" frame is sent and a running line goes to disk | `CliCommandHandler.cs:16-25` (`IsTerminal` covers `lost` too; `SetSkipped` → `TaskStateMachine.cs:212-217` → `TaskInfo.cs:169-181`, the release at `:178`, no line for a skip at `:176`); `:27-29` sets `DocumentTitle` (not modelled); `:31-39` (`if (!TaskRegistry.SetRunning(...)) continue;`) → `TaskRegistry.cs:150-152` → `TaskStateMachine.cs:60-71` → `TaskInfo.cs:66-79`. One lock over check, status, outcome, ledger line and broadcast (`TaskInfo.cs:70-74`); `StartedAt` (`TaskStateMachine.cs:69`) is not modelled |
 | `RevitWait` — `SetWaitingForUser` from running: `status' = Waiting`, the "waiting" frame is sent, a waiting line goes to disk, no outcome | `TaskStateMachine.cs:79-84` into `TaskInfo.cs:66-79`; legal from pending or running (`:43`), modelled from running only — which is where its production callers fire: the dialog hold (`DialogGate.HoldOpened`, CliBridgeStateManager.cs:228) and the decision gate (DecisionHost.cs:96), both on the UI thread during the command |
 | `RevitResume` — `SetRunning` from waiting: `status' = Running`, the "progress" frame is sent, a running line goes to disk | `TaskStateMachine.cs:60-71` (the `resumed` payload; `StartedAt` kept). Called from `HoldClosed` (CliBridgeStateManager.cs:239), `ResumeWaiting` (TaskRegistry.cs:180-183; DecisionHost.cs:97) and `OnDialogGone` (CliBridgeStateManager.cs:343) |
-| `RevitFinishes` — the command returns ok or an error | `CliCommandHandler.cs:45-50` (`CommandRouter.Execute`; the dialog gate rides around the command, enter at `:44`, cleared in the finally at `:63-66`, and writes no guarded state; a failure carries `CommandResponse.OutcomeOf(resultJson).ToTaskOutcome().RefinedByReceipt(task?.Receipt)` at `:47-48`, `TaskStatus.cs:72-77`: unknown becomes applied for a committed receipt with ids, so the outcome stays inside the table), the `catch` at `:52-63` is the unknown failure |
+| `RevitFinishes` — the command returns ok or an error (a failure carries unknown, the warning-policy rollback, or — since PR #378 — not_started for a command the ROUTER refused before `Execute`) | `CliCommandHandler.cs:45-50` (`CommandRouter.Execute`; the dialog gate rides around the command, enter at `:44`, cleared in the finally at `:63-66`, and writes no guarded state; a failure carries `CommandResponse.OutcomeOf(resultJson).ToTaskOutcome().RefinedByReceipt(task?.Receipt)` at `:47-48`, `TaskStatus.cs:72-77`: unknown becomes applied for a committed receipt with ids, and since PR #378 the router stamps `not_started` on every refusal body, so the outcome stays inside the table), the `catch` at `:52-63` is the unknown failure |
 | `RevitEnd` — one `TrySetStatus(Completed|Failed, frame, …, outcome)`: refused → keep the status, record `late_outcome` and, for a timed-out task only, its ledger line (`exit`); else `status'` and `outcomeRec'` are written together with the ledger line, `winner' = "revit"`, the end frame is sent, and the deadline watcher is disarmed (`watchPc' = "done"`) | `TaskStateMachine.cs:108-123` (`SetCompleted`, outcome applied) / `:132-145` (`SetFailed`, the caller's outcome), both into `TaskInfo.cs:66-79` (the line at `:73`); the loss path records `late_outcome` at `:115` / `:138` → `TaskInfo.cs:169-181` (the line at `:176-177`) |
 | `RevitResultWrite` — `result' = outcome` | `TaskStateMachine.cs:120` / `:142` (`CompletedAt` at `:121` / `:143` is not modelled) |
 | `RevitTcsWrite` — `tcs' = IF tcs = None THEN outcome ELSE tcs` | `TaskStateMachine.cs:122` / `:144` (`Tcs.TrySetResult`) |
@@ -463,9 +507,12 @@ come before `CreateTask` or write no line, so a refused request never reaches `I
   inside the locked `TrySetStatus`, which is the model's `SkipEnd` else-branch. The
   old "two status reads are two actions" bound is gone with commit `3706856`; folding
   the reads was what hid the finding before, and there is nothing left to fold.
-- The Revit handler's outcome is ok or fail; a failure carries `unknown` or `rolled_back`,
-  two of the four outcomes the table allows, so that "the caller's choice" is visible
-  (`not_started` and `applied` failures are the same shape). `RefinedByReceipt`
+- The Revit handler's outcome is ok or fail; a failure carries `unknown`,
+  `rolled_back` or `not_started` (PR #378 added the third: a router refusal
+  body answers `outcome: "not_started"` and `CliCommandHandler.cs:46-48`
+  passes it to `SetFailed`), three of the four outcomes the table allows, so
+  that "the caller's choice" is visible (`applied` failures are the same
+  shape). `RefinedByReceipt`
   (TaskStatus.cs:72-77) turns an `unknown` into `applied` inside the same set. The model
   keeps both end paths so that `SetCompleted` and `SetFailed` are each covered.
 - A task parks at most once (`parked` is never/parked/resumed). The table allows parking
@@ -578,22 +625,31 @@ the real code for the replay and on a scratch copy of the model for TLC.
   tcs=failed wire=[progress,failed]`; the other ten pass. In the model, change
   `SkipEnd`'s fixed `NotStarted` to `TimeoutOutcome(status)` with the old
   `SkipWant` read and `SkipEndsOnlyPending` breaks again.
+- **Let a refusal stop ending the task** (`89945b9`, 2026-12-22; the new
+  coverage's mutation drill): scratch-remove `NotStarted` from the code's
+  `(Failed, …)` table row (TaskStateMachine.cs:45-46). The replay fails ONE
+  test, `TestVerify_Sequential_Refusal_FailedCarriesNotStarted`, at its first
+  assert with `Expected: Failed, Actual: Running` — the router refusal no
+  longer ends the task; the other eleven pass. In the model, drop
+  `NotStarted` from `RevitFinishes`' `failKind` set and nothing breaks —
+  the model loses the path, which is why the replay half carries the
+  guarantee.
 - **Let the skip's two reads see a task that started in between** (the finding the
   2026-12-21 sync closed): at `1f4d745` the shipped model already broke
   `SkipEndsOnlyPending` on the shipped code, so no edit was needed to see the path;
   the 50000-trial scratch race above was the replay half.
 
-The shipped model on the shipped code (`357cd72`): eleven replay tests pass, TLC
-14674 states, all eight rules and `NoDeadlock` holding — the first all-green run.
+The shipped model on the shipped code (`89945b9`): twelve replay tests pass, TLC
+18706 states, all eight rules and `NoDeadlock` holding.
 
 ## Does a change touch the verified code?
 
 ```powershell
-# Changes since the sync commit 357cd72 (main tip, re-synced 2026-12-21).
-git diff --stat 357cd72 -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/WriteReceiptCapture.cs bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs bridge/RevitCliBridge/CliBridge/Models/RevitCommandInput.cs bridge/RevitCliBridge/CliBridge/Hosting/CliBridgeStateManager.cs bridge/RevitCliBridge/CliBridge/Hosting/DecisionHost.cs bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
+# Changes since the sync commit 89945b9 (main tip, re-synced 2026-12-22).
+git diff --stat 89945b9 -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/WriteReceiptCapture.cs bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs bridge/RevitCliBridge/CliBridge/Models/RevitCommandInput.cs bridge/RevitCliBridge/CliBridge/Hosting/CliBridgeStateManager.cs bridge/RevitCliBridge/CliBridge/Hosting/DecisionHost.cs bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj
 
 # The commits in that window, with their messages.
-git log --oneline 357cd72..HEAD -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs
+git log --oneline 89945b9..HEAD -- bridge/RevitCliBridge/CliBridge/Tasks bridge/RevitCliBridge/CliBridge/Operations bridge/RevitCliBridge/CliBridge/Transport/SseExecuteHandler.cs bridge/RevitCliBridge/CliBridge/Transport/CliHttpServer.cs
 ```
 
 A non-empty result from the first command for `TaskStateMachine.cs`, `TaskInfo.cs`,
