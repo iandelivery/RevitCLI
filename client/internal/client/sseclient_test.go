@@ -234,7 +234,7 @@ func TestHandleLegacyResponse_RecordsTheTaskFacts(t *testing.T) {
 	}
 }
 
-func TestExecute_NamesTheCharsetOnEveryJSONBody(t *testing.T) {
+func TestExecute_NamesTheCharset(t *testing.T) {
 	contentTypes := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		contentTypes <- r.Header.Get("Content-Type")
