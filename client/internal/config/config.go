@@ -26,7 +26,8 @@ type CliBridgeConfig struct {
 	MaxRequestBodySizeBytes int64  `json:"max_request_body_size_bytes,omitempty"`
 	// API key for Bearer token authentication. When non-empty, all /api/*
 	// endpoints (except /api/health, /api/identity, /api/auth/status)
-	// require an "Authorization: Bearer <api_key>" header.
+	// require an "Authorization: Bearer <api_key>" header; /api/health
+	// answers liveness only unless the request carries the key.
 	// Synced from the bridge's cli_bridge_setting.json during `configure setup`.
 	APIKey string `json:"api_key,omitempty"`
 }

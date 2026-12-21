@@ -33,6 +33,12 @@ releases before v1.12.0 live on the
   503 and nothing runs. `POST /api/task/{id}/skip` ends a pending task
   as not started and releases its request id, and a write's `receipt`
   names the elements it created, deleted and modified. (#336)
+- **A skip can no longer end a running task.** `POST /api/task/{id}/skip`
+  checked that the task was pending outside the task lock and then ended
+  it through the timeout path, so a task the Revit thread started in
+  between answered 200 and read `timeout` with outcome `unknown` while
+  the command ran. The pending check and the transition are now one step
+  under the lock, and such a request answers 409. (#350)
 
 ### Host state and the dialog ladder
 
@@ -46,6 +52,12 @@ releases before v1.12.0 live on the
   (`dialog_wait_seconds`) that raises a decision for
   `POST /api/task/{id}/answer`; a hold nobody answers goes native, and
   destructive commands pass the same gate. (#339)
+- **The public `GET /api/health` answers liveness only**: `status`,
+  `timestamp` and `read_only`. The `host` state with the dialog text, the
+  active task, `pending_decisions` and the pending `decision` id are added
+  only when the request carries the API key, as `GET /api/host` always
+  required. The client sends its key on the read and treats an answer
+  without the host state as a refused health check. (#345)
 - **The dialog gate never throws into Revit.** The ladder lookup and the
   `dialog_rules.json` stamp ran before the gate's first try, so a data
   directory that could not be resolved, or an IO error on the file, threw
@@ -64,6 +76,12 @@ releases before v1.12.0 live on the
   one. A destructive operation, an unknown outcome or a change to review
   raises one; a refusal ends the task `failed` with
   `error_code: declined_by_human`. (#340)
+- **The decide path admits only a token-shaped bearer** without the API
+  key. Any non-empty bearer used to pass the auth gate there and every
+  mismatch counted, so five requests with an arbitrary bearer burned the
+  token the remote channel holds; with the pending decision id now behind
+  the key on `GET /api/health`, a caller who has neither the key nor the
+  token can no longer reach the registry's failure count. (#349)
 
 ### The agent contract in the client
 
@@ -115,6 +133,14 @@ releases before v1.12.0 live on the
   blank where a number or a boolean belongs used to read as absent, so fix
   the value. A value that converted before still converts, and an omitted
   parameter keeps its default.
+
+### Request encoding
+
+- **A JSON body without a charset is read as UTF-8.** The bridge read it
+  with the ANSI codepage of its machine, so a Chinese family template
+  path arrived as mojibake and was not found. The client now names
+  `charset=utf-8` on every JSON body, and the bridge honors a charset the
+  Content-Type does name. (#330)
 
 ## v3.1.0 (2026-12-16)
 

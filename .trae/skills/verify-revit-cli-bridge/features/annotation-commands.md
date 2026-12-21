@@ -41,11 +41,15 @@ template.` and `rejection` {kind:"Product",reason:"Template",policy,
 view_type,view_id} (live 2026-12-03 for `create_text_note` — 9599
 "Architectural Reflected Ceiling Plan", one of the rac sample's nine
 templates, hidden from `get_views` unless `--is_template true`; PR #165).
-An unknown id still gives `View with ID N not found.` (kind NotFound);
-a NON-NUMERIC `view_id` is not an id error — it resolves as "no id" and
-the ACTIVE view is used (live 2026-12-10: `create_detail_lines --view_id
-abc` answered `Detail lines cannot be placed in view 'Title Sheet'. Use
-a 2D view.`). The policies are:
+An unknown id still gives `View with ID N not found.` (kind NotFound).
+A NON-NUMERIC `view_id` is no longer read as "no id": since PR #361 the
+typed client stops it before sending — `create_detail_lines --view_id
+abc` → exit 1 `Error: --view_id must be an integer` plus the `Usage:`
+line — and the raw twin `view_id "abc"` → exit 4 `Parameter 'view_id'
+must be an integer.` with NO `units` key (product gap, issue #362;
+both live 2026-12-20; the 2026-12-10 reading-as-absent behavior, which
+let the ACTIVE view answer `Detail lines cannot be placed in view
+'Title Sheet'. Use a 2D view.`, is gone). The policies are:
 
 | `ViewPolicy` | Commands | Rule (in order) | Live refusal text |
 |---|---|---|---|
@@ -478,11 +482,20 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   line both exit 0 — undo after each), and single-reference or non-grid
   inputs are refused by earlier guards (`Provide at least two
   element_ids referencing grid lines.` / `Element with ID … is not a
-  Grid element.`). The CONTROL is stable: `--element_ids
-  195169,195169` (duplicate id) throws `ArgumentsInconsistentException
-  … ShortCurveTolerance` at `Line.CreateBound` BEFORE the try —
-  `Command 'create_dimensions' failed: …` with a stack in
-  `error_details`, unchanged by #244 (duplicate-id guard: issue #249).
+  Grid element.`). A duplicate id is refused BEFORE any Revit call
+  since PR #359 (issue #249, closed): `--element_ids 195169,195169` →
+  exit 4 `Element ID 195169 appears more than once in element_ids.
+  List each grid once.` — a handler error with no `error_details`
+  (`DimensionRequestValidator.RepeatedElementIdError`,
+  `HandlerSupport\DimensionRequestValidator.cs:18-29`, called at
+  `CreateDimensionsHandler.cs:53-54`), where it used to throw
+  `ArgumentsInconsistentException … ShortCurveTolerance` at
+  `Line.CreateBound` with a stack in `error_details`. Two distinct ids
+  (195169,195239) exit 0 with `dimension_id` and the `line`; an explicit
+  `line_start` equal to `line_end` → exit 4 `line_start and line_end are
+  the same point, so the dimension line has no length. Give the two ends
+  different coordinates.` (`CreateDimensionsHandler.cs:115-120`; all
+  live 2026-12-20).
 - `create_dimensions --dry-run` used to fail (exit 4,
   `InvalidObjectException ... its creation was undone`) because the
   handler read `dimension.Id` after the rollback; PR #140 builds the

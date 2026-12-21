@@ -126,6 +126,7 @@ func TestNextHandler_JudgesTheHostAndTheTask(t *testing.T) {
 		wantExit  int
 	}{
 		{"host alone", healthyHost, "", `{"decision":null,"still_waiting":true}`, nil, "ready", 0},
+		{"liveness alone, no key accepted", `{"status":"ok","timestamp":"2026-12-21T00:00:00Z","read_only":false}`, ``, ``, nil, "list_instances", 2},
 		{"running with a live pump", `{"status":"ok","host":{"ui_state":"running","active_task":"t1","last_pump_ms":12,"bridge_instance_id":"inst-1","dialog":null}}`,
 			`{"task_id":"t1","status":"running","progress":40}`, `{"decision":null}`, []string{"--task", "t1"}, "wait_for_task", 3},
 		{"running and unresponsive", `{"status":"ok","host":{"ui_state":"unresponsive","active_task":"t1","last_pump_ms":90000,"bridge_instance_id":"inst-1","dialog":null}}`,

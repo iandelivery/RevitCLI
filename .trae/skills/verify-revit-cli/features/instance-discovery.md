@@ -26,7 +26,11 @@
   registry's `api_key` **stripped** (blanked before encoding, `omitempty`
   drops the key — fixed PR #122, live 2026-11-26): the only keys are
   `pid, version, port, started_at, hostname, commands_count, reachable`
-  plus `document`/`documents`/`active_path` when known. The registry
+  plus `document`/`documents`/`active_path` when known, plus
+  `default_timeout_seconds` when the registry file carries a non-zero
+  value (`omitempty` on `InstanceInfo`, `discovery.go:32`; live
+  2026-12-20: a planted entry printed `"default_timeout_seconds": 240`,
+  the mock's own file carries none and printed no such key). The registry
   FILE still holds the key and `APIKeyFor` still reads it for auth.
   Empty list still exits 0 with a plain-text notice, also under `--json`.
 - Targeting precedence — `--url` > `--pid` (exact registry match) >
@@ -49,26 +53,35 @@ it; the selectors pin one.
 
 ## Driving it with the terminal + mock bridge
 
-The mock writes its own registry file (live PID). Plant extra entries for
-the guard journeys:
+The mock writes its own registry file (live PID, port chosen from
+25911-25919) and THAT file is the discovered instance; every other row in
+these drives is a planted entry. Give a planted live-PID entry a port
+OUTSIDE the mock's range (1 below — nothing listens there), or the row
+can point at the mock itself (live 2026-12-20: pid 4 planted on 25918,
+inside the range, showed `reachable: false` while the mock had drawn
+25911; the same plant on the mock's own port would have probed the
+mock). A `--pid` probe needs a registry file to match: 999999 has none
+(the miss case below); the planted pid-4 rows are for `list` only — no
+drive pings them. Plant extra entries for the guard journeys:
 
 ```powershell
-Run "list"      @("list")                          # mock row; DOCUMENT shows MockModel.rvt (live /api/documents)
+Run "list"      @("list")                          # mock row; DOCUMENT shows the mock's active path (a mock-only value, live /api/documents)
 Run "list-json" @("list","--json")                 # enriched JSON array incl. reachable:true; NO api_key key on any row
 Run "ping-auto" @("ping")                          # exit 0 — single-instance auto-selection
 Run "ping-pid"  @("--pid","<mockpid>","ping")      # exit 0
 Run "ping-revit" @("--revit","2022","ping")        # exit 0 (mock registers as 2022)
-Run "ping-pid-miss" @("--pid","999999","ping")     # exit 1 "No running Revit instance with PID 999999 found."
+Run "ping-pid-miss" @("--pid","999999","ping")     # exit 1 "No running Revit instance with PID 999999 found." (live 2026-12-20)
 
 # api_key canary (fixed PR #122, live 2026-11-26): plant a registry file
 # with a key; PID 4 is alive, port 1 has no listener -> reachable:false
-Set-Content "$env:REVIT_CLI_DATA_DIR\instances\revit-2023-4.json" '{"pid":4,"version":2023,"port":25918,"started_at":"2026-11-26T00:00:00Z","hostname":"localhost","commands_count":0,"api_key":"LEAK-CANARY"}'
+# (live 2026-12-20 re-run with a planted default_timeout_seconds of 240)
+Set-Content "$env:REVIT_CLI_DATA_DIR\instances\revit-2023-4.json" '{"pid":4,"version":2023,"port":1,"started_at":"2026-11-26T00:00:00Z","hostname":"localhost","commands_count":0,"default_timeout_seconds":240,"api_key":"LEAK-CANARY"}'
 Run "list-json-canary" @("list","--json")
-# output contains NEITHER "LEAK-CANARY" NOR "api_key"; the registry file still contains the canary
+# the pid-4 row: "reachable": false and "default_timeout_seconds": 240; output contains NEITHER "LEAK-CANARY" NOR "api_key"; the registry file still contains the canary
 Remove-Item "$env:REVIT_CLI_DATA_DIR\instances\revit-2023-4.json"
 
 # multi-instance guard: PID 4 (System) is always alive
-Set-Content "$env:REVIT_CLI_DATA_DIR\instances\revit-2020-4.json" '{"pid":4,"version":2020,"port":25913}'
+Set-Content "$env:REVIT_CLI_DATA_DIR\instances\revit-2020-4.json" '{"pid":4,"version":2020,"port":1}'
 Run "ping-multi" @("ping")                          # exit 1; table on stdout, header + "Use --pid" hint on stderr
 Remove-Item "$env:REVIT_CLI_DATA_DIR\instances\revit-2020-4.json"
 
@@ -78,7 +91,7 @@ Run "list-stale" @("list")                          # 2021 row absent AND the fi
 Test-Path "$env:REVIT_CLI_DATA_DIR\instances\revit-2021-999999.json"   # False
 
 # unreachable enrichment: restart nothing — point a fake-but-alive entry at a dead port
-Set-Content "$env:REVIT_CLI_DATA_DIR\instances\revit-2022-4.json" '{"pid":4,"version":2022,"port":25919}'
+Set-Content "$env:REVIT_CLI_DATA_DIR\instances\revit-2022-4.json" '{"pid":4,"version":2022,"port":1}'
 Run "list-unreachable" @("list")                    # DOCUMENT shows `- (unreachable)` for that row
 Remove-Item "$env:REVIT_CLI_DATA_DIR\instances\revit-2022-4.json"
 ```

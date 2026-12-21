@@ -65,5 +65,45 @@ namespace RevitCliBridge.Tests
         {
             Assert.Equal(5, DecisionToken.FailureLimit);
         }
+
+        [Fact]
+        public void IsShaped_AcceptsWhatIssueGives()
+        {
+            for (int i = 0; i < 20; i++)
+                Assert.True(DecisionToken.IsShaped(DecisionToken.Issue().Token));
+            Assert.True(DecisionToken.IsShaped(new string('a', DecisionToken.Length)));
+            Assert.True(DecisionToken.IsShaped(new string('Z', DecisionToken.Length)));
+            Assert.True(DecisionToken.IsShaped(new string('0', DecisionToken.Length)));
+            Assert.True(DecisionToken.IsShaped(new string('-', DecisionToken.Length)));
+            Assert.True(DecisionToken.IsShaped(new string('_', DecisionToken.Length)));
+            Assert.True(DecisionToken.IsShaped(new string('a', DecisionToken.Length - 4) + "Z0-_"));
+        }
+
+        [Theory]
+        [InlineData('+')]
+        [InlineData('/')]
+        [InlineData('=')]
+        [InlineData(' ')]
+        [InlineData('.')]
+        [InlineData('ä')]
+        public void IsShaped_RefusesACharacterOutsideTheAlphabet(char odd)
+        {
+            string token = new string('a', DecisionToken.Length / 2) + odd + new string('a', DecisionToken.Length - DecisionToken.Length / 2 - 1);
+
+            Assert.Equal(DecisionToken.Length, token.Length);
+            Assert.False(DecisionToken.IsShaped(token));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("abc")]
+        [InlineData("not-a-token")]
+        public void IsShaped_RefusesATextOfAnotherLength(string? token)
+        {
+            Assert.False(DecisionToken.IsShaped(token));
+            Assert.False(DecisionToken.IsShaped(new string('a', DecisionToken.Length - 1)));
+            Assert.False(DecisionToken.IsShaped(new string('a', DecisionToken.Length + 1)));
+        }
     }
 }

@@ -33,7 +33,13 @@
   `sseclient.go:34,47-58`, `waitSeconds` at `sseclient.go:154-162`) is
   sent as `timeout_seconds`
   and enforced only in the polling fallback (`Task <id> timed out after
-  N seconds.`, exit 3). The bridge's own timeout arrives as a `failed`
+  N seconds.`, exit 3). An EXPLICIT `--timeout 0` — like any non-integer
+  or negative value — never leaves the client: `parseGlobalOptions`
+  exits 1 with `Invalid --timeout value: <value> (expected a positive
+  number of seconds)` on stderr (no `Error:` prefix) before URL resolve
+  and any request (`main.go:131-136`; live 2026-12-20: `--timeout 0` →
+  exit 1 with exactly `Invalid --timeout value: 0 (expected a positive
+  number of seconds)`). The bridge's own timeout arrives as a `failed`
   event with the exact message below. Separately, a live SSE stream that
   sees no frame for 30 s is aborted and the client polls the last
   accepted task
@@ -58,10 +64,10 @@
   and `--wait 15` held ~2 s until the late outcome and printed "Revit
   finished after the timeout. The response is in late_outcome.result.";
   a `skipped` late outcome gained its own "Never started. The request
-  can be sent again." line, `system.go:265-277`).
+  can be sent again." line, `system.go:269-278`).
   connect failure or non-2xx → exit 1 (a 404 task prints the body).
   The ANSWER form maps 409 (nothing held) → exit **5**, 401/503 → exit
-  **2**, 400/404 → exit 1 (`system.go:206-209`) — only observable
+  **2**, 400/404 → exit 1 (`system.go:204-209`) — only observable
   against a real bridge (the mock has no answer route).
 - `failures` — GET builtin (`main.go:682-690`, `failures.go:56`)
   querying `/api/failures` with `--since`, `--command|-c`, `--outcome`,
@@ -71,8 +77,11 @@
 - `--version` — banner + `revit-cli <git describe>` + `Author: Ian Chan`
   + the skill-install hint (`main.go:212`).
   Bare/`--help` prints the banner and the exit-code contract hint; the
-  Flags list shows EIGHT cobra flags — `--url --pid --revit --timeout
-  --no-wait --request-id --fingerprint --run` (`main.go:221-228`);
+  Flags list shows NINE entries — cobra's `-h, --help` plus the eight
+  persistent flags `--url --pid --revit --timeout --no-wait
+  --request-id --fingerprint --run` (`main.go:221-228`; live
+  2026-12-20: `--fingerprint`, `-h, --help`, `--no-wait`, `--pid`,
+  `--request-id`, `--revit`, `--run`, `--timeout`, `--url`);
   `--units` and `--expect-document` appear only in the hint text, whose
   exit-code line now reads "0 success, 1 usage error, 2 bridge
   unreachable or auth rejected, 3 timed out and the command still runs,
@@ -89,7 +98,16 @@
   HTTP); a mismatched document turns any
   command (including `ping`) into exit 4 with a `document_mismatch` body
   (live 2026-12-12: `--expect-document no-such-doc ping` → 4,
-  `--expect-document model document_info` → 0).
+  `--expect-document model document_info` → 0). The other client-side
+  exit 1 of the dynamic path is the typed-value gate (PR #361, issue
+  #248): an `int`/`double`/`bool` flag whose value does not convert
+  prints `Error: --<flag> must be an integer|a number|a boolean` plus a
+  `Usage: <command> ...` line with NO `revit-cli` prefix, after the
+  schema GET and before any `/api/execute` (`dynamic.go:96-102`; live
+  2026-12-20 on the mock: `create_wall ... --level_id abc` → `Error:
+  --level_id must be an integer`, `--height abc` → `Error: --height must
+  be a number`, both exit 1 with no execute request in the mock log).
+  Array flags are not gated — features/dynamic-commands.md.
 
 ## How to get to it (user POV)
 
@@ -109,7 +127,9 @@ Run "health-dead" @("--url","http://127.0.0.1:25999","health") # exit 1
 Timeout path (exit 3): start a second mock with `--slow-command ping`, then
 `ping` against it returns a `failed` event carrying the exact bridge timeout
 message → exit 3. Failure path (exit 4): `--fail-command create_wall` mock +
-any create_wall drive.
+any VALID create_wall drive (exit 4 + `next_action: fix_input | revit-cli
+failures`; live 2026-12-20) — a bad typed value (`--height abc`) exits 1
+unsent, so the `--fail-command` setting never fires for it.
 
 401 paths (live 2026-11-26) — a stdlib 401 mock is enough, no real bridge:
 

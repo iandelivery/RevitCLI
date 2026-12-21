@@ -94,7 +94,9 @@ All `/api/*` endpoints (except `/api/health`, `/api/identity`, and
 `/api/auth/status`) require an `Authorization: Bearer <api_key>` header. The key
 is auto-generated on first bridge startup and persisted to
 `cli_bridge_setting.json`. The client syncs this key into its auth cache during
-`configure setup`, so authenticated commands work transparently.
+`configure setup`, so authenticated commands work transparently. The public
+`/api/health` answers liveness only (`status`, `timestamp`, `read_only`); its
+`host` state, `pending_decisions` and `decision` need the key in the request.
 
 To rotate the key, delete the `api_key` field from the config file and restart
 Revit — a new key will be generated. Then re-run `configure setup` so the
@@ -122,7 +124,7 @@ and re-sync the client cache.
 
 Public probe endpoints (no auth required):
 
-- `GET /api/health` — liveness check
+- `GET /api/health` — liveness check (`status`, `timestamp`, `read_only`; the host state needs the key)
 - `GET /api/identity` — instance identity (PID, version, document)
 - `GET /api/auth/status` — reports whether auth is enabled
 

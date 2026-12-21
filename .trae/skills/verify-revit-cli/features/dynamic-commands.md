@@ -5,7 +5,9 @@
 - Dynamic dispatch — unknown-to-cobra commands resolve via
   `GET /api/commands/{name}` (per-process cache), then flags parse against
   the schema: `--start-x` ↔ `start_x` (dash/underscore), `-l` short flags,
-  coercion for `int`/`double`/`bool` and comma-split `int[]`-style arrays;
+  coercion for `int`/`double`/`bool` (an unconvertible value is a
+  client-side exit 1, unsent — see Typed values below) and comma-split
+  `int[]`-style arrays (never gated);
   schema defaults apply (injected as the raw schema value in REQUEST
   units, no conversion — the mock's `height: 3000` lands as `3000` in the
   payload). **Object-typed params (e.g. `views`, `moves`) stay raw
@@ -13,10 +15,15 @@
   `raw -j` when the schema demands an object. Flat arrays coerce client-side:
   `int[]`/`string[]`/`double[]`/`bool[]` params comma-split (`delete_elements
   -ids 12345,12346` arrives as `[12345, 12346]`; live 2026-12-15,
-  `dynamic.go:296-334`). A bool param binds a VALUE-LESS flag to true
-  (`dynamic.go:201-202`), and a comma-list segment that fails coercion
-  is skipped with a warning (`dynamic.go:303`; both source-read
-  2026-12-17).** Name
+  `dynamic.go:326-364`). A bool param binds a VALUE-LESS flag to true
+  (`dynamic.go:209-210`), and a comma-list segment that fails coercion
+  is skipped with a warning (`coerce` at `dynamic.go:309-368`, the int
+  warning at `:333`; both source-read
+  2026-12-17). Arrays are NOT typed-gated: `unconvertedParams` inspects
+  only `int`/`double`/`bool` (`dynamic.go:228-239`), so `delete_elements
+  --element_ids abc` prints `Warning: cannot parse "abc" as int,
+  skipping`, is SENT with `"element_ids": null` in the echo and exits 0
+  (live 2026-12-20 on the mock).** Name
   rewriting (alias / domain path / underscore reversal) happens only on
   the bridge: as a typed command name, `wall_create` is "Unknown command"
   client-side (no handler declares it as a schema alias — the full-schema
@@ -27,10 +34,32 @@
 - Required validation — every missing required flag → per-param
   `Error: --X is required` on stderr, exit 1; the schema GET has already
   happened, only `POST /api/execute` is skipped.
+- Typed values (PR #361, issue #248) — a present `int`/`double`/`bool`
+  flag whose value `coerce` cannot parse stays the raw string
+  (`dynamic.go:311-325`), `unconvertedParams` collects it
+  (`dynamic.go:228-239`), and `Handle` prints one `Error: --<flag> must
+  be an integer|a number|a boolean` line per parameter (the noun from
+  the `typeNoun` table, `dynamic.go:219-223`) plus `Usage: <command>
+  ...` — NO `revit-cli` prefix, the same form as the required-flag line,
+  unlike the unknown-parameter and dry-run-support lines — exit 1, after
+  the schema GET and the required check, before the dry-run check and
+  execute (`dynamic.go:96-102`). Live 2026-12-20 on the mock: `create_wall
+  ... --level_id abc` → `Error: --level_id must be an integer`,
+  `--height abc` → `Error: --height must be a number`, each followed by
+  `Usage: create_wall --start_x <double> --start_y <double> --end_x
+  <double> --end_y <double> --level_id <int> [--height <double>]
+  [--dry-run]`, exit 1, no execute request in the mock log. Array flags
+  are not gated (see above). The bridge's twin of this gate, reached only
+  by `raw` payloads, is exit 4 `Parameter '<name>' must be an integer.`
+  and carries no `units` echo (issue #362).
 - `--dry-run` — only on schemas with `supports_dry_run`; hoisted to a
   top-level `dry_run:true`; on non-supporting commands → `Error: command
   '<name>' does not support --dry-run` + `Usage:` line, exit 1, after the
-  schema GET, before execute, and only after the required checks pass.
+  schema GET, before execute, and only after the required AND typed-value
+  checks pass (`dynamic.go:96-102` runs before the dry-run check at
+  `:104-111`; live 2026-12-20: `create_wall ... --level_id abc --dry-run`
+  answers `Error: --level_id must be an integer` — `--dry-run` does not
+  bypass the gate).
   **`--dry-run` written before the command name is a usage error** (fixed
   PR #122): `Error: --dry-run must come after the command name`, exit 1,
   and ZERO HTTP requests (the check runs right after URL resolution, so
@@ -151,10 +180,10 @@ Run "raw-nested" @("--url","http://127.0.0.1:$PORT","raw","-j",
 Run "fail"   (against a --fail-command mock)  # exit 4 + exact failure message on stderr
 Run "timeout" (against a --slow-command mock) # exit 3 ("Revit API execution timed out.")
 #   plus the stderr hint line: Run 'revit-cli task -ti <id>' later to read
-#   the outcome Revit reports.  (sseclient.go:347; the polling
+#   the outcome Revit reports.  (sseclient.go:441; the polling
 #   fallback's timeout prints a DIFFERENT hint —
 #   Run 'revit-cli task -ti <id> --wait 30' to wait for the outcome Revit
-#   reports. — sseclient.go:458)
+#   reports. — sseclient.go:553)
 # the `failures` builtin (journaled-failure queries, validation, auth)
 # has its own map entry: features/failures-builtin.md
 
@@ -166,7 +195,7 @@ Run "expect-doc" @("--url","http://127.0.0.1:$PORT","--expect-document","A.rvt",
 #   real bridge (document_mismatch) or trust the client-side injection.
 Run "expect-blank" @("--url","http://127.0.0.1:$PORT","ping","--expect-document")
 # exit 1, "Error: --expect-document requires a value (a document title or
-#   full path)" (main.go:91); a blank inline value exits 1 with
+#   full path)" (main.go:100); a blank inline value exits 1 with
 #   "...requires a non-empty document title or full path" (main.go:148;
 #   PR #306 texts, live 2026-12-15, zero HTTP, before URL resolve)
 ```
@@ -180,8 +209,9 @@ Run "expect-blank" @("--url","http://127.0.0.1:$PORT","ping","--expect-document"
   `contractFlagError`, `main.go:164-172`, exit 1, zero HTTP, BEFORE URL
   resolve) → URL resolve → leading
   `--dry-run` check (zero HTTP) → schema GET → `--units` shape (exit 1) →
-  unknown parameters (exit 1, PR #168) → required flags (exit 1) →
-  dry-run support (exit 1) → execute. So a bogus `--run` on a dead port
+  unknown parameters (exit 1, PR #168) → required flags (exit 1,
+  `dynamic.go:80-94`) → typed values (exit 1, `:96-102`) → dry-run
+  support (exit 1, `:104-111`) → execute. So a bogus `--run` on a dead port
   reports the flag error, not `Unknown command`; a bogus spec or a missing flag
   on a dead port reports `Unknown command` instead (the schema GET failed
   first), and an unknown flag beats a missing required flag (live

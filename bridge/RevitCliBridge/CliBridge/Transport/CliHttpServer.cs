@@ -170,8 +170,7 @@ namespace RevitCliBridge.Transport
                     var authHeader = request.Headers["Authorization"];
                     if (!CliBridgeConfigLoader.ValidateToken(authHeader))
                     {
-                        bool tokenPath = AuthPolicy.AcceptsDecisionToken(path, request.HttpMethod)
-                            && !string.IsNullOrWhiteSpace(authHeader);
+                        bool tokenPath = AuthPolicy.AcceptsDecisionToken(path, request.HttpMethod, authHeader);
                         if (!tokenPath)
                         {
                             CliLogger.Warn("auth_rejected",
@@ -261,7 +260,7 @@ namespace RevitCliBridge.Transport
                 }
                 else if (path == "/api/health" && request.HttpMethod == "GET")
                 {
-                    await HandleHealthCheckAsync(response);
+                    await HandleHealthCheckAsync(request, response);
                 }
                 else if (path == "/api/host" && request.HttpMethod == "GET")
                 {
@@ -648,9 +647,9 @@ namespace RevitCliBridge.Transport
         }
 
         /// <summary>
-        /// The pending decision a health or heartbeat payload names, or
-        /// null when nobody is needed: the oldest pending decision's id,
-        /// kind, task and expiry.
+        /// The pending decision a keyed health read or a heartbeat payload
+        /// names, or null when nobody is needed: the oldest pending
+        /// decision's id, kind, task and expiry.
         /// </summary>
         internal static object? DecisionSummary()
         {
@@ -742,7 +741,9 @@ namespace RevitCliBridge.Transport
         /// <summary>
         /// POST /api/decisions/{id}/decide — folds one answer into the
         /// decision. The caller needs the API key or the decision's
-        /// single-use token, as the bearer of the request or in the body.
+        /// single-use token, as the bearer of the request or in the body;
+        /// a bearer that is neither never reaches this handler, the gate
+        /// answers 401 and the registry counts nothing.
         /// 200 decided; 409 for a decision already decided, expired or
         /// cancelled, with the recorded choice; 401 for a rejected token;
         /// 400 for a choice that is not an option; 403 for a rule that
@@ -761,7 +762,7 @@ namespace RevitCliBridge.Transport
 
             string body = await HttpIo.ReadRequestBodyAsync(request, response);
             if (string.IsNullOrEmpty(body) && response.StatusCode == 413) return;
-            string? bearer = BearerOf(request.Headers["Authorization"]);
+            string? bearer = AuthPolicy.BearerOf(request.Headers["Authorization"]);
             var (parsed, token, error) = DecisionHttp.ParseDecide(body, CliBridgeConfigLoader.ValidateToken(bearer) ? null : bearer);
             if (error is not null || parsed is null)
             {
@@ -890,14 +891,6 @@ namespace RevitCliBridge.Transport
                 return;
             }
             await HttpIo.WriteJsonResponseAsync(response, DecisionHttp.PublicPayload(record));
-        }
-
-        private static string? BearerOf(string? header)
-        {
-            if (string.IsNullOrWhiteSpace(header)) return null;
-            string text = header!.Trim();
-            if (text.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) text = text.Substring("Bearer ".Length).Trim();
-            return text.Length == 0 ? null : text;
         }
 
         private static string OutcomeWire(DecideOutcome outcome) => outcome switch
@@ -1089,18 +1082,19 @@ namespace RevitCliBridge.Transport
             await HttpIo.WriteJsonResponseAsync(response, MetricsCollector.GetSnapshot());
         }
 
-        private async Task HandleHealthCheckAsync(HttpListenerResponse response)
+        /// <summary>
+        /// GET /api/health — liveness for anyone: <c>status</c>,
+        /// <c>timestamp</c> and <c>read_only</c>. The host state, the
+        /// pending count and the oldest pending decision are added for a
+        /// caller the API key let through, or while auth is off.
+        /// </summary>
+        private static async Task HandleHealthCheckAsync(HttpListenerRequest request, HttpListenerResponse response)
         {
-            var health = new
-            {
-                status = "ok",
-                timestamp = DateTime.Now.ToString("o"),
-                read_only = CliBridgeConfigLoader.Config.ReadOnly,
-                host = HostPayload(),
-                pending_decisions = PendingDecisions(),
-                decision = DecisionSummary()
-            };
-            await HttpIo.WriteJsonResponseAsync(response, health);
+            bool readOnly = CliBridgeConfigLoader.Config.ReadOnly;
+            var payload = CliBridgeConfigLoader.ValidateToken(request.Headers["Authorization"])
+                ? HealthPayload.WithHost(HostPayload(), PendingDecisions(), DecisionSummary(), readOnly)
+                : HealthPayload.Liveness(readOnly);
+            await HttpIo.WriteJsonResponseAsync(response, payload);
         }
 
         /// <summary>

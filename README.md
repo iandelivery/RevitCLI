@@ -126,7 +126,7 @@ Built-in capabilities help make automated operations more predictable:
 An agent loop can run for hours with nobody at the screen. The bridge
 publishes what it sees and the client turns it into one action:
 
-- **Host state:** `GET /api/host`, `GET /api/health` and every SSE
+- **Host state:** `GET /api/host`, a keyed `GET /api/health` and every SSE
   heartbeat carry `ui_state` (`idle`, `running`, `waiting_for_user`,
   `unresponsive`), the active task, the queue depth, the dialog and the
   time since the UI thread last answered; a hang past
