@@ -29,6 +29,7 @@ namespace RevitCliBridge.ArchTests
                 "DialogGate.Resolve runs outside the catch-all.");
             Assert.True(Inside(guard.HandlerStart, guard.HandlerEnd, i => LoadsString(i, "dialog_gate_failed")),
                 "The catch-all does not log dialog_gate_failed.");
+            AssertSwallows(body, guard, "DialogGate.Handle");
         }
 
         [Fact]
@@ -52,6 +53,38 @@ namespace RevitCliBridge.ArchTests
                 "The catch-all does not fall back to DialogRules.Empty.");
             Assert.True(Inside(guard.HandlerStart, guard.HandlerEnd, i => LoadsString(i, "dialog_rules_unreadable")),
                 "The catch-all does not log dialog_rules_unreadable.");
+            AssertSwallows(body, guard, "CliBridgeStateManager.CurrentRules");
+        }
+
+        /// <summary>
+        /// No catch handler rethrows, and nothing but nops, leave targets and
+        /// the closing ret runs outside the try and its handlers, so neither
+        /// a <c>throw;</c> after the log nor a statement appended after the
+        /// guarded region can pass the pin.
+        /// </summary>
+        private static void AssertSwallows(MethodBody body, ExceptionHandler guard, string label)
+        {
+            var rethrows = body.ExceptionHandlers
+                .Where(h => h.HandlerType == ExceptionHandlerType.Catch)
+                .SelectMany(h => InstructionsBetween(h.HandlerStart, h.HandlerEnd))
+                .Where(i => i.OpCode == OpCodes.Throw || i.OpCode == OpCodes.Rethrow)
+                .Select(i => i.ToString())
+                .ToList();
+            Assert.True(rethrows.Count == 0, $"{label} rethrows from a catch handler: {string.Join("; ", rethrows)}");
+
+            var outside = body.Instructions
+                .Where(i => !Within(i, guard.TryStart, guard.TryEnd) && !Within(i, guard.HandlerStart, guard.HandlerEnd))
+                .Where(i => !(i.OpCode == OpCodes.Nop || i.OpCode == OpCodes.Ret || i.OpCode == OpCodes.Leave || i.OpCode == OpCodes.Leave_S ||
+                              i.OpCode.Code.ToString().StartsWith("ldloc", StringComparison.OrdinalIgnoreCase)))
+                .Select(i => i.ToString())
+                .ToList();
+            Assert.True(outside.Count == 0, $"{label} runs code outside the guarded region: {string.Join("; ", outside)}");
+        }
+
+        private static bool Within(Instruction instruction, Instruction? start, Instruction? end)
+        {
+            if (start is null) return false;
+            return instruction.Offset >= start.Offset && instruction.Offset < (end?.Offset ?? int.MaxValue);
         }
 
         private static MethodDefinition Method(string typeName, string name)
