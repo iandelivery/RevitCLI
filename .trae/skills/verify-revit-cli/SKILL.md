@@ -87,6 +87,23 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > the `$wall` recipe variable is defined; stale line refs rebased. Not
 > re-driven: the 401 text matrix (2026-12-03 stands), the real-bridge
 > journeys (2026-12-15 and 2026-12-19 stand).)
+> maintained 2026-12-21 against main `357cd72` (the dual-skill maintain
+> pass after PRs #365-#370: all 7 features re-read from source, ~60
+> drives against the mock, client vv3.1.0-163-g357cd72. Doc fixes —
+> PR #367 refused read: a `/api/health` answer WITHOUT a `host` object
+> is an error naming both causes ("the key was not accepted, or the
+> bridge has no host state yet (starting or stopping)", `host.go:75-77`,
+> live-captured); the `health` builtin stays plain-GET exit 0, but
+> `next` exits 2 with `next_action: list_instances` and
+> `run resume|continue` exit 2 (`HealthRefused` → `bridgeUnreachable`)
+> — and the MOCK's health is liveness-only, so every `next`/`run
+> resume` drive against the mock now answers exit 2, not 0; PR #366
+> charset noted; harness fact — the mock logs TWO lines only for
+> schema GETs (`/api/commands*`); `POST /api/execute` and
+> `GET /api/task*` log ONE line each (live count: a ping POST = 3 log
+> lines total = 2 schema + 1 execute). Not re-driven: the 401 text
+> matrix (2026-12-03 stands), the real-bridge late-outcome `--wait`
+> journey (2026-12-15/19 stand).)
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
@@ -222,9 +239,14 @@ mock drives stay silent.
 
 The strongest oracle: the mock's `completed` result **echoes the exact
 request payload** — parameters, top-level `units`, `dry_run`, `request_id` —
-and `bridge.log` records **two lines per HTTP request** (one with the
-status, one without). Count requests as `(lines_after - lines_before) / 2`.
-Cross-check transcripts against the log.
+and `bridge.log` records **two lines per schema GET** (`/api/commands`,
+`/api/commands/{name}` — one with the status, one without);
+`POST /api/execute` and `GET /api/task*` log **one line** each (live
+2026-12-21: a `ping` drive added 3 log lines = 2 for the schema GET + 1
+for the execute POST, and a dedup replay adds a `request_dedup` line).
+Count schema-GET requests as `(lines_after - lines_before) / 2` only
+when the window contains no POST or task GET; count POSTs/task GETs
+one line each. Cross-check transcripts against the log.
 
 `Run` returns `,@($out, $code)`; when a caller captures that into a
 variable the output is an array and a regex over it sees `Length : 12`
@@ -252,7 +274,9 @@ Cover the mapped features (one drive each minimum, see `features/`):
    `run resume`, `--fingerprint` request ids, `next`/`decide`/`wait`,
    `task answer`, the `next_action:` hints on exits 2/3/4 and the
    exit-5/6/7 contract (decisions need a real bridge; the fingerprint
-   and journal journeys run on the mock).
+   and journal journeys run on the mock — where `next` and `run
+   resume` answer exit 2 since PR #367, because the mock's health is
+   liveness-only and a refused read is now an error).
 
 Against a **real** bridge, the same drives work with `--pid`/`--revit`
 instead of `--url`; only run document-mutating commands with `--dry-run`

@@ -111,7 +111,7 @@ Run "did-you-mean" @("--url","http://127.0.0.1:$PORT","creat_wall")  # exit 1 + 
   every CommandDef, and `schema <name>` shows `"read_only": true` — but not
   verbatim: the client unmarshals the
   GET body into `interface{}` and re-marshals with `MarshalIndent`
-  (`builtin/system.go:40-47`), so indentation and key order differ from
+  (`builtin/system.go:41-47`), so indentation and key order differ from
   the wire (Go sorts map keys). The Go `CommandDef` struct now HAS the
   field — `ReadOnly bool \`json:"read_only"\`` with NO omitempty
   (`models/schema.go:36`, added by the u6 write probe) — so the

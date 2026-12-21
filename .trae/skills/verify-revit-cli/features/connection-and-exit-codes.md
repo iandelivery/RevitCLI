@@ -8,6 +8,17 @@
   or exit 3 when the message is exactly `"Revit API execution timed out."`).
 - `health` / `status` — plain GET pretty-print JSON, exit 0; these never use
   the SSE path and never produce codes 2-4 — connect failure is exit 1.
+  Since PR #367 a 200 `/api/health` whose body has NO `host` object is a
+  refused read for the host-consuming commands (`next`, `run resume`,
+  the journal probe): `FetchHost` errors with "GET /api/health answered
+  without the host state: the key was not accepted, or the bridge has no
+  host state yet (starting or stopping)" (`host.go:75-77`; live
+  2026-12-21 against the liveness-only mock) — the `health` BUILTIN
+  itself still prints the body and exits 0, so the same liveness-only
+  answer yields `health` exit 0 but `next` exit 2 (`nextaction.go:121-122`,
+  see agent-loop.md). PR #366: every JSON POST body the client sends
+  names `charset=utf-8` (`contenttype.go`), invisible to the mock (it
+  logs no headers) — pinned by the Go tests.
   `read-only` without flags joins this GET family (it queries
   `/api/read-only`, exit 0; on the mock and the real bridge alike); with
   `--enable`/`--disable` it POSTs instead (still plain HTTP, exit 0), and

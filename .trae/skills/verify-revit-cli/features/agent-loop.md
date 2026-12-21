@@ -52,6 +52,21 @@
   `nextaction.go:11-20`, surfaced by `decide`/`wait`/`task answer`/`next`
   and run-resume planning; the SSE execute path itself only ever exits
   0-4 (`sseclient.go:23-29`).
+- Health-refused reads (PR #367, live 2026-12-21) — a `/api/health`
+  answer with NO `host` object is an error, not a tolerated shape
+  (`host.go:75-77`: "the key was not accepted, or the bridge has no
+  host state yet (starting or stopping)"). `next` maps it to
+  `HealthRefused` → exit **2** with `next_action: list_instances |
+  revit-cli list` (`nextaction.go:121-122`, live against the mock:
+  `{"exit_code":2,"facts":{"health_refused":true,...}}`);
+  `run resume|continue` wraps the same error in `bridgeUnreachable` and
+  exits **2** (`run.go:115-118` via `planExit` `run.go:82-88`, live);
+  the execute path's own probe (`main.go:385-388`) degrades SILENTLY —
+  the sent line records an empty `bridge_instance_id`, which also
+  disables the resume planner's bridge-restarted detection
+  (`journal.go:254` needs a non-empty recorded id). The mock's health
+  is liveness-only, so every `next`/`run resume` drive against the mock
+  answers exit 2 since this change.
 
 ## How to get to it (user POV)
 
@@ -83,7 +98,11 @@ Run "run-step" (@("--url","http://127.0.0.1:$PORT","--run","probe9") + $wall)   
 Get-Content "$env:REVIT_CLI_DATA_DIR\runs\probe9.jsonl"
 # TWO lines: the sent line (request_id, write:true, document_title) and the
 # outcome line (same step, + task_id/status/exit_code)
-Run "run-resume" @("--run","probe9","run","resume","probe9")   # exit 0; plans the next step
+Run "run-resume" @("--run","probe9","run","resume","probe9")
+# exit 2 since PR #367 (live 2026-12-21): the planner's FetchHost reads the mock's
+#   liveness-only health and refuses ("answered without the host state: the key was
+#   not accepted, or the bridge has no host state yet"); the 2026-12-20 "exit 0,
+#   plans the next step" predates the refused read
 Run "run-journal" @("--run","probe9","run","journal","probe9") # exit 0; prints the lines
 Run "run-journal-probe1" @("--url","http://127.0.0.1:$PORT","run","journal","probe1")
 # exit 0; `run journal <id>` prints that run's lines as a JSON array (no `run journal list` sub-command exists); live 2026-12-20: two entries, step 1, one request_id, the second with task_id/status/exit_code
@@ -92,7 +111,11 @@ Run "run-typed-bad" (@("--url","http://127.0.0.1:$PORT","--run","probe9") + $wal
 Run "run-resume-missing" @("--url","http://127.0.0.1:$PORT","run","resume","probe9")
 # exit 1 `Error: no journal for run probe9 at <data dir>\runs\probe9.jsonl` (live 2026-12-20; the runs dir held only probe1.jsonl)
 Run "next" @("--url","http://127.0.0.1:$PORT","next")
-# exit 0; {"exit_code":0,"facts":{"health_refused":false,"instance_count":0,"pinned":true},"next_action":{"do":"ready","run":""}} — --url pins, so no discovery (next.go:72-76); live 2026-12-20
+# exit 2 since PR #367 (live 2026-12-21): {"exit_code":2,"facts":{"health_refused":true,
+#   "instance_count":0,"pinned":true},"next_action":{"do":"list_instances","run":"revit-cli list"}}
+#   — the mock's health is liveness-only, so the refused read fires even though the
+#   bridge answers; the 2026-12-20 exit-0/ready read predates it (a REAL bridge with
+#   the right key still answers exit 0 ready)
 Run "decide-404" @("--url","http://127.0.0.1:$PORT","decide","d-none","allow_once")
 # exit 1; the mock has no decide route: its 404 body {"error": "not found: /api/decisions/d-none/decide"} on stdout, 404 -> 1 (decisions.go:118-119); live 2026-12-20
 Run "wait-nohuman" @("--url","http://127.0.0.1:$PORT","wait")
