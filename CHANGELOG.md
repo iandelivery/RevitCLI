@@ -109,6 +109,14 @@ releases before v1.12.0 live on the
   the value. A value that converted before still converts, and an omitted
   parameter keeps its default.
 
+### Request encoding
+
+- **A JSON body without a charset is read as UTF-8.** The bridge read it
+  with the ANSI codepage of its machine, so a Chinese family template
+  path arrived as mojibake and was not found. The client now names
+  `charset=utf-8` on every JSON body, and the bridge honors a charset the
+  Content-Type does name. (#330)
+
 ## v3.1.0 (2026-12-16)
 
 ### Configuration and the settings window

@@ -66,7 +66,7 @@ namespace RevitCliBridge.Transport
                 return string.Empty;
             }
 
-            using (var reader = new StreamReader(request.InputStream, request.ContentEncoding))
+            using (var reader = new StreamReader(request.InputStream, BodyEncoding.Resolve(request.ContentType)))
             {
                 return await reader.ReadToEndAsync();
             }

@@ -710,6 +710,11 @@ start Revit (source-read):
 
 ## Example HTTP Calls
 
+Every JSON body is read as UTF-8 unless its Content-Type names a
+`charset`. A path or a name outside ASCII arrives intact with the plain
+`application/json` header; add `charset=gbk` to send a body in another
+encoding.
+
 ```bash
 # Sync (default) — Revit 2022 on port 5041
 curl -X POST http://localhost:5041/api/execute \
