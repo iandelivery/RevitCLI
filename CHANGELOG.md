@@ -28,6 +28,36 @@ releases before v1.12.0 live on the
   parse as JSON passes through unchanged, and a stamping failure is counted
   in `MetricsCollector.finalization_failures` without changing the response.
 
+### Parameter validation
+
+- **Parameters are validated against their schema before anything runs.**
+  `CommandRouter.Execute` checks required parameters, types, enum values
+  and `minimum`/`maximum` bounds before the destructive gate raises a
+  decision, so an invalid request never reaches a person (#363). The
+  integer grammar accepts `3`, `"3"`, `3.0`, `"3.0"` and `+3` and rejects
+  fractions, exponent strings, hex, padded text and anything outside the
+  Int32 range. The boolean set accepts `true` and `false` in any case and
+  trimmed, the numbers `0` and `1`, the strings `"0"` and `"1"`, and the
+  integral `1.0`/`0.0`; `t`, `f`, `yes`, `no` and `0.5` are refused. The
+  double grammar is invariant-culture `NumberStyles.Float`; `NaN`, `Inf`,
+  underscores and padding are refused. Enum values are matched
+  case-insensitively and normalized to the canonical spelling, and arrays
+  are checked element by element with the index in the message.
+- **Upgrade:** the bridge and the Go client now refuse values that
+  previously slipped through: `Convert.ToInt32(3.7)` rounded to 4 and
+  `Convert.ToBoolean(0.5)` returned true; both are refused now. The same
+  case file (`contracts/param-validation.json`) drives the bridge's xUnit
+  suite and the client's go tests, so the two sides cannot drift.
+- **A refusal is journaled as `refused`.** A command refused before the
+  handler ran, one that answers `outcome: not_started`, journals one line
+  with the new `refused` outcome instead of `failed`, and
+  `failures --outcome refused` selects them. The resume planner plans such
+  a step as input to fix, not as a resend; only a timeout carrying
+  `not_started` is still resent.
+- A batch sub-operation whose second or later operation carries a
+  unit-bearing nested object no longer fails with `Could not determine
+  JSON object type`.
+
 ### Failure journal
 
 - **The failure journal** records every command that warned, resolved a

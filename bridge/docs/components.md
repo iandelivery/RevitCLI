@@ -234,9 +234,10 @@ as it is, and the `command_executed` line gains
 preprocessor, so it rolls back as before.
 
 `CommandRouter` also appends one record per such command to the failure
-journal (`CliBridge/FailureJournal.cs`), and one per command whose handler
-answered with an error: the outcome (`committed`, `rolled_back`, `dry_run`
-or `failed`), the task and request ids, the command name, the policy in
+journal (`CliBridge/FailureJournal.cs`), one per command whose handler
+answered with an error, and one per refusal before the handler ran: the
+outcome (`committed`, `rolled_back`, `dry_run`, `failed` or `refused`),
+the task and request ids, the command name, the policy in
 force, the document title, the error for a `failed` record (the exception
 type and message, or the `message` the handler answered), and the texts of
 the `WarningCapture` lists (`Warnings`, `RollbackFailures`,

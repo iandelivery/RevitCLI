@@ -177,12 +177,15 @@ The keys appear in this order. The outcome is the first of these rules that
 holds. A command that threw is `failed`. A command that is not a dry run
 and whose transaction the `rollback` policy rolled back is `rolled_back`. A
 command whose handler answered with an error is `failed`, which is how a
-script that throws inside `execute_raw` is journaled. A dry run is
-`dry_run`. Every other journaled command is `committed`. A rollback
-therefore outranks a handler's own error, and an error outranks a dry run.
-A refusal before the handler runs, such as a document mismatch, and a
-command blocked in read-only mode leave no record. Neither does a command
-that produced no error, warning, resolved failure or rollback.
+script that throws inside `execute_raw` is journaled. A command refused
+before the handler ran, one that answers `outcome: not_started`, is
+`refused`: an invalid parameter, a units error, a document mismatch, a
+read-only block, a declined or expired destructive decision and a view
+refusal all journal `refused`. A dry run is `dry_run`. Every other
+journaled command is `committed`. A rollback therefore outranks a handler's
+own error, an error outranks a dry run, and a refusal journals before any
+of them. A command that produced no error, warning, resolved failure or
+rollback leaves no record.
 
 The bridge appends each record as one line to
 `%LOCALAPPDATA%\revit-cli\failures\yyyy-MM-dd.jsonl`. The file name is the
