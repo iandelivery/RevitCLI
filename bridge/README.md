@@ -76,9 +76,17 @@ Edit `.config\cli_bridge_setting.json`:
 | `notify_command` | `null` | A command run once for every raised decision, with the record on stdin and `REVIT_CLI_DECISION_ID` in its environment. Killed after 10 s, never retried. Empty turns it off |
 | `max_command_queue_size` | `100` | Maximum pending commands |
 | `max_page_size_bytes` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
-| `warning_policy` | `"suppress"` | What a committing transaction does with the warnings and errors Revit posts. `suppress` deletes every warning, resolves every error and commits. `rollback` rolls the transaction back and the command answers exit 4 with `Rolled back by warning_policy=rollback: N warning(s): <texts>`. Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` with a `config_value_invalid` log line, because nobody writes the key to get the default. Restart required |
+| `warning_policy` | `"suppress"` | What a committing transaction does with the warnings and errors Revit posts. `suppress` deletes every warning, resolves every error and commits. `rollback` rolls the transaction back and the command answers exit 4 with `Rolled back by warning_policy=rollback: N warning(s): <texts>`. Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` with a `config_value_invalid` log line, because nobody writes the key to get the default |
 | `allow_raw_execution` | `true` | Allow `execute_raw` command (C# code execution) |
 | `api_key` | `null` | Bearer token for `/api/*` endpoints. Auto-generated on first startup or by `configure setup`. The bridge replaces a `null` or empty value with a generated key at load, so an empty value never disables auth. |
+
+The bridge watches the file and applies a change live, with a
+`config_reloaded` log line naming the generation and the changed keys, so
+`warning_policy` and `require_expected_document` apply to the next command
+without a restart. Only `schema_version`, `enabled`, `api_key` and
+`allow_unsigned_plugins` keep the value Revit started with until it
+restarts; a change to one of those logs `config_key_deferred` with
+`reason=restart_required`.
 
 Under `warning_policy: "rollback"` only failures the command raises roll
 it back. A warning the document already carried is not posted again when
@@ -94,7 +102,9 @@ All `/api/*` endpoints (except `/api/health`, `/api/identity`, and
 `/api/auth/status`) require an `Authorization: Bearer <api_key>` header. The key
 is auto-generated on first bridge startup and persisted to
 `cli_bridge_setting.json`. The client syncs this key into its auth cache during
-`configure setup`, so authenticated commands work transparently.
+`configure setup`, so authenticated commands work transparently. The public
+`/api/health` answers liveness only (`status`, `timestamp`, `read_only`); its
+`host` state, `pending_decisions` and `decision` need the key in the request.
 
 To rotate the key, delete the `api_key` field from the config file and restart
 Revit — a new key will be generated. Then re-run `configure setup` so the
@@ -122,7 +132,7 @@ and re-sync the client cache.
 
 Public probe endpoints (no auth required):
 
-- `GET /api/health` — liveness check
+- `GET /api/health` — liveness check (`status`, `timestamp`, `read_only`; the host state needs the key)
 - `GET /api/identity` — instance identity (PID, version, document)
 - `GET /api/auth/status` — reports whether auth is enabled
 

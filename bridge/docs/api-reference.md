@@ -16,11 +16,11 @@
 | POST | `/api/decisions` | ✓ | Raise a decision: `{"kind", "question", "options", "task_id", "run_id", "ttl_seconds", "document_fingerprint"}`. 201 with the record and its single-use token |
 | GET  | `/api/decisions` | ✓ | The newest decisions, `?state=` and `?limit=`. With `?wait=N` (0 to 60), the long poll that answers the oldest pending decision or `still_waiting: true` |
 | GET  | `/api/decisions/{decision_id}` | ✓ | One decision record. 404 unknown |
-| POST | `/api/decisions/{decision_id}/decide` | ✓ | Answer a decision with `{"choice", "note", "grant", "by", "channel", "token"}`. The API key or the decision's token authenticates. 409 for a decided, expired or cancelled decision |
+| POST | `/api/decisions/{decision_id}/decide` | ✓ | Answer a decision with `{"choice", "note", "grant", "by", "channel", "token"}`. The API key or the decision's single-use token authenticates; a bearer with any other shape is refused at the gate and never counts against the token. 409 for a decided, expired or cancelled decision |
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
-| GET  | `/api/health` | — | Health check (public). Carries the `host` state |
+| GET  | `/api/health` | — | Liveness for anyone: `status`, `timestamp`, `read_only`. With the API key it also carries the `host` state, `pending_decisions` and the oldest pending `decision` |
 | GET  | `/api/host` | ✓ | The host state: `ui_state`, `active_task`, `queue_depth`, `dialog`, `last_pump_ms`, `bridge_instance_id`, `since` |
 | GET  | `/api/host/dialog.png` | ✓ | The open dialog as a PNG. 404 when none is open |
 | GET  | `/api/identity` | — | Instance identity: version, PID, port, `bridge_instance_id` (public) |
@@ -36,7 +36,14 @@
 `/api/identity`, `/api/auth/status` require
 `Authorization: Bearer <api_key>`. Comparison is constant-time. The bridge
 generates a key at load when the config has none, so no config value disables
-auth. Server listens on `localhost` only.
+auth. The public `GET /api/health` answers liveness only (`status`,
+`timestamp`, `read_only`); the host state with the open dialog, the pending
+decision count and the oldest decision id are added only when the request's
+bearer is the API key. `POST /api/decisions/{id}/decide` also admits a bearer
+shaped like a decision's single-use token (43 URL-safe base64 characters), so
+the handler can compare it with the decision; a bearer of any other shape
+answers 401 here like on every other path and is never counted against the
+token. Server listens on `localhost` only.
 
 **Request tracing**: Every response includes an `X-Request-Id` header. Clients
 may pass their own `X-Request-Id` to correlate; otherwise a short ID is
@@ -55,7 +62,11 @@ line in `operations\<date>.jsonl` under the data directory, written and
 flushed before the bridge reports the transition. The line carries `seq`,
 `timestamp`, `task_id`, `request_id`, `command`, `status`, `outcome`,
 `dry_run`, `document_title` and, for a write, `receipt`. A request whose
-arrival line cannot be written answers 503 and nothing runs. A transition
+arrival line cannot be written answers 503 and nothing runs on
+`POST /api/execute`; the same request with `Accept: text/event-stream`
+answers HTTP 200 with the error as `application/json` and no frames,
+because the stream has not started, so a client reads the Content-Type
+there, not the status. A transition
 line that cannot be written is logged and the task still reports. Day files
 older than 30 days are purged at startup, when every task the previous
 session left open is also written as `lost`.
@@ -72,7 +83,10 @@ queued caller reads what it waits behind and whether a person is needed
 without another request. The terminal frame is
 `{"task_id", "status", "result"}`, with `status: "timeout"` when the task
 timed out. The bridge keeps the stream open after that frame. The Go client
-closes it at the first terminal frame. The task's own watcher is the only
+closes it at the first terminal frame. A request the bridge refuses before
+any task exists, an unwritable ledger arrival line included, never starts
+the stream: it answers 200 `application/json` with the error body and no
+frames. Once the stream has started, the task's own watcher is the only
 deadline on this path: a client that goes away ends the request, not the
 task, which keeps running under its budget and ends on its own.
 
@@ -261,8 +275,8 @@ command without a transaction carries no `receipt`.
 ## Host state — `GET /api/host`
 
 What the Revit UI is doing, as far as the bridge can tell from the outside.
-The same payload is the `host` object of `GET /api/health` and of every SSE
-`heartbeat`. All three are served on HTTP threads and read the last
+The same payload is the `host` object of a keyed `GET /api/health` and of
+every SSE `heartbeat`. All three are served on HTTP threads and read the last
 published snapshot; none touches a Revit object.
 
 ```json
@@ -360,7 +374,9 @@ every dialog a bridge command raises:
    "<caption or code>"}]`. A rule names a dialog by Revit's dialog id or by
    a fragment of its message, because a task dialog raised through the API
    has an empty id. A rule with an unknown button is dropped with a
-   `dialog_rule_dropped` log line.
+   `dialog_rule_dropped` log line. A file that cannot be read, or a data
+   directory that cannot be resolved, logs `dialog_rules_unreadable` and
+   the ladder runs on without rules.
 3. **Declared answers.** The request's `dialog_answers`, validated before
    the task is created.
 4. **Hold.** The bridge answers nothing, so it holds the dialog: the task
@@ -375,6 +391,12 @@ every dialog a bridge command raises:
 5. **Native.** Nobody answered, or the hold is `0`: Revit shows the dialog.
    The task stays `waiting_for_user` until the person closes it, then
    resumes; the probe names the window meanwhile.
+
+The gate never throws into Revit. Whatever fails while it decides is logged
+as `dialog_gate_failed` and the dialog goes native; a hold that fails logs
+`dialog_hold_failed`, ends with code 0 like a hold that ran out, and the
+dialog goes native too, so the host state never stays `waiting_for_user`
+for a hold that is not open.
 
 Destructive buttons (`Delete`, `Overwrite`, `Discard`, `Purge`, `Remove`,
 `Destroy`) are decided by a person only: a rule or a declared answer that
@@ -479,7 +501,10 @@ answer a rule gave (the default is `human`), and `"channel": "remote"`
 one that traveled through a tunnel (the default is `cli`). The caller
 needs the API key or the decision's single-use token, as the bearer of
 the request or in the body as `token`; the token answers that one
-decision once and nothing else. The first answer wins.
+decision once and nothing else. A bearer that is neither the key nor
+shaped like a token is refused at the auth gate and never reaches the
+registry, so it cannot count as one of the five failures that burn the
+token. The first answer wins.
 
 | Status | `outcome` | `error_code` | When |
 |---|---|---|---|
@@ -549,9 +574,10 @@ that must not act twice dedupes on the id.
 a decision whose last journal line is `raised` or `token_burned` gets a
 `cancelled` line when the bridge starts again.
 
-`GET /api/health` carries `pending_decisions` and the oldest pending
-`decision` (`decision_id`, `kind`, `task_id`, `expires_at`), and so does
-every heartbeat. Every event is a `decision_raised`, `decision_decide`,
+A `GET /api/health` that presents the API key carries `pending_decisions`
+and the oldest pending `decision` (`decision_id`, `kind`, `task_id`,
+`expires_at`), and so does every heartbeat; the public answer carries neither
+the count nor the id. Every event is a `decision_raised`, `decision_decide`,
 `decision_applied` or `destructive_gate` log line.
 
 ## Request Model — `RevitCommandInput`
@@ -677,9 +703,9 @@ noticed the rollback itself and answered an error keeps its own response.
 | `decision_ttl_seconds` | `int` | `300` | How long a raised decision waits for an answer when its caller names none; a destructive command parks on a person for this long before it fails `not_started`. A value of 0 or less falls back to the default at load |
 | `notify_command` | `string?` | `null` | A command run once for every raised decision with the record on stdin and `REVIT_CLI_DECISION_ID` in its environment; killed after 10 s, never retried. Empty turns it off |
 | `max_command_queue_size` | `int` | `100` | Max pending commands |
-| `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt. Restart required |
+| `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
-| `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` at load. Restart required |
+| `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` at load |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
 | `api_key` | `string?` | generated | API key. The bridge generates one at load when the file has none |
 | `allow_unsigned_plugins` | `bool` | `false` | Load unsigned plugin DLLs (dev only) |
@@ -695,6 +721,13 @@ value. Every other key is
 deserialized into the class and kept as written. Invalid JSON or a wrong JSON
 type is the only load failure. A key that the file omits keeps the default in
 the table or in `CliBridgeConfig`.
+
+The bridge watches the file and applies a change live, with a
+`config_reloaded` log line naming the generation and the changed keys;
+`warning_policy` and `require_expected_document` apply to the next command.
+Only `schema_version`, `enabled`, `api_key` and `allow_unsigned_plugins`
+keep the value Revit started with until it restarts; a change to one of
+those logs `config_key_deferred` with `reason=restart_required`.
 
 The Go client keeps its own copy of this config for `configure`. That copy runs
 `Validate` on load and only logs a warning (`client/internal/config/config.go`).

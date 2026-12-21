@@ -60,6 +60,19 @@ releases before v1.12.0 live on the
   (`dialog_wait_seconds`) that raises a decision for
   `POST /api/task/{id}/answer`; a hold nobody answers goes native, and
   destructive commands pass the same gate. (#339)
+- **The public `GET /api/health` answers liveness only**: `status`,
+  `timestamp` and `read_only`. The `host` state with the dialog text, the
+  active task, `pending_decisions` and the pending `decision` id are added
+  only when the request carries the API key, as `GET /api/host` always
+  required. The client sends its key on the read and treats an answer
+  without the host state as a refused health check. (#345)
+- **The dialog gate never throws into Revit.** The ladder lookup and the
+  `dialog_rules.json` stamp ran before the gate's first try, so a data
+  directory that could not be resolved, or an IO error on the file, threw
+  out of `DialogBoxShowing` instead of letting Revit show the dialog. Both
+  now log (`dialog_gate_failed`, `dialog_rules_unreadable`) and the dialog
+  goes native; a hold that fails ends with code 0, so the host state does
+  not stay `waiting_for_user` for a hold that is not open. (#347)
 
 ### Human decisions
 
@@ -71,6 +84,12 @@ releases before v1.12.0 live on the
   one. A destructive operation, an unknown outcome or a change to review
   raises one; a refusal ends the task `failed` with
   `error_code: declined_by_human`. (#340)
+- **The decide path admits only a token-shaped bearer** without the API
+  key. Any non-empty bearer used to pass the auth gate there and every
+  mismatch counted, so five requests with an arbitrary bearer burned the
+  token the remote channel holds; with the pending decision id now behind
+  the key on `GET /api/health`, a caller who has neither the key nor the
+  token can no longer reach the registry's failure count. (#349)
 
 ### The agent contract in the client
 
@@ -130,6 +149,19 @@ releases before v1.12.0 live on the
   path arrived as mojibake and was not found. The client now names
   `charset=utf-8` on every JSON body, and the bridge honors a charset the
   Content-Type does name. (#330)
+
+### Docs
+
+- **The api-reference names both ledger refusals.** A request whose
+  arrival line cannot be written answers 503 on `POST /api/execute`, and
+  HTTP 200 `application/json` with no frames on the SSE path, where the
+  stream has not started; the page promised a 503 the SSE path never
+  sends. (#353)
+- **`warning_policy` and `require_expected_document` are no longer marked
+  restart required.** The bridge reloads both live; only `schema_version`,
+  `enabled`, `api_key` and `allow_unsigned_plugins` keep their startup
+  value until Revit restarts, which the README and the api-reference now
+  say. (#354)
 
 ## v3.1.0 (2026-12-16)
 
