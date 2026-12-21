@@ -638,12 +638,17 @@ The unredacted text is kept in the bridge log under `command_failed`.
 
 A refusal the bridge made before the handler ran carries `outcome:
 "not_started"` and, when a client needs to tell refusals apart, an
-`error_code`: `declined_by_human` when a person declined the command's
+`error_code`. The pre-flight phases answer `unknown_command`,
+`invalid_parameter`, `unsupported_dry_run`, `invalid_units`, `no_document`,
+`document_unconfirmed` and `read_only`; the destructive gate answers
+`declined_by_human` when a person declined the command's
 destructive decision, `decision_expired` when nobody answered in time,
 `document_mismatch` when the document changed under a grant or the
 request's `document_fingerprint` named another document, and
 `host_waiting_for_user` for the 409 of a write sent while a person is
-needed. The task's `result` carries the same fields.
+needed. A document mismatch report and a view refusal carry
+`document_mismatch` and `view_rejected`. The task's `result` carries the
+same fields.
 
 A success whose transaction had errors the failure preprocessor resolved
 carries `resolved_failures`, the resolved descriptions, and a message suffix

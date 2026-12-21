@@ -1,3 +1,4 @@
+using System;
 using RevitCliBridge;
 using Xunit;
 
@@ -34,6 +35,22 @@ namespace RevitCliBridge.Tests
             Assert.Equal("refused", FailureOutcome.Refused.ToWireName());
             Assert.True(FailureOutcomeExtensions.Parse("refused", out var parsed));
             Assert.Equal(FailureOutcome.Refused, parsed);
+        }
+
+        [Fact]
+        public void Capture_KeepsTheErrorText_ForARefusal()
+        {
+            var record = FailureRecord.Capture(DateTimeOffset.Now, FailureOutcome.Refused,
+                "t1", "req-1", "delete_element", "suppress", "model",
+                System.Array.Empty<string>(), System.Array.Empty<string>(), "Parameter 'element_id' must be an integer.");
+
+            Assert.Equal("refused", record.Outcome);
+            Assert.Equal("Parameter 'element_id' must be an integer.", record.Error);
+
+            var committed = FailureRecord.Capture(DateTimeOffset.Now, FailureOutcome.Committed,
+                "t2", "req-2", "get_elements", "suppress", "model",
+                System.Array.Empty<string>(), System.Array.Empty<string>(), "ignored");
+            Assert.Null(committed.Error);
         }
     }
 }

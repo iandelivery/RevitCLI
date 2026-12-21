@@ -40,8 +40,8 @@ namespace RevitCliBridge.Abstractions
 
         /// <summary>
         /// Inclusive lower bound for numeric parameters. The router refuses a
-        /// value below it before any destructive authorization; the Go client
-        /// pre-validates the same bound.
+        /// value below it before any destructive authorization; the Go
+        /// client pre-validates the same bound from its pre-validation unit.
         /// </summary>
         [JsonProperty("minimum", NullValueHandling = NullValueHandling.Ignore)]
         public double? Minimum { get; set; }

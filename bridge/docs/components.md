@@ -238,14 +238,14 @@ journal (`CliBridge/FailureJournal.cs`), one per command whose handler
 answered with an error, and one per refusal before the handler ran: the
 outcome (`committed`, `rolled_back`, `dry_run`, `failed` or `refused`),
 the task and request ids, the command name, the policy in
-force, the document title, the error for a `failed` record (the exception
-type and message, or the `message` the handler answered), and the texts of
+force, the document title, the error for a `failed` or `refused` record
+(the exception type and message, the `message` the handler answered, or
+the refusal text), and the texts of
 the `WarningCapture` lists (`Warnings`, `RollbackFailures`,
 `ResolvedErrors`), each sanitized and cut to 500 characters.
 `FailureOutcomeExtensions.Classify` picks the outcome: a throw, then a
-policy rollback, then a handler's error, then a dry run, then a commit. A
-command blocked in read-only mode never reaches its handler and leaves no
-record. The journal is one JSON Lines file per local day in the
+policy rollback, then a handler's error, then a dry run, then a commit; a
+refusal before the handler ran journals `refused` before those rules run. The journal is one JSON Lines file per local day in the
 `failures` folder of the revit-cli data directory
 (`%LOCALAPPDATA%\revit-cli\failures\` unless `REVIT_CLI_DATA_DIR` is set),
 appended under a named mutex and never rewritten, so a crash leaves at most a
@@ -332,8 +332,9 @@ they go through a `HandlerSupport` parser, see
 
 **Declared type check.** Before anything runs, `CommandRouter.Execute`
 validates every declared parameter against its schema through
-`ParamValidator` (Abstractions), reading the shared case file
-`contracts/param-validation.json`. A value that cannot convert answers
+`ParamValidator` (Abstractions); the shared case file
+`contracts/param-validation.json` pins the grammar in the bridge's xUnit
+suite. A value that cannot convert answers
 `Parameter 'template_id' must be an integer.` with `status: "error"` and
 `outcome: "not_started"` before the destructive gate or the handler runs,
 and the client reports it as exit 4. A double reads `must be a number` and

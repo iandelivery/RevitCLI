@@ -43,11 +43,12 @@ releases before v1.12.0 live on the
   underscores and padding are refused. Enum values are matched
   case-insensitively and normalized to the canonical spelling, and arrays
   are checked element by element with the index in the message.
-- **Upgrade:** the bridge and the Go client now refuse values that
-  previously slipped through: `Convert.ToInt32(3.7)` rounded to 4 and
-  `Convert.ToBoolean(0.5)` returned true; both are refused now. The same
-  case file (`contracts/param-validation.json`) drives the bridge's xUnit
-  suite and the client's go tests, so the two sides cannot drift.
+- **Upgrade:** the bridge now refuses values that previously slipped
+  through: `Convert.ToInt32(3.7)` rounded to 4 and
+  `Convert.ToBoolean(0.5)` returned true; both are refused now. The case
+  file (`contracts/param-validation.json`) drives the bridge's xUnit suite,
+  and the Go client reads the same file from its pre-validation unit, so
+  the two sides cannot drift.
 - **A refusal is journaled as `refused`.** A command refused before the
   handler ran, one that answers `outcome: not_started`, journals one line
   with the new `refused` outcome instead of `failed`, and

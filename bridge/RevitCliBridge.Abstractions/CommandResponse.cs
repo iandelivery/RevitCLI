@@ -120,6 +120,7 @@ namespace RevitCliBridge.Abstractions
             {
                 TaskId = taskId, Status = "error",
                 Message = ErrorSanitizer.Sanitize(message),
+                ErrorCode = "view_rejected",
                 Rejection = rejection,
                 Outcome = OutcomeNotStarted
             };
@@ -139,6 +140,7 @@ namespace RevitCliBridge.Abstractions
                     ? $"Document mismatch: expected '{expected}', but no document is open."
                     : $"Document mismatch: expected '{expected}', but the active document is '{title}' ({path}). Pass the title or path from document_info.",
                 Outcome = OutcomeNotStarted,
+                ErrorCode = "document_mismatch",
                 DocumentMismatch = new DocumentMismatchInfo(expected, title, path)
             };
 

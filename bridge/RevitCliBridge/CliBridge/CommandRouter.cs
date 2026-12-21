@@ -210,6 +210,8 @@ namespace RevitCliBridge
         private static string PreflightAndRun(UIApplication app, QueuedCommand queuedCommand,
             ref bool handlerRan, ref string? documentTitle, out IBridgeCommand? handler)
         {
+            documentTitle = app.ActiveUIDocument?.Document?.Title;
+
             if (!_handlers.TryGetValue(queuedCommand.Command, out var resolved))
             {
                 handler = null;
@@ -223,8 +225,6 @@ namespace RevitCliBridge
             }
             handler = resolved;
 
-            documentTitle = app.ActiveUIDocument?.Document?.Title;
-
             var validation = ParamValidator.Validate(handler.Parameters, queuedCommand.Parameters);
             if (!validation.Ok)
             {
@@ -237,7 +237,7 @@ namespace RevitCliBridge
 
             if (queuedCommand.DryRun && !handler.SupportsDryRun)
                 return Refused(queuedCommand,
-                    $"Command '{queuedCommand.Command}' does not support --dry-run.", "unsupported_dry_run").ToJson();
+                    $"Command '{queuedCommand.Command}' does not support --dry-run", "unsupported_dry_run").ToJson();
 
             var units = UnitsContext.Prepare(app, queuedCommand);
             if (units.ErrorJson is not null)
@@ -394,9 +394,13 @@ namespace RevitCliBridge
                     error = failure is not null
                         ? $"{failure.GetType().FullName}: {failure.Message}"
                         : finalized.Message;
-                    if (string.IsNullOrEmpty(error))
-                        error = "Command answered with an error.";
                 }
+                else if (outcome == FailureOutcome.Refused)
+                {
+                    error = finalized.Message ?? "Command was refused.";
+                }
+                if (string.IsNullOrEmpty(error) && outcome == FailureOutcome.Failed)
+                    error = "Command answered with an error.";
                 FailureJournal.Default.Append(FailureRecord.Capture(DateTimeOffset.Now, outcome,
                     queuedCommand.TaskId, queuedCommand.RequestId, queuedCommand.Command,
                     CliBridgeConfigLoader.Config.RollbackOnFailures ? "rollback" : "suppress",

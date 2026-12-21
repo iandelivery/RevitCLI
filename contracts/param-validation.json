@@ -1,5 +1,5 @@
 {
-  "$comment": "Shared parameter-validation cases. Read by the bridge validator's xUnit tests and by the Go client's go tests. Each case carries the parameter schema, whether the parameter is present, the value as a raw JSON token in a string field, the expected verdict and, for invalid cases, the exact error text. extra_keys models a request that carries keys no schema declares.",
+  "$comment": "Shared parameter-validation cases. Read by the bridge validator's xUnit tests; the Go client reads the same file from its pre-validation unit. Each case carries the parameter schema, whether the parameter is present, the value as a raw JSON token in a string field, the expected verdict and, for invalid cases, the exact error text. extra_keys models a request that carries keys no schema declares.",
   "cases": [
     { "name": "int accepts a JSON number", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "3", "valid": true },
     { "name": "int accepts the string 3", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "\"3\"", "valid": true },
@@ -12,6 +12,7 @@
     { "name": "int rejects an exponent string", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "\"3e0\"", "valid": false, "error": "Parameter 'p' must be an integer." },
     { "name": "int rejects hex", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "\"0x10\"", "valid": false, "error": "Parameter 'p' must be an integer." },
     { "name": "int rejects padded text", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "\" 3 \"", "valid": false, "error": "Parameter 'p' must be an integer." },
+    { "name": "int rejects a trailing newline", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "\"3\\n\"", "valid": false, "error": "Parameter 'p' must be an integer." },
     { "name": "int rejects text", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "\"abc\"", "valid": false, "error": "Parameter 'p' must be an integer." },
     { "name": "int rejects a bool", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "true", "valid": false, "error": "Parameter 'p' must be an integer." },
     { "name": "int rejects above Int32 max", "parameter": { "name": "p", "type": "int", "required": true }, "present": true, "value": "2147483648", "valid": false, "error": "Parameter 'p' must be an integer." },
@@ -47,6 +48,7 @@
     { "name": "double rejects Inf", "parameter": { "name": "p", "type": "double", "required": true }, "present": true, "value": "\"Inf\"", "valid": false, "error": "Parameter 'p' must be a number." },
     { "name": "double rejects underscores", "parameter": { "name": "p", "type": "double", "required": true }, "present": true, "value": "\"1_000\"", "valid": false, "error": "Parameter 'p' must be a number." },
     { "name": "double rejects padded text", "parameter": { "name": "p", "type": "double", "required": true }, "present": true, "value": "\" 1.5 \"", "valid": false, "error": "Parameter 'p' must be a number." },
+    { "name": "double rejects a trailing newline", "parameter": { "name": "p", "type": "double", "required": true }, "present": true, "value": "\"1.5\\n\"", "valid": false, "error": "Parameter 'p' must be a number." },
     { "name": "double rejects an overflow string", "parameter": { "name": "p", "type": "double", "required": true }, "present": true, "value": "\"1e400\"", "valid": false, "error": "Parameter 'p' must be a number." },
     { "name": "double rejects a bool", "parameter": { "name": "p", "type": "double", "required": true }, "present": true, "value": "true", "valid": false, "error": "Parameter 'p' must be a number." },
     { "name": "required double rejects null", "parameter": { "name": "p", "type": "double", "required": true }, "present": true, "value": "null", "valid": false, "error": "Parameter 'p' is required." },

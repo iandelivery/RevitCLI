@@ -19,13 +19,15 @@ namespace RevitCliBridge.Abstractions
     }
 
     /// <summary>
-    /// Schema-driven parameter validation, shared by the bridge router and
-    /// the Go client. One grammar per type, applied before any destructive
-    /// authorization: required and null, the integer, boolean and double
-    /// grammars of the command contract, enum matching with in-place
-    /// normalization to the canonical spelling, element-by-element arrays,
-    /// minimum and maximum, and unknown keys ignored. Accepts both request
-    /// shapes: JSON tokens (a top-level request and the first batch
+    /// Schema-driven parameter validation, run by the bridge router before
+    /// any destructive authorization and by the bridge's xUnit suite against
+    /// the shared case file (the Go client reads the same file from its
+    /// pre-validation unit). One grammar per type, applied before any
+    /// destructive authorization: required and null, the integer, boolean
+    /// and double grammars of the command contract, enum matching with
+    /// in-place normalization to the canonical spelling, element-by-element
+    /// arrays, minimum and maximum, and unknown keys ignored. Accepts both
+    /// request shapes: JSON tokens (a top-level request and the first batch
     /// sub-operation) and the Dictionary, List and scalar shape the batch's
     /// reference resolution hands over from the second sub-operation on.
     /// The normalized copy keeps scalars as primitives, arrays as token
@@ -34,9 +36,9 @@ namespace RevitCliBridge.Abstractions
     /// </summary>
     public static class ParamValidator
     {
-        private static readonly Regex IntText = new("^[+-]?([0-9]+(\\.[0-9]+)?|\\.[0-9]+)$", RegexOptions.Compiled);
+        private static readonly Regex IntText = new("^[+-]?([0-9]+(\\.[0-9]+)?|\\.[0-9]+)\\z", RegexOptions.Compiled);
         private static readonly Regex DoubleText =
-            new("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$", RegexOptions.Compiled);
+            new("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?\\z", RegexOptions.Compiled);
 
         public static ParamValidation Validate(IEnumerable<CommandParamSchema> schemas, object? parameters)
         {
@@ -371,7 +373,9 @@ namespace RevitCliBridge.Abstractions
                         items.Add(item);
                     return items;
                 }
-                case System.Collections.IEnumerable seq when value is not string:
+                case JObject:
+                    return null;
+                case System.Collections.IEnumerable seq when value is not string && value is not JToken:
                 {
                     var items = new List<object>();
                     foreach (var item in seq)

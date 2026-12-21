@@ -286,7 +286,8 @@ func TestPlanRefusedStepIsInputToFix(t *testing.T) {
 	}
 }
 
-func TestPlanKilledStepKeepsItsSentLine(t *testing.T) {	live := map[string]Live{
+func TestPlanKilledStepKeepsItsSentLine(t *testing.T) {
+	live := map[string]Live{
 		"req-1": {Found: true, Status: nextaction.StatusCompleted, Outcome: nextaction.OutcomeApplied},
 		"req-2": {Found: true, Status: nextaction.StatusWaitingForUser},
 	}

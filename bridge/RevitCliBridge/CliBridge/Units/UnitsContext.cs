@@ -42,6 +42,7 @@ namespace RevitCliBridge.Units
             {
                 var refused = CommandResponse.Error(cmd.TaskId, error!);
                 refused.Outcome = CommandResponse.OutcomeNotStarted;
+                refused.ErrorCode = "invalid_units";
                 prepared.ErrorJson = refused.ToJson();
                 return prepared;
             }
@@ -57,6 +58,7 @@ namespace RevitCliBridge.Units
                     var refused = CommandResponse.Error(cmd.TaskId,
                         "units \"project\" requires an active document.");
                     refused.Outcome = CommandResponse.OutcomeNotStarted;
+                    refused.ErrorCode = "invalid_units";
                     prepared.ErrorJson = refused.ToJson();
                     return prepared;
                 }

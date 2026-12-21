@@ -10,9 +10,8 @@ namespace RevitCliBridge.Tests
 {
     /// <summary>
     /// Runs every case of the shared contract file against the bridge
-    /// validator, the way the Go client runs the same file against its own
-    /// pre-validation. The values are raw JSON tokens parsed from text, so
-    /// both sides see identical inputs.
+    /// validator. The values are raw JSON tokens parsed from text, so the
+    /// Go client's pre-validation unit can run the identical inputs.
     /// </summary>
     public class ParamValidatorTests
     {
