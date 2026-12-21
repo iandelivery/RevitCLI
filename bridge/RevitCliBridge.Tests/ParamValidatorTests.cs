@@ -16,6 +16,9 @@ namespace RevitCliBridge.Tests
     /// </summary>
     public class ParamValidatorTests
     {
+        private readonly Xunit.Abstractions.ITestOutputHelper? _output;
+
+        public ParamValidatorTests(Xunit.Abstractions.ITestOutputHelper output) => _output = output;
         public static IEnumerable<object[]> Cases()
         {
             var path = Path.Combine(System.AppContext.BaseDirectory, "contracts", "param-validation.json");
@@ -65,6 +68,52 @@ namespace RevitCliBridge.Tests
                 if (c["valid"]!.Value<bool>() == false)
                     Assert.False(string.IsNullOrEmpty(c["error"]?.Value<string>()), $"case '{c["name"]}' names no error text");
             }
+        }
+
+        [Trait("Category", "Perf")]
+        [Theory]
+        [InlineData("empty")]
+        [InlineData("scalars")]
+        [InlineData("points")]
+        public void Perf_Validate_WallTime(string shape)
+        {
+            var output = _output ?? throw new System.InvalidOperationException("ITestOutputHelper missing");
+            var schemas = new List<CommandParamSchema>();
+            var request = new JObject();
+            if (shape == "scalars")
+            {
+                for (var i = 0; i < 20; i++)
+                {
+                    schemas.Add(new CommandParamSchema { Name = $"n{i}", Type = "double", Required = true });
+                    request[$"n{i}"] = i + 0.5;
+                }
+            }
+            else if (shape == "points")
+            {
+                schemas.Add(new CommandParamSchema { Name = "pts", Type = "double[][][]", Required = true });
+                var groups = new JArray();
+                for (var g = 0; g < 100; g++)
+                {
+                    var group = new JArray();
+                    for (var p = 0; p < 10; p++)
+                        group.Add(new JArray(g * 100 + p, 1, 2));
+                    groups.Add(group);
+                }
+                request["pts"] = groups;
+            }
+
+            var samples = new List<double>();
+            for (var i = 0; i < 15; i++)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var result = ParamValidator.Validate(schemas, request.DeepClone());
+                sw.Stop();
+                if (!result.Ok)
+                    throw new System.InvalidOperationException(result.Error);
+                samples.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            samples.Sort();
+            output.WriteLine($"Perf Validate {shape}: median {samples[7]:F3} ms; min {samples[0]:F3}; max {samples[14]:F3}");
         }
 
         [Fact]

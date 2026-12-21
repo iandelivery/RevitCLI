@@ -135,8 +135,84 @@ namespace RevitCliBridge
                 queuedCommand.Command = resolvedCommand;
             }
 
-            if (!_handlers.TryGetValue(queuedCommand.Command, out var handler))
+            queuedCommand.ProgressReporter =
+                (percent, message) => TaskRegistry.SetProgress(queuedCommand.TaskId, percent, message);
+
+            var previousCapture = WarningCapture.Current;
+            var capture = WarningCapture.Open();
+            var previousReceipt = WriteReceiptCapture.Current;
+            var receipt = WriteReceiptCapture.Open();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            string resultJson;
+            Exception? handlerFailure = null;
+            bool handlerRan = false;
+            string? documentTitle = null;
+            IBridgeCommand? handler = null;
+            try
             {
+                resultJson = PreflightAndRun(app, queuedCommand, ref handlerRan, ref documentTitle, out handler);
+            }
+            catch (Exception ex)
+            {
+                handlerFailure = ex;
+                var errorDetails = ex.ToString();
+                CliLogger.Error("command_failed",
+                    ("command", queuedCommand.Command),
+                    ("task_id", queuedCommand.TaskId),
+                    ("error_details", errorDetails));
+                resultJson = CommandResponse.Error(
+                    queuedCommand.TaskId,
+                    $"Command '{queuedCommand.Command}' failed: {ex.Message}",
+                    errorDetails).ToJson();
+            }
+            finally
+            {
+                WarningCapture.Restore(previousCapture);
+                WriteReceiptCapture.Restore(previousReceipt);
+            }
+
+            var receiptTask = TaskRegistry.GetTask(queuedCommand.TaskId);
+            if (receiptTask != null && receipt.AnyCommit)
+                receiptTask.Receipt = receipt.Receipt;
+
+            sw.Stop();
+            var finalized = ResponseFinalizer.Run(queuedCommand, resultJson,
+                (handler as IResponseFieldKinds)?.ResponseFieldKinds,
+                capture.RollbackFailures, capture.ResolvedErrors);
+            resultJson = finalized.Json;
+            var success = !finalized.IsError;
+            MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
+            CliLogger.Info("command_executed",
+                ("command", queuedCommand.Command),
+                ("duration_ms", sw.ElapsedMilliseconds),
+                ("status", success ? "success" : "error"),
+                ("task_id", queuedCommand.TaskId),
+                ("warnings", capture.Warnings.Count),
+                ("warning_texts", string.Join(" | ", capture.Warnings.Distinct())),
+                ("resolved_errors", capture.ResolvedErrors.Count),
+                ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())),
+                ("rollback_failures", capture.RollbackFailures.Count),
+                ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
+            JournalFailure(handlerFailure, handlerRan, finalized, queuedCommand, documentTitle, capture);
+            return resultJson;
+        }
+
+        /// <summary>
+        /// The pre-flight phases in their fixed order, name, parameters,
+        /// units, document, read-only, then the destructive gate or the
+        /// handler. Every phase returns its response, refusal or handler
+        /// result alike, through the one epilogue of <see cref="Execute"/>,
+        /// so a refusal carries the units echo and journals like any other
+        /// command. Sets <paramref name="handlerRan"/> when the handler ran
+        /// and <paramref name="documentTitle"/> from the host before the
+        /// phases run.
+        /// </summary>
+        private static string PreflightAndRun(UIApplication app, QueuedCommand queuedCommand,
+            ref bool handlerRan, ref string? documentTitle, out IBridgeCommand? handler)
+        {
+            if (!_handlers.TryGetValue(queuedCommand.Command, out var resolved))
+            {
+                handler = null;
                 var suggestions = CommandSuggestor.SuggestCloseNames(
                     queuedCommand.Command,
                     GetAllHandlers().Select(h => h.CommandName));
@@ -145,6 +221,9 @@ namespace RevitCliBridge
                     message += $". Did you mean: {string.Join(", ", suggestions)}?";
                 return Refused(queuedCommand, message, "unknown_command").ToJson();
             }
+            handler = resolved;
+
+            documentTitle = app.ActiveUIDocument?.Document?.Title;
 
             var validation = ParamValidator.Validate(handler.Parameters, queuedCommand.Parameters);
             if (!validation.Ok)
@@ -190,80 +269,15 @@ namespace RevitCliBridge
                     "document_unconfirmed").ToJson();
             }
 
-            queuedCommand.ProgressReporter =
-                (percent, message) => TaskRegistry.SetProgress(queuedCommand.TaskId, percent, message);
+            if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
+                return Refused(queuedCommand,
+                    $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.", "read_only").ToJson();
 
-            var previousCapture = WarningCapture.Current;
-            var capture = WarningCapture.Open();
-            var previousReceipt = WriteReceiptCapture.Current;
-            var receipt = WriteReceiptCapture.Open();
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            string resultJson;
-            Exception? handlerFailure = null;
-            bool handlerRan = false;
-            try
-            {
-                if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
-                {
-                    var blocked = CommandResponse.Error(queuedCommand.TaskId,
-                        $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.");
-                    blocked.Outcome = CommandResponse.OutcomeNotStarted;
-                    blocked.ErrorCode = "read_only";
-                    resultJson = blocked.ToJson();
-                }
-                else if (handler is IDestructiveCommand destructive && !queuedCommand.DryRun && destructive.IsDestructive(queuedCommand))
-                {
-                    resultJson = AuthorizeDestructive(app, queuedCommand, handler, active, ref handlerRan);
-                }
-                else
-                {
-                    handlerRan = true;
-                    resultJson = handler.Handle(app, queuedCommand);
-                }
-            }
-            catch (Exception ex)
-            {
-                handlerFailure = ex;
-                var errorDetails = ex.ToString();
-                CliLogger.Error("command_failed",
-                    ("command", queuedCommand.Command),
-                    ("task_id", queuedCommand.TaskId),
-                    ("error_details", errorDetails));
-                resultJson = CommandResponse.Error(
-                    queuedCommand.TaskId,
-                    $"Command '{queuedCommand.Command}' failed: {ex.Message}",
-                    errorDetails).ToJson();
-            }
-            finally
-            {
-                WarningCapture.Restore(previousCapture);
-                WriteReceiptCapture.Restore(previousReceipt);
-            }
+            if (handler is IDestructiveCommand destructive && !queuedCommand.DryRun && destructive.IsDestructive(queuedCommand))
+                return AuthorizeDestructive(app, queuedCommand, handler, active, ref handlerRan);
 
-            var receiptTask = TaskRegistry.GetTask(queuedCommand.TaskId);
-            if (receiptTask != null && receipt.AnyCommit)
-                receiptTask.Receipt = receipt.Receipt;
-
-            sw.Stop();
-            var finalized = ResponseFinalizer.Run(queuedCommand, resultJson,
-                (handler as IResponseFieldKinds)?.ResponseFieldKinds,
-                capture.RollbackFailures, capture.ResolvedErrors);
-            resultJson = finalized.Json;
-            var success = !finalized.IsError;
-            MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
-            CliLogger.Info("command_executed",
-                ("command", queuedCommand.Command),
-                ("duration_ms", sw.ElapsedMilliseconds),
-                ("status", success ? "success" : "error"),
-                ("task_id", queuedCommand.TaskId),
-                ("warnings", capture.Warnings.Count),
-                ("warning_texts", string.Join(" | ", capture.Warnings.Distinct())),
-                ("resolved_errors", capture.ResolvedErrors.Count),
-                ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())),
-                ("rollback_failures", capture.RollbackFailures.Count),
-                ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
-            JournalFailure(handlerFailure, handlerRan, finalized, queuedCommand, active?.Title, capture);
-            return resultJson;
+            handlerRan = true;
+            return handler.Handle(app, queuedCommand);
         }
 
         /// <summary>
