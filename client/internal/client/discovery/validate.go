@@ -45,27 +45,22 @@ func ValidateParameters(schemas []models.CommandParamSchema, params map[string]i
 		raw, present := normalized[schema.Name]
 		if !present || raw == nil {
 			if schema.Required {
-				return fail(result{error: fmt.Sprintf("Parameter '%s' is required.", schema.Name), normalized: normalized})
+				return refusal(fmt.Sprintf("Parameter '%s' is required.", schema.Name))
 			}
 			delete(normalized, schema.Name)
 			continue
 		}
 		value, err := validateValue(schema, raw)
 		if err != nil {
-			return fail(result{error: err.Error(), normalized: normalized})
+			return refusal(err.Error())
 		}
 		normalized[schema.Name] = value
 	}
 	return ValidationResult{OK: true, Normalized: normalized}
 }
 
-type result struct {
-	error      string
-	normalized map[string]interface{}
-}
-
-func fail(r result) ValidationResult {
-	return ValidationResult{OK: false, Error: r.error}
+func refusal(text string) ValidationResult {
+	return ValidationResult{OK: false, Error: text}
 }
 
 func validateValue(schema models.CommandParamSchema, value interface{}) (interface{}, error) {
