@@ -57,8 +57,6 @@ namespace RevitCliBridge
         {
             if (string.IsNullOrEmpty(json))
                 return Classify(json);
-            if (NothingDue(cmd, json, fieldKinds, rollbackFailures, resolvedErrors))
-                return Classify(json);
 
             try
             {
@@ -96,19 +94,6 @@ namespace RevitCliBridge
                 MetricsCollector.RecordFinalizationFailure();
                 return Classify(json);
             }
-        }
-
-        private static bool NothingDue(
-            QueuedCommand cmd, string json,
-            IReadOnlyDictionary<string, string>? fieldKinds,
-            IReadOnlyList<string>? rollbackFailures,
-            IReadOnlyList<string>? resolvedErrors)
-        {
-            return (rollbackFailures is null || rollbackFailures.Count == 0)
-                && (resolvedErrors is null || resolvedErrors.Count == 0)
-                && !cmd.DryRun
-                && (fieldKinds is null || fieldKinds.Count == 0)
-                && json.IndexOf("\"units\"", StringComparison.Ordinal) >= 0;
         }
 
         private static FinalizedResponse Classify(string json)

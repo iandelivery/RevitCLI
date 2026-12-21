@@ -49,7 +49,7 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void Echo_Skipped_WhenResponseAlreadyNamesUnits_AndNoOtherStampDue()
+        public void Echo_Present_AndNoOtherStampDue_BodyComesBackUnchanged()
         {
             var obj = new JObject { ["task_id"] = "t1", ["status"] = "success", ["message"] = "ok", ["units"] = new JObject { ["length"] = "in" } };
             var json = obj.ToString(Newtonsoft.Json.Formatting.None);
@@ -58,8 +58,21 @@ namespace RevitCliBridge.Tests
             var finalized = ResponseFinalizer.Run(Cmd(), json, null, null, null);
 
             Assert.Equal(json, finalized.Json);
-            Assert.Equal(before, ResponseFinalizer.TestParseCount);
+            Assert.Equal(before + 1, ResponseFinalizer.TestParseCount);
             Assert.False(finalized.IsError);
+        }
+
+        [Fact]
+        public void Body_ContainingTheUnitsText_InAValue_StillGetsItsEchoStamped()
+        {
+            var obj = new JObject { ["task_id"] = "t1", ["status"] = "success", ["message"] = "ok", ["data"] = new JObject { ["note"] = "units" } };
+            var json = obj.ToString(Newtonsoft.Json.Formatting.None);
+
+            var finalized = ResponseFinalizer.Run(Cmd(), json, null, null, null);
+
+            var outObj = JObject.Parse(finalized.Json);
+            Assert.Equal("units", (string?)outObj["data"]?["note"]);
+            Assert.Equal("mm", (string?)outObj["units"]?["length"]);
         }
 
         [Fact]

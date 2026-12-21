@@ -142,7 +142,8 @@ namespace RevitCliBridge
                 var message = $"Unknown command: {queuedCommand.Command}";
                 if (suggestions.Count > 0)
                     message += $". Did you mean: {string.Join(", ", suggestions)}?";
-                return CommandResponse.Error(queuedCommand.TaskId, message).ToJson();
+                return ResponseFinalizer.Run(queuedCommand,
+                    CommandResponse.Error(queuedCommand.TaskId, message).ToJson(), null, null, null).Json;
             }
 
             var active = app.ActiveUIDocument?.Document;
@@ -150,8 +151,10 @@ namespace RevitCliBridge
             {
                 CliLogger.Warn("document_mismatch", ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command),
                     ("expected", queuedCommand.ExpectedDocument!), ("actual_title", active?.Title ?? string.Empty));
-                return CommandResponse.DocumentMismatched(queuedCommand.TaskId, queuedCommand.ExpectedDocument!,
-                    active?.Title, active?.PathName).ToJson();
+                return ResponseFinalizer.Run(queuedCommand,
+                    CommandResponse.DocumentMismatched(queuedCommand.TaskId, queuedCommand.ExpectedDocument!,
+                        active?.Title, active?.PathName).ToJson(),
+                    (handler as IResponseFieldKinds)?.ResponseFieldKinds, null, null).Json;
             }
 
             if (CliBridgeConfigLoader.Config.RequireExpectedDocument
@@ -161,9 +164,11 @@ namespace RevitCliBridge
             {
                 CliLogger.Warn("document_unconfirmed",
                     ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command));
-                return CommandResponse.Error(queuedCommand.TaskId,
-                    $"Command '{queuedCommand.Command}' modifies the document but the request named no expected_document. " +
-                    "Pass --expect-document <title or path> from document_info, or set require_expected_document to false.").ToJson();
+                return ResponseFinalizer.Run(queuedCommand,
+                    CommandResponse.Error(queuedCommand.TaskId,
+                        $"Command '{queuedCommand.Command}' modifies the document but the request named no expected_document. " +
+                        "Pass --expect-document <title or path> from document_info, or set require_expected_document to false.").ToJson(),
+                    (handler as IResponseFieldKinds)?.ResponseFieldKinds, null, null).Json;
             }
 
             queuedCommand.ProgressReporter =
