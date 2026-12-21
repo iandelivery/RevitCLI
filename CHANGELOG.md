@@ -39,6 +39,14 @@ releases before v1.12.0 live on the
   between answered 200 and read `timeout` with outcome `unknown` while
   the command ran. The pending check and the transition are now one step
   under the lock, and such a request answers 409. (#350)
+- **A client disconnect no longer times out a running task.** The SSE
+  execute handler ran a second budget tied to the client's token and read
+  the token's cancellation, on any failed frame write, as the deadline:
+  `TaskRegistry.SetTimeout` wrote a running task `timeout` with outcome
+  `unknown` while Revit still ran it, so `next --task` answered
+  `wait_for_task` early and the ledger recorded a timeout that never
+  happened. The handler now only waits for the task to end; the task's own
+  watcher owns the budget, and a disconnect ends the request alone. (#352)
 
 ### Host state and the dialog ladder
 

@@ -15,9 +15,11 @@ namespace RevitCliBridge.Transport
     /// Handles the SSE mode execute request: the client opts in with
     /// Accept: text/event-stream, the server keeps the connection open and
     /// pushes real-time events (accepted, progress, heartbeat) until the task
-    /// ends, the client disconnects, or the timeout fires. The terminal frame
+    /// ends, the client disconnects, or the bridge stops. The terminal frame
     /// is the task's own completed or failed broadcast, so a stream carries
-    /// exactly one, with status "timeout" when the task timed out. One
+    /// exactly one, with status "timeout" when the task's deadline ended it.
+    /// The task's watcher owns the budget (<see cref="TaskInfo.ArmDeadline"/>):
+    /// a client that goes away ends the request, never the task. One
     /// instance per server; the server token cancels pending streams when
     /// the bridge stops.
     /// </summary>
@@ -210,22 +212,16 @@ namespace RevitCliBridge.Transport
                         }
                         catch
                         {
-                            heartbeatCts.Cancel();
+                            clientDisconnected = true;
+                            sseCts.Cancel();
                         }
                     }
                 }
                 catch (OperationCanceledException) { }
             }, heartbeatCts.Token);
 
-            var timeoutTask = Task.Delay(TimeSpan.FromSeconds(timeoutSeconds), sseCts.Token);
-
-            var completedTask = await Task.WhenAny(taskInfo.Tcs.Task, timeoutTask);
-
-            if (completedTask == timeoutTask)
-            {
-                TaskRegistry.SetTimeout(input.TaskId,
-                    CommandResponse.Error(input.TaskId, "Revit API execution timed out.").ToJson());
-            }
+            Task clientGone = Task.Delay(Timeout.InfiniteTimeSpan, sseCts.Token);
+            await Task.WhenAny(taskInfo.Tcs.Task, clientGone);
 
             heartbeatCts.Cancel();
             try { await heartbeatTask; } catch { }

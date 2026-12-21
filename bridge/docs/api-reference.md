@@ -86,7 +86,9 @@ timed out. The bridge keeps the stream open after that frame. The Go client
 closes it at the first terminal frame. A request the bridge refuses before
 any task exists, an unwritable ledger arrival line included, never starts
 the stream: it answers 200 `application/json` with the error body and no
-frames.
+frames. Once the stream has started, the task's own watcher is the only
+deadline on this path: a client that goes away ends the request, not the
+task, which keeps running under its budget and ends on its own.
 
 ## Command Versioning
 
