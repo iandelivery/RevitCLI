@@ -93,13 +93,13 @@ func (d *DynamicCommand) Handle(ctx context.Context, args []string, send abstrac
 		return 1
 	}
 
-	if unconverted := d.unconvertedParams(params); len(unconverted) > 0 {
-		for _, p := range unconverted {
-			fmt.Fprintf(os.Stderr, "Error: --%s must be %s\n", p.Name, typeNoun[p.Type])
-		}
+	validation := ValidateParameters(d.def.Parameters, params)
+	if !validation.OK {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", validation.Error)
 		fmt.Fprintf(os.Stderr, "Usage: %s\n", d.buildUsage())
 		return 1
 	}
+	params = validation.Normalized
 
 	if abstractions.HasFlag(args, "--dry-run") {
 		if !d.def.SupportsDryRun {
@@ -216,28 +216,6 @@ func (d *DynamicCommand) parseArgs(args []string) map[string]interface{} {
 	return result
 }
 
-var typeNoun = map[string]string{
-	"int":    "an integer",
-	"double": "a number",
-	"bool":   "a boolean",
-}
-
-// unconvertedParams returns the declared int, double and bool parameters
-// whose value is present but still the raw string, which is what coerce
-// hands back for a value it cannot parse.
-func (d *DynamicCommand) unconvertedParams(params map[string]interface{}) []models.CommandParamSchema {
-	var unconverted []models.CommandParamSchema
-	for _, p := range d.def.Parameters {
-		if typeNoun[p.Type] == "" {
-			continue
-		}
-		if raw, ok := params[p.Name].(string); ok && coerce(raw, p.Type) == raw {
-			unconverted = append(unconverted, p)
-		}
-	}
-	return unconverted
-}
-
 // buildHelp renders the help block for this command from the schema:
 // name, description, usage line, parameter details, dry-run support,
 // and examples. Everything it prints comes from the CommandDef, so help
@@ -324,13 +302,13 @@ func coerce(value, typ string) interface{} {
 		}
 		return value
 	case "int[]":
-		var arr []int
+		arr := make([]interface{}, 0)
 		for _, part := range strings.Split(value, ",") {
 			part = strings.TrimSpace(part)
 			if n, err := strconv.Atoi(part); err == nil {
 				arr = append(arr, n)
 			} else {
-				fmt.Fprintf(os.Stderr, "Warning: cannot parse %q as int, skipping\n", part)
+				arr = append(arr, part)
 			}
 		}
 		return arr
@@ -341,24 +319,24 @@ func coerce(value, typ string) interface{} {
 		}
 		return arr
 	case "double[]":
-		var arr []float64
+		arr := make([]interface{}, 0)
 		for _, part := range strings.Split(value, ",") {
 			part = strings.TrimSpace(part)
 			if f, err := strconv.ParseFloat(part, 64); err == nil {
 				arr = append(arr, f)
 			} else {
-				fmt.Fprintf(os.Stderr, "Warning: cannot parse %q as double, skipping\n", part)
+				arr = append(arr, part)
 			}
 		}
 		return arr
 	case "bool[]":
-		var arr []bool
+		arr := make([]interface{}, 0)
 		for _, part := range strings.Split(value, ",") {
 			part = strings.TrimSpace(part)
 			if b, err := strconv.ParseBool(part); err == nil {
 				arr = append(arr, b)
 			} else {
-				fmt.Fprintf(os.Stderr, "Warning: cannot parse %q as bool, skipping\n", part)
+				arr = append(arr, part)
 			}
 		}
 		return arr

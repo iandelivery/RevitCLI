@@ -138,11 +138,11 @@ func TestParseArgs_idsShortFlagBindsIntArray(t *testing.T) {
 	}
 	params := NewDynamicCommand(def).parseArgs([]string{"-ids", "12345,12346,12347"})
 
-	got, ok := params["element_ids"].([]int)
+	got, ok := params["element_ids"].([]interface{})
 	if !ok {
-		t.Fatalf("element_ids: got %v (%T), want []int", params["element_ids"], params["element_ids"])
+		t.Fatalf("element_ids: got %v (%T), want []interface{}", params["element_ids"], params["element_ids"])
 	}
-	want := []int{12345, 12346, 12347}
+	want := []interface{}{12345, 12346, 12347}
 	if len(got) != len(want) {
 		t.Fatalf("element_ids: got %v, want %v", got, want)
 	}
@@ -378,16 +378,18 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 // A typed flag whose value cannot convert to the declared type fails with
-// exit 1 before the bridge is contacted, naming the flag and its type.
+// exit 1 before the bridge is contacted, with the shared case file's error
+// sentence.
 func TestHandle_unconvertibleTypedFlagFailsWithoutSend(t *testing.T) {
 	cases := []struct {
 		args []string
 		want string
 	}{
-		{[]string{"--template_id", "abc"}, "Error: --template_id must be an integer\n"},
-		{[]string{"--template_id="}, "Error: --template_id must be an integer\n"},
-		{[]string{"--ratio", "wide"}, "Error: --ratio must be a number\n"},
-		{[]string{"--enabled", "maybe"}, "Error: --enabled must be a boolean\n"},
+		{[]string{"--template_id", "abc"}, "Error: Parameter 'template_id' must be an integer.\n"},
+		{[]string{"--template_id="}, "Error: Parameter 'template_id' must be an integer.\n"},
+		{[]string{"--ratio", "wide"}, "Error: Parameter 'ratio' must be a number.\n"},
+		{[]string{"--enabled", "maybe"}, "Error: Parameter 'enabled' must be a boolean.\n"},
+		{[]string{"--template_id", " 3 "}, "Error: Parameter 'template_id' must be an integer.\n"},
 	}
 	for _, tc := range cases {
 		called := false
@@ -476,7 +478,7 @@ func TestHandle_absentTypedFlagIsNotATypeError(t *testing.T) {
 				{Name: "count", Type: "int", Default: "5"},
 			}},
 			name: "count",
-			want: "5",
+			want: 5,
 		},
 	}
 	for _, tc := range cases {
