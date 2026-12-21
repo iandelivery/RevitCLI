@@ -64,7 +64,8 @@ namespace RevitCliBridge
         /// cannot leave a name fragment behind. Each list keeps its order and
         /// at most its first <see cref="MaxTextsPerList"/> texts.
         /// <paramref name="error"/> is kept only for
-        /// <see cref="FailureOutcome.Failed"/>; a null or empty
+        /// <see cref="FailureOutcome.Failed"/> and
+        /// <see cref="FailureOutcome.Refused"/>; a null or empty
         /// <paramref name="requestId"/> is left out.
         /// </summary>
         public static FailureRecord Capture(DateTimeOffset timestamp, FailureOutcome outcome, string taskId,
@@ -79,7 +80,9 @@ namespace RevitCliBridge
                 Command = command,
                 Policy = policy,
                 DocumentTitle = documentTitle,
-                Error = outcome == FailureOutcome.Failed ? ClampText(error) : null,
+                Error = outcome == FailureOutcome.Failed || outcome == FailureOutcome.Refused
+                    ? ClampText(error)
+                    : null,
                 Warnings = Clamp(warnings),
                 ResolvedFailures = Clamp(resolvedFailures)
             };

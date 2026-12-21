@@ -263,6 +263,29 @@ func TestPlan(t *testing.T) {
 	}
 }
 
+func TestPlanRefusedStepIsInputToFix(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	live := map[string]Live{
+		"req-refused": {Found: true, Status: nextaction.StatusFailed, Outcome: nextaction.OutcomeNotStarted},
+	}
+	lookup := func(s Step) (Live, error) { return live[s.RequestID], nil }
+	nextID := func() string { return "new" }
+	steps := []Step{
+		{Step: 1, Command: "delete_element", RequestID: "req-refused", TaskID: "t1", Status: nextaction.StatusFailed, Outcome: nextaction.OutcomeNotStarted, ExitCode: 4, Write: true, BridgeInstanceID: "b1"},
+	}
+
+	plan, err := PlanResume(steps, "b1", lookup, nextID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Steps[0].Disposition != DispositionOpen {
+		t.Fatalf("a refused step = %q, want open (the agent fixes the input)", plan.Steps[0].Disposition)
+	}
+	if plan.Exit != nextaction.ExitCommandFail {
+		t.Fatalf("Exit = %d, want %d (fix_input)", plan.Exit, nextaction.ExitCommandFail)
+	}
+}
+
 func TestPlanKilledStepKeepsItsSentLine(t *testing.T) {
 	live := map[string]Live{
 		"req-1": {Found: true, Status: nextaction.StatusCompleted, Outcome: nextaction.OutcomeApplied},

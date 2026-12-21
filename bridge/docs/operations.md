@@ -43,7 +43,7 @@ Revit or the executing assembly.
 | Instance registry | `%LOCALAPPDATA%\revit-cli\instances\revit-{version}-{pid}.json` | Running instance discovery |
 | Schema cache | `%LOCALAPPDATA%\revit-cli\` | Client-side command schema cache (TTL 30 min) |
 | Schema ETag cache | `%LOCALAPPDATA%\revit-cli\` | ETag for conditional revalidation |
-| Failure journal | `%LOCALAPPDATA%\revit-cli\failures\<yyyy-MM-dd>.jsonl` | One JSON record per line for each command that warned, resolved a failure, rolled back, threw or answered with an error. Day files older than 30 days are deleted when the bridge starts |
+| Failure journal | `%LOCALAPPDATA%\revit-cli\failures\<yyyy-MM-dd>.jsonl` | One JSON record per line for each command that warned, resolved a failure, rolled back, threw, answered with an error or was refused before the handler ran. Day files older than 30 days are deleted when the bridge starts |
 | Bridge log | `<bridge_dir>/logs/cli_bridge_<yyyy-MM-dd>.log` | Daily-rotated structured log (buffered) |
 
 All `.config/` files copy to build output via

@@ -11,7 +11,17 @@ namespace RevitCliBridge.Tests
             "Invalid request: since must be an RFC 3339 timestamp with a UTC offset, such as 2026-12-16T00:00:00+08:00.";
         private const string InvalidLimit = "Invalid request: limit must be an integer from 1 to 500.";
         private const string InvalidOutcome =
-            "Invalid request: outcome must be one of committed, rolled_back, dry_run, failed.";
+            "Invalid request: outcome must be one of committed, rolled_back, dry_run, failed, refused.";
+
+        [Fact]
+        public void Parse_OutcomeRefused_SelectsTheRefusals()
+        {
+            var query = RevitCliBridge.Transport.FailureQueryParser.Parse(
+                new NameValueCollection { ["outcome"] = "refused" }, out var error);
+
+            Assert.Null(error);
+            Assert.Equal(RevitCliBridge.FailureOutcome.Refused, query!.Outcome);
+        }
 
         [Fact]
         public void Parse_WithoutParameters_ReturnsTheDefaults()

@@ -10,6 +10,7 @@ using RevitCliBridge.Discovery;
 using RevitCliBridge.Decisions;
 using RevitCliBridge.Hosting;
 using RevitCliBridge.Models;
+using RevitCliBridge.Units;
 namespace RevitCliBridge
 {
     /// <summary>
@@ -134,43 +135,6 @@ namespace RevitCliBridge
                 queuedCommand.Command = resolvedCommand;
             }
 
-            if (!_handlers.TryGetValue(queuedCommand.Command, out var handler))
-            {
-                var suggestions = CommandSuggestor.SuggestCloseNames(
-                    queuedCommand.Command,
-                    GetAllHandlers().Select(h => h.CommandName));
-                var message = $"Unknown command: {queuedCommand.Command}";
-                if (suggestions.Count > 0)
-                    message += $". Did you mean: {string.Join(", ", suggestions)}?";
-                return ResponseFinalizer.Run(queuedCommand,
-                    CommandResponse.Error(queuedCommand.TaskId, message).ToJson(), null, null, null).Json;
-            }
-
-            var active = app.ActiveUIDocument?.Document;
-            if (!queuedCommand.ExpectsDocument(active?.Title, active?.PathName))
-            {
-                CliLogger.Warn("document_mismatch", ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command),
-                    ("expected", queuedCommand.ExpectedDocument!), ("actual_title", active?.Title ?? string.Empty));
-                return ResponseFinalizer.Run(queuedCommand,
-                    CommandResponse.DocumentMismatched(queuedCommand.TaskId, queuedCommand.ExpectedDocument!,
-                        active?.Title, active?.PathName).ToJson(),
-                    (handler as IResponseFieldKinds)?.ResponseFieldKinds, null, null).Json;
-            }
-
-            if (CliBridgeConfigLoader.Config.RequireExpectedDocument
-                && string.IsNullOrEmpty(queuedCommand.ExpectedDocument)
-                && handler is not IReadOnlyCommand
-                && handler is not IDocumentEstablishingCommand)
-            {
-                CliLogger.Warn("document_unconfirmed",
-                    ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command));
-                return ResponseFinalizer.Run(queuedCommand,
-                    CommandResponse.Error(queuedCommand.TaskId,
-                        $"Command '{queuedCommand.Command}' modifies the document but the request named no expected_document. " +
-                        "Pass --expect-document <title or path> from document_info, or set require_expected_document to false.").ToJson(),
-                    (handler as IResponseFieldKinds)?.ResponseFieldKinds, null, null).Json;
-            }
-
             queuedCommand.ProgressReporter =
                 (percent, message) => TaskRegistry.SetProgress(queuedCommand.TaskId, percent, message);
 
@@ -182,24 +146,11 @@ namespace RevitCliBridge
             string resultJson;
             Exception? handlerFailure = null;
             bool handlerRan = false;
+            string? documentTitle = null;
+            IBridgeCommand? handler = null;
             try
             {
-                if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
-                {
-                    var blocked = CommandResponse.Error(queuedCommand.TaskId,
-                        $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.");
-                    blocked.Outcome = CommandResponse.OutcomeNotStarted;
-                    resultJson = blocked.ToJson();
-                }
-                else if (handler is IDestructiveCommand destructive && !queuedCommand.DryRun && destructive.IsDestructive(queuedCommand))
-                {
-                    resultJson = AuthorizeDestructive(app, queuedCommand, handler, active, ref handlerRan);
-                }
-                else
-                {
-                    handlerRan = true;
-                    resultJson = handler.Handle(app, queuedCommand);
-                }
+                resultJson = PreflightAndRun(app, queuedCommand, ref handlerRan, ref documentTitle, out handler);
             }
             catch (Exception ex)
             {
@@ -242,8 +193,104 @@ namespace RevitCliBridge
                 ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())),
                 ("rollback_failures", capture.RollbackFailures.Count),
                 ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
-            JournalFailure(handlerFailure, handlerRan, finalized, queuedCommand, active?.Title, capture);
+            JournalFailure(handlerFailure, handlerRan, finalized, queuedCommand, documentTitle, capture);
             return resultJson;
+        }
+
+        /// <summary>
+        /// The pre-flight phases in their fixed order, name, parameters,
+        /// units, document, read-only, then the destructive gate or the
+        /// handler. Every phase returns its response, refusal or handler
+        /// result alike, through the one epilogue of <see cref="Execute"/>,
+        /// so a refusal carries the units echo and journals like any other
+        /// command. Sets <paramref name="handlerRan"/> when the handler ran
+        /// and <paramref name="documentTitle"/> from the host before the
+        /// phases run.
+        /// </summary>
+        private static string PreflightAndRun(UIApplication app, QueuedCommand queuedCommand,
+            ref bool handlerRan, ref string? documentTitle, out IBridgeCommand? handler)
+        {
+            documentTitle = app.ActiveUIDocument?.Document?.Title;
+
+            if (!_handlers.TryGetValue(queuedCommand.Command, out var resolved))
+            {
+                handler = null;
+                var suggestions = CommandSuggestor.SuggestCloseNames(
+                    queuedCommand.Command,
+                    GetAllHandlers().Select(h => h.CommandName));
+                var message = $"Unknown command: {queuedCommand.Command}";
+                if (suggestions.Count > 0)
+                    message += $". Did you mean: {string.Join(", ", suggestions)}?";
+                return Refused(queuedCommand, message, "unknown_command").ToJson();
+            }
+            handler = resolved;
+
+            var validation = ParamValidator.Validate(handler.Parameters, queuedCommand.Parameters);
+            if (!validation.Ok)
+            {
+                CliLogger.Warn("parameters_refused",
+                    ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command),
+                    ("error", validation.Error ?? string.Empty));
+                return Refused(queuedCommand, validation.Error!, "invalid_parameter").ToJson();
+            }
+            queuedCommand.Parameters = validation.Parameters;
+
+            if (queuedCommand.DryRun && !handler.SupportsDryRun)
+                return Refused(queuedCommand,
+                    $"Command '{queuedCommand.Command}' does not support --dry-run", "unsupported_dry_run").ToJson();
+
+            var units = UnitsContext.Prepare(app, queuedCommand);
+            if (units.ErrorJson is not null)
+                return units.ErrorJson;
+            UnitsContext.ApplyInputs(queuedCommand, units, handler.Parameters);
+
+            var active = app.ActiveUIDocument?.Document;
+            if ((handler as IDocumentRequirement)?.RequiresDocument == true && active is null)
+                return Refused(queuedCommand, "No active document.", "no_document").ToJson();
+
+            if (!queuedCommand.ExpectsDocument(active?.Title, active?.PathName))
+            {
+                CliLogger.Warn("document_mismatch", ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command),
+                    ("expected", queuedCommand.ExpectedDocument!), ("actual_title", active?.Title ?? string.Empty));
+                return CommandResponse.DocumentMismatched(queuedCommand.TaskId, queuedCommand.ExpectedDocument!,
+                    active?.Title, active?.PathName).ToJson();
+            }
+
+            if (CliBridgeConfigLoader.Config.RequireExpectedDocument
+                && string.IsNullOrEmpty(queuedCommand.ExpectedDocument)
+                && handler is not IReadOnlyCommand
+                && handler is not IDocumentEstablishingCommand)
+            {
+                CliLogger.Warn("document_unconfirmed",
+                    ("task_id", queuedCommand.TaskId), ("command", queuedCommand.Command));
+                return Refused(queuedCommand,
+                    $"Command '{queuedCommand.Command}' modifies the document but the request named no expected_document. " +
+                    "Pass --expect-document <title or path> from document_info, or set require_expected_document to false.",
+                    "document_unconfirmed").ToJson();
+            }
+
+            if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
+                return Refused(queuedCommand,
+                    $"Command '{queuedCommand.Command}' is blocked: the bridge is in read-only mode.", "read_only").ToJson();
+
+            if (handler is IDestructiveCommand destructive && !queuedCommand.DryRun && destructive.IsDestructive(queuedCommand))
+                return AuthorizeDestructive(app, queuedCommand, handler, active, ref handlerRan);
+
+            handlerRan = true;
+            return handler.Handle(app, queuedCommand);
+        }
+
+        /// <summary>
+        /// The one refusal shape of the pre-flight phases: outcome
+        /// not_started on the body, a machine-readable error code, and the
+        /// message. The finalizer stamps the units echo.
+        /// </summary>
+        private static CommandResponse Refused(QueuedCommand queuedCommand, string message, string errorCode)
+        {
+            var response = CommandResponse.Error(queuedCommand.TaskId, message);
+            response.Outcome = CommandResponse.OutcomeNotStarted;
+            response.ErrorCode = errorCode;
+            return response;
         }
 
         /// <summary>
@@ -291,6 +338,10 @@ namespace RevitCliBridge
                 return Refused(
                     $"Command '{command}' was allowed for the document that was active when the decision was raised, and the active document changed while the decision was pending.",
                     "document_mismatch");
+            if (CliBridgeConfigLoader.Config.ReadOnly && handler is not IReadOnlyCommand)
+                return Refused(
+                    $"Command '{command}' is blocked: the bridge entered read-only mode while the decision was pending.",
+                    "read_only");
 
             handlerRan = true;
             return handler.Handle(app, queuedCommand);
@@ -305,13 +356,15 @@ namespace RevitCliBridge
                 bool hasRollbackFailures = capture.RollbackFailures.Count > 0;
                 bool threw = failure is not null;
                 bool rolledBack = hasRollbackFailures && !queuedCommand.DryRun;
-                bool answeredError = handlerRan && !threw && !rolledBack && finalized.IsError;
-                if (!threw && !rolledBack && !answeredError && capture.Warnings.Count == 0
+                bool refused = !threw && !rolledBack && finalized.Outcome == CommandResponse.OutcomeNotStarted;
+                bool answeredError = handlerRan && !threw && !rolledBack && !refused && finalized.IsError;
+                if (!threw && !rolledBack && !answeredError && !refused && capture.Warnings.Count == 0
                     && !hasResolvedErrors && !hasRollbackFailures)
                     return;
 
-                FailureOutcome outcome = FailureOutcomeExtensions.Classify(threw, rolledBack, answeredError,
-                    queuedCommand.DryRun);
+                FailureOutcome outcome = refused
+                    ? FailureOutcome.Refused
+                    : FailureOutcomeExtensions.Classify(threw, rolledBack, answeredError, queuedCommand.DryRun);
                 List<string> warnings;
                 List<string> resolvedFailures;
                 if (outcome == FailureOutcome.Failed)
@@ -341,9 +394,13 @@ namespace RevitCliBridge
                     error = failure is not null
                         ? $"{failure.GetType().FullName}: {failure.Message}"
                         : finalized.Message;
-                    if (string.IsNullOrEmpty(error))
-                        error = "Command answered with an error.";
                 }
+                else if (outcome == FailureOutcome.Refused)
+                {
+                    error = finalized.Message ?? "Command was refused.";
+                }
+                if (string.IsNullOrEmpty(error) && outcome == FailureOutcome.Failed)
+                    error = "Command answered with an error.";
                 FailureJournal.Default.Append(FailureRecord.Capture(DateTimeOffset.Now, outcome,
                     queuedCommand.TaskId, queuedCommand.RequestId, queuedCommand.Command,
                     CliBridgeConfigLoader.Config.RollbackOnFailures ? "rollback" : "suppress",

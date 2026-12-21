@@ -19,6 +19,17 @@ namespace RevitCliBridge
     {
         IReadOnlyDictionary<string, string> ResponseFieldKinds { get; }
     }
+
+    /// <summary>
+    /// Whether a handler cannot run without an active document, read by
+    /// <see cref="CommandRouter.Execute"/>'s document phase without a
+    /// reference to the Handlers module.
+    /// <see cref="Handlers.BridgeCommandBase"/> implements it.
+    /// </summary>
+    internal interface IDocumentRequirement
+    {
+        bool RequiresDocument { get; }
+    }
     /// <summary>
     /// The one exit of <see cref="CommandRouter.Execute"/>. Stamps, in order,
     /// the rollback rebuild of warning_policy=rollback (in place, keeping

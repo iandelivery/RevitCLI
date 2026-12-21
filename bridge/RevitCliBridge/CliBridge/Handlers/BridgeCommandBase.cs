@@ -4,7 +4,6 @@ using RevitCliBridge.Abstractions;
 using RevitCliBridge.HandlerSupport;
 using System;
 using System.Collections.Generic;
-using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers
 {
@@ -14,7 +13,7 @@ namespace RevitCliBridge.Handlers
     /// Provides safe defaults for <see cref="IBridgeCommand"/> metadata properties
     /// so existing handlers remain compatible without changes.
     /// </summary>
-    public abstract class BridgeCommandBase : IBridgeCommand, IResponseFieldKinds
+    public abstract class BridgeCommandBase : IBridgeCommand, IResponseFieldKinds, IDocumentRequirement
     {
         public abstract string CommandName { get; }
 
@@ -73,25 +72,18 @@ namespace RevitCliBridge.Handlers
         private static readonly IReadOnlyDictionary<string, string> EmptyFieldKinds =
             new Dictionary<string, string>();
 
+        /// <summary>
+        /// Whether the command cannot run without an active document. The
+        /// router refuses with "No active document." in its document phase
+        /// before the destructive gate asks anyone.
+        /// </summary>
+        public virtual bool RequiresDocument => false;
+
         public string Handle(object uiApplication, QueuedCommand cmd)
         {
             if (uiApplication is not UIApplication app)
                 return CommandResponse.Error(cmd.TaskId,
                     $"Invalid UIApplication parameter: expected UIApplication, got {(uiApplication == null ? "null" : uiApplication.GetType().Name)}").ToJson();
-
-            if (cmd.DryRun && !SupportsDryRun)
-                return CommandResponse.Error(cmd.TaskId,
-                    $"Command '{CommandName}' does not support --dry-run").ToJson();
-
-            var units = UnitsContext.Prepare(app, cmd);
-            if (units.ErrorJson is not null)
-                return units.ErrorJson;
-
-            UnitsContext.ApplyInputs(cmd, units, Parameters);
-
-            var typeError = ParamConverter.FirstUnconvertible(Parameters, cmd.Parameters as Dictionary<string, object>);
-            if (typeError is not null)
-                return CommandResponse.Error(cmd.TaskId, typeError).ToJson();
 
             return Execute(app, cmd);
         }
@@ -131,18 +123,19 @@ namespace RevitCliBridge.Handlers
 
     /// <summary>
     /// Base class for command handlers that require an active document.
-    /// Provides document null-check and parameter parsing boilerplate.
+    /// Parameter parsing boilerplate; the document check itself runs in the
+    /// router's document phase, so a document-dependent refusal is
+    /// not_started and never reaches a person.
     /// </summary>
     public abstract class DocumentCommandBase : BridgeCommandBase
     {
+        public override bool RequiresDocument => true;
+
         protected sealed override string Execute(UIApplication app, QueuedCommand cmd)
         {
             var doc = app.ActiveUIDocument?.Document;
-            if (doc is null)
-                return CommandResponse.Error(cmd.TaskId, "No active document.").ToJson();
-
             var parameters = cmd.Parameters as Dictionary<string, object> ?? new Dictionary<string, object>();
-            return Execute(app, doc, parameters, cmd);
+            return Execute(app, doc!, parameters, cmd);
         }
 
         protected abstract string Execute(UIApplication app, Document doc, Dictionary<string, object> parameters, QueuedCommand cmd);

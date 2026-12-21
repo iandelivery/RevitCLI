@@ -177,12 +177,15 @@ The keys appear in this order. The outcome is the first of these rules that
 holds. A command that threw is `failed`. A command that is not a dry run
 and whose transaction the `rollback` policy rolled back is `rolled_back`. A
 command whose handler answered with an error is `failed`, which is how a
-script that throws inside `execute_raw` is journaled. A dry run is
-`dry_run`. Every other journaled command is `committed`. A rollback
-therefore outranks a handler's own error, and an error outranks a dry run.
-A refusal before the handler runs, such as a document mismatch, and a
-command blocked in read-only mode leave no record. Neither does a command
-that produced no error, warning, resolved failure or rollback.
+script that throws inside `execute_raw` is journaled. A command refused
+before the handler ran, one that answers `outcome: not_started`, is
+`refused`: an invalid parameter, a units error, a document mismatch, a
+read-only block, a declined or expired destructive decision and a view
+refusal all journal `refused`. A dry run is `dry_run`. Every other
+journaled command is `committed`. A rollback therefore outranks a handler's
+own error, an error outranks a dry run, and a refusal journals before any
+of them. A command that produced no error, warning, resolved failure or
+rollback leaves no record.
 
 The bridge appends each record as one line to
 `%LOCALAPPDATA%\revit-cli\failures\yyyy-MM-dd.jsonl`. The file name is the
@@ -635,12 +638,17 @@ The unredacted text is kept in the bridge log under `command_failed`.
 
 A refusal the bridge made before the handler ran carries `outcome:
 "not_started"` and, when a client needs to tell refusals apart, an
-`error_code`: `declined_by_human` when a person declined the command's
+`error_code`. The pre-flight phases answer `unknown_command`,
+`invalid_parameter`, `unsupported_dry_run`, `invalid_units`, `no_document`,
+`document_unconfirmed` and `read_only`; the destructive gate answers
+`declined_by_human` when a person declined the command's
 destructive decision, `decision_expired` when nobody answered in time,
 `document_mismatch` when the document changed under a grant or the
 request's `document_fingerprint` named another document, and
 `host_waiting_for_user` for the 409 of a write sent while a person is
-needed. The task's `result` carries the same fields.
+needed. A document mismatch report and a view refusal carry
+`document_mismatch` and `view_rejected`. The task's `result` carries the
+same fields.
 
 A success whose transaction had errors the failure preprocessor resolved
 carries `resolved_failures`, the resolved descriptions, and a message suffix
