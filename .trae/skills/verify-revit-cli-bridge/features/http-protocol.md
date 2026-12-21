@@ -11,10 +11,15 @@
   bridge_instance_id}` (`CliHttpServer.cs:1164-1172`),
   `GET /api/auth/status` `{auth_enabled,scheme:"Bearer",message}`
   (handler `CliHttpServer.cs:1299-1313`) — all
-  answer 200 **without** a Bearer header.
+  answer 200 **without** a Bearer header (live 2026-12-20:
+  `GET /api/health` with no Authorization header → 200, the body
+  carrying `read_only`, `host`, `pending_decisions` and `decision`).
 - Protected surface — every other `/api/*` route (including
   `/api/health/` with a trailing slash) returns 401 +
-  `WWW-Authenticate: Bearer` + `{error,auth_enabled}` without a valid key.
+  `WWW-Authenticate: Bearer` + `{error,auth_enabled}` without a valid key
+  (live 2026-12-20: `GET /api/catalog` with no key → 401 +
+  `WWW-Authenticate: Bearer` + `{"error":"Unauthorized. Provide
+  'Authorization: Bearer <api_key>' header.","auth_enabled":true}`).
   The scheme prefix is optional and case-insensitive: `Bearer <key>`,
   `bearer <key>` and the bare key all pass; a case-flipped key is 401.
   One u5 carve-out: `POST /api/decisions/{id}/decide` also accepts a
@@ -32,13 +37,18 @@
 - Schema + ETag — `GET /api/commands` and `/api/catalog` share one ETag
   (`"{bridgeVersion}:{count}:{hash}"`, so a commands ETag 304s the
   catalog); `/api/commands/{name}` carries `"{bridgeVersion}:{hash}"`.
-  A matching `If-None-Match` gets 304 with an empty body; a 404 has no
-  ETag. The hash covers command definitions only — a `raw-mode` flip of
-  `features.execute_raw` leaves the ETag unchanged, so a 304-cached
-  client never learns the gate moved.
+  A matching `If-None-Match` gets 304 with an empty body (live
+  2026-12-20: `GET /api/commands` with `If-None-Match:
+  "2019.3.1:112:0-ypbDVF…"` → 304, the same `ETag` echoed, no body); a
+  404 has no ETag. The hash covers command definitions only — a
+  `raw-mode` flip of `features.execute_raw` leaves the ETag unchanged,
+  so a 304-cached client never learns the gate moved.
 - 404s — unknown `/api/task/{id}` (with retention hint), unknown
-  `/api/commands/{name}`, unknown path `{error:"Not found"}` (with a key,
-  or any non-`/api` path), and a method mismatch such as
+  `/api/commands/{name}` (live 2026-12-20: `GET /api/commands/nope` →
+  404 `{"error":"Command 'nope' not found."}`), unknown path
+  `{error:"Not found"}` (with a key, or any non-`/api` path; live
+  2026-12-20: `GET /api/no-such-route` with a key → 404
+  `{"error":"Not found"}`), and a method mismatch such as
   `POST /api/commands` (404 `{"error":"Not found"}`, never 405).
 - 400 / 413 — `POST /api/execute` with `{}` → 400
   `{task_id:"unknown",status:"error",message:"Invalid request: missing
@@ -64,10 +74,30 @@
   body's `task_id` answered 404). Three u5 refusals join them: a
   `dialog_answers` map with an unknown button answers 400 (button table
   `DialogButtonTable.cs:79-87`; `CliHttpServer.cs:394-400`,
-  `SseExecuteHandler.cs:79-85`), a `document_fingerprint` that
-  mismatches the active document answers 400 (message
-  `RevitCommandInput.cs:113-116`; `CliHttpServer.cs:402-408`,
-  `SseExecuteHandler.cs:87-93`), and while a decision is pending a
+  `SseExecuteHandler.cs:79-85`), a MALFORMED `document_fingerprint`
+  answers 400 `Invalid request: 'document_fingerprint' must be the
+  sha256 of the document's title and path, 64 lowercase hex
+  characters.` (message `RevitCommandInput.cs:113-116`;
+  `CliHttpServer.cs:402-408`, `SseExecuteHandler.cs:87-93`; live
+  2026-12-20: `ping` with `"document_fingerprint":"abc"` → status 400,
+  body `{task_id:"86c43a56-…",status:"error",message:"Invalid request:
+  'document_fingerprint' must be the sha256 of the document's title and
+  path, 64 lowercase hex characters."}`) — a WELL-FORMED fingerprint
+  that names another document than the active one is NOT a 400: the
+  transport only checks the format, so a non-destructive command such as
+  ping ignores it and answers 200 success (live 2026-12-20: `ping` with
+  `"0d0364ac3f78b702f2ea1051686d95826bd25c0b3c294e754e9eb92def0ce45f"` →
+  status 200, `{"task_id":"6399d167-…","status":"success",
+  "message":"pong","data":{"revit_version":"2019","message":"pong"},
+  "units":{"length":"mm","area":"m2","volume":"m3","angle":"deg"}}`), and
+  only the destructive gate compares it, refusing as an ordinary failed
+  task with `error_code:"document_mismatch"`, outcome `not_started`,
+  message "Command '<name>' is destructive and its document_fingerprint
+  names another document than the active one. Read document_info again;
+  a grant is bound to the document it was given for.", before a person
+  is asked (`CommandRouter.cs:266-270`, source-read; the
+  `expected_document` title/path check is the separate key at
+  `:148-155`) — and while a decision is pending a
   non-read-only, non-dry-run execute answers 409 `RefusedWhileWaiting`
   (`CliHttpServer.cs:410-415`, the body built by `WaitingRefusal`
   `:630-648`; `SseExecuteHandler.cs:95-100`) with
@@ -98,7 +128,29 @@
   those ranges is a handler error, not a 400: the sync JSON path answers
   500 with the error JSON plus the `units` echo, SSE ends in `event:
   failed` on HTTP 200, `async:true` answers 200 pending and the task
-  later reads `failed`, and the client exits 4. `/api/metrics` books it
+  later reads `failed`, and the client exits 4 (live 2026-12-20 on the
+  client's SSE pipe: `limit` 0 → `Parameter 'limit' must be an integer
+  from 1 to 5000. Got '0'.` with `"units":{"area":"ft2",...}` echoed).
+  A value of the wrong TYPE (PR #361) splits by caller: the typed client
+  never sends it — `get_views --limit abc` prints `Error: --limit must
+  be an integer` and `Usage: get_views [--type <string>] ...`, exit 1,
+  no request (`dynamic.go:96-102`, after the required checks and before
+  `send` at `:113`) — while raw
+  `{"command":"get_views","parameters":{"limit":"abc"}}` reaches the
+  bridge's type gate, which answers before the handler body runs
+  (`BridgeCommandBase.cs:92-94`; `must be an integer.`, `must be a
+  number.` or `must be a boolean.` by declared type): sync status
+  error, HTTP 500, body
+  `{"task_id":"214a0923-224e-43fd-8ce4-ba3a259e12be","status":"error",
+  "message":"Parameter 'limit' must be an integer."}`, SSE `failed`;
+  the same raw body through the client (`raw -j`, the SSE pipe) exits 4
+  with that message and NO `units` key even though the request carried
+  `"units":{"area":"ft2"}` (likewise create_wall `level_id:"abc"` →
+  `Parameter 'level_id' must be an integer.`, no `units` key), because
+  the gate returns before `UnitsContext.Finish`
+  (`BridgeCommandBase.cs:97`). Product gap, recorded and not fixed
+  (issue #362); live 2026-12-20 for all of the above. `/api/metrics`
+  books it
   under `total_commands` AND `total_errors` (plus
   `by_command.<name>.errors`) since PR #290 (live 2026-12-14: two range
   errors moved total_errors 1 to 3 and get_views.errors to 2; before
@@ -123,8 +175,11 @@
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,
   avg_duration_ms,active_tasks,by_command{<name>:{count,errors,
   avg_duration_ms}}}`, `/api/documents`
-  `{documents[{title,path,is_active}],active_path}`, `/api/llms.txt`
-  plain text (Bearer, like every non-probe route), `/api/catalog`
+  `{documents[{title,path,is_active}],active_path}` (live 2026-12-20:
+  200, one `is_active:true` row, `active_path` set), `/api/llms.txt`
+  plain text (Bearer, like every non-probe route; live 2026-12-20: 200
+  `text/plain; charset=utf-8`, first line `# Revit CLI Bridge - API
+  Reference`, the `## BuiltIn Categories` table filled), `/api/catalog`
   `{catalog_version,command_count,commands[]}`,
   `/api/commands` `{version:"2.0.0",server_info{bridge_version,port,
   features{dry_run,execute_raw}},commands[]}` — `version` here is the
@@ -323,7 +378,9 @@ $A = @("-H","Authorization: Bearer $key")
   http://localhost:<port> commands` and `schema <name>` print from that
   cache at ANY age (exit 0, identical output; live 2026-12-13 with the
   file backdated two hours. The 30 min TTL only skips the network while
-  the bridge is up, `fetcher.go:129-131`, `cache.go:85-98`); the same calls through
+  the bridge is up, `fetcher.go:109-113`, `cache.go:63-70`; a failed
+  fetch reads the stale file instead, `fetcher.go:129-131`,
+  `cache.go:85-98`); the same calls through
   `http://127.0.0.1:<port>` miss that cache and exit 1 `Cannot fetch
   command schema from bridge.` (live 2026-12-10).
 - A failed live fetch (a rejected key, a stopped bridge) takes the same

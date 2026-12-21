@@ -329,7 +329,30 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > Every feature file was re-read from source; all 9 existing features
 > were re-driven live on a disposable Revit 2019 and the new
 > decisions-and-holds surface was driven live too, in the 2026-12-19
-> pass.
+> pass; maintained 2026-12-20 against main `b599d12` (PRs #358-#361:
+> the #246 `doc_sync` compact/save_local_before implementation, the
+> #247 undeclared-read sweep, the #248 parameter type gate on both
+> sides and the #249 create_dimensions duplicate-id check; all 10
+> features re-read from source and re-driven live on a disposable Revit
+> 2019.3.1.0 against the deployed build 2019.3.1.0 whose DLL hash
+> matched the fresh main build, 1100 unit + 18 arch tests green. Doc
+> fixes — the PR #361 type gate: a typed `--limit 5o0` is a client exit
+> 1 with no request, the raw twin `Parameter 'limit' must be an
+> integer.` carries no units echo (issue #362), the gate sits inside
+> `handler.Handle` so its error IS journaled `failed`, and a raw
+> destructive command with a bad value asks the human FIRST, then ends
+> `unknown` (issue #363); `doc_sync` reads compact and
+> save_local_before; `undo` reads only `count`; `--timeout 0` is a
+> client exit 1 and the bridge 400 is raw-only; only a malformed
+> fingerprint is a 400; `export_range`, `shadow_file_type` and
+> `view_name` are declared; `zoom_to_fit` ignores `view_id`;
+> `execute_raw` is destructive outside dry-run; `notify_command`
+> defaults to ""; the create_dimensions duplicate-id and same-point
+> texts; the client `failures` pre-validation; refreshed line refs. Not
+> re-driven: the spot-elevation happy path (every probe refused "not
+> visible in view" or "No face ... was hit"; the refusal ladder was
+> proven, the happy path stands on earlier live dates). New product
+> gaps filed as issues #362 and #363, none fixed here.)
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -382,6 +405,11 @@ any HTTP caller.
   can turn a success into exit 4 `Rolled back by warning_policy=rollback:
   N warning(s): <texts>` (auth-and-config.md). `command_executed` logs
   `warnings`, `resolved_errors` and `rollback_failures` with their texts.
+  The PR #361 parameter type gate runs INSIDE `handler.Handle`
+  (`BridgeCommandBase.cs:92-94`, after `UnitsContext.ApplyInputs`), i.e.
+  after the destructive decision: a raw destructive command with an
+  unconvertible value asks the person first and then fails with outcome
+  `unknown` (issue #363); the typed client exits 1 before sending.
 - **SSE frames**: `accepted {task_id,status,command,queue_position}` →
   `progress {task_id,progress,message}` (0 at start; a resumed task says
   "Execution resumed") → `heartbeat` every 15 s whose payload is the
@@ -416,7 +444,10 @@ any HTTP caller.
   four kinds — success AND error. No echo on the pre-handler paths (a
   `units` parse failure, `"project"` without a document, an unknown
   command, a document mismatch, the read-only block) nor when an
-  exception escapes a handler. Schema `unit_kind`
+  exception escapes a handler, nor — a product gap, issue #362 — on the
+  PR #361 type-gate error and the units-prepare error, which return
+  before `UnitsContext.Finish` (`BridgeCommandBase.cs:86-94`). Schema
+  `unit_kind`
   declares inputs; `ResponseFieldKinds` rewrites output fields.
   `get_units` answers document-less with `project: null`.
 - **Paging** (PRs #231/#232, #254-#257, #260): 23 commands derive from
@@ -428,7 +459,10 @@ any HTTP caller.
   `Query` command leaves the base only through
   `PagedHandlerTests.UnpagedQueryCommands`. A value outside
   those ranges is a status `error` response (client exit 4, raw sync
-  500). A page heavier than `max_page_size_bytes` (4 MiB default, a
+  500) that keeps the units echo; a NON-INTEGER is stopped by the typed
+  client with exit 1 and reaches the bridge only raw (`Parameter
+  'limit' must be an integer.`, no units echo, issue #362). A page
+  heavier than `max_page_size_bytes` (4 MiB default, a
   config key in no shipped template) is cut after the last row that
   fits, keeps at least one row, and answers `has_more:true`; the budget
   weighs internal-unit rows before the units rewrite.
@@ -482,7 +516,9 @@ New-Item -ItemType Directory -Force -Path $EV,$SCRATCH | Out-Null
 # 1. Build 2019 (stamps {year}.{maj}.{min}.{patch} from the latest tag).
 & "$REPO\bridge\build.ps1" -Versions 2019
 
-# 2. C# suite (pure logic; net48 host on Windows).
+# 2. C# suite (pure logic; net48 host on Windows). NEVER add --no-build:
+#    a stale test DLL ran 1072 tests with 1 failure on 2026-12-20 where a
+#    fresh build ran 1100 green.
 dotnet test "$REPO\bridge\RevitCliBridge.Tests\RevitCliBridge.Tests.csproj" `
     --logger "trx;LogFileName=tests.trx" --results-directory "$EV"
 
@@ -609,23 +645,35 @@ do not: `create_filled_region --loops` (typed `0,0,0` or a JSON string,
 both exit 4 `'loops' must be an array of loops.`) and batch `operations`
 (`Type = "object"`, no unit kind) still need `raw -j`. Flat array flags
 (`--element_ids`, `--view_ids`, `--points`) coerce a comma list
-(`dynamic.go:296-323`), so `--view_ids 8157` works typed. The client binds
+(`dynamic.go:309-368`), so `--view_ids 8157` works typed. The client binds
 long names, dash-rewritten names, AND schema `ShortFlag`s
-(`dynamic.go:190-195`), so `-ids` on `set_section_box` works; the long
+(`dynamic.go:126-133`, `:202-203`), so `-ids` on `set_section_box`
+works; the long
 `--element_ids` form is still the safest habit. Beware the plan-view cut
 plane: spot-dimension guards reject elements above it ("not visible in
 view"), and perspective 3D views (Kitchen, From Yard) refuse section
 boxes ("Perspective views do not support section boxes.") — use `{3D}`
 (id 960621 in rac_basic).
-Since PR #168 the client stops three mistakes BEFORE any /api/execute
-call (it still fetches the command schema first, `main.go:297-301`),
+Since PR #168 the client stops four mistakes BEFORE any /api/execute
+call (it still fetches the command schema first, `main.go:494-499`),
 exit 1, no `command_executed` log line: an unknown flag (`Error: unknown
 parameter '--widht' for 'create_text_note'`, `Known parameters: ...`, a
 `Commands accepting '<param>': ...` line when another command declares
-it, `Usage: ...`), a missing required parameter (`Error: --text is
-required`), and `--dry-run` on a command that does not support it
+it, `Usage: revit-cli ...`), a missing required parameter (`Error:
+--text is
+required`), a typed value the schema type cannot parse — since PR #361
+(`dynamic.go:96-102`, after the required check and before the dry-run
+check: `Error: --level_id must be an integer`, `Error: --height must be
+a number`, `Error: --is_template must be a boolean` — the first two
+live 2026-12-20, the bool form source-read — then `Usage: create_wall
+...` with no `revit-cli` prefix; array flags are NOT gated: a bad item
+draws `Warning: cannot parse "abc" as int, skipping` and the command
+is sent without it, live 2026-12-20), and `--dry-run` on a command
+that does not support it
 (`Error: command 'undo' does not support --dry-run`). The bridge's own
-texts for the last two are reachable only through `raw -j`.
+texts for the required, type and dry-run mistakes are reachable only
+through `raw -j`; the bridge's type error carries no units echo
+(issue #362).
 PowerShell trap: a BARE comma list in an argument position reaches the
 exe as ONE space-joined token — `--element_ids 195169,195239` arrives as
 `'195169 195239'`, the client warns `cannot parse "195169 195239" as int,
@@ -649,10 +697,18 @@ directory while a drive is recording — the counter reads that directory.
 Paging (PRs #231/#232, #254-#257 and #260, live 2026-12-13). All 23
 paged commands answer `{count,total_count,offset,limit,has_more,<items>}`.
 `--limit 1` on `get_levels` gives count 1, total_count 6, has_more
-true. `--limit 0`, `--limit 5001`, `--limit 5o0` and `--offset -1` exit
-4 with `Parameter 'limit' must be an integer from 1 to 5000. Got '…'.`
-or `Parameter 'offset' must be an integer of 0 or more. Got '-1'.`, and
-the units echo survives. The cut needs a config key set before launch:
+true. `--limit 0`, `--limit 5001` and `--offset -1` exit 4 with
+`Parameter 'limit' must be an integer from 1 to 5000. Got '…'.` or
+`Parameter 'offset' must be an integer of 0 or more. Got '-1'.`, and
+the units echo survives (live 2026-12-20: `--units area=ft2 get_views
+--limit 0` answers exit 4 with `units.area ft2`). A NON-INTEGER such as
+`--limit 5o0` no longer reaches the bridge: since PR #361 the client
+stops it with exit 1 `Error: --limit must be an integer` plus a
+`Usage: get_views …` line and sends nothing (live 2026-12-20); the
+bridge twin `Parameter 'limit' must be an integer.` is raw-only
+(`raw -j '{"command":"get_views","parameters":{"limit":"abc"}}'`, exit
+4) and carries NO units key (issue #362). The cut needs a config key
+set before launch:
 with `max_page_size_bytes` 2400 on golden_nugget, `get_views --limit
 100` gave 22 of 426 and `--offset 22` the next 23. `get_sheet_viewports
 --sheet_id 959510 --limit 2` gives count 2 of total_count 5, and

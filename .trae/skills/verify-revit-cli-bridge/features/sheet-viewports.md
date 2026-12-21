@@ -18,7 +18,17 @@
   with no data, client exit 4: `Parameter 'limit' must be an integer
   from 1 to 5000. Got '0'.` (live 2026-12-13, `--limit 0`) or
   `Parameter 'offset' must be an integer of 0 or more. Got '-1'.` (not
-  driven). A page whose rows weigh more than `max_page_size_bytes`
+  driven on a sheet command; live 2026-12-20 on `get_levels --offset
+  -1`, the same builder, exit 4 WITH the units echo). Since PR #361 a
+  NON-INTEGER never reaches that check typed:
+  `get_sheet_viewports --sheet_id 382617 --limit abc` exits 1 at the
+  client, `Error: --limit must be an integer` plus `Usage:
+  get_sheet_viewports --sheet_id <int> [--limit <int>] [--offset
+  <int>]`, nothing sent (live 2026-12-20); the raw twin (`limit "abc"`
+  in a `raw -j` body) is the bridge's exit 4 `Parameter 'limit' must be
+  an integer.` with NO `units` echo — live 2026-12-20 on `get_views`,
+  the shared `BridgeCommandBase.cs:92-94` gate (product gap, issue
+  #362). A page whose rows weigh more than `max_page_size_bytes`
   (4 MiB default) is cut and answers has_more true.
   `get_views [--type --template --is_template]` (id,
   name, view_type, is_template, template_id — includes
@@ -63,7 +73,10 @@
   pairs.` is appended (live 2026-12-14: `check_sheet_bounds --sheet_id
   382617 --limit 1` answers `1 of 3 viewports cross the title block
   drawable area. Page shows 1 of 3 viewports.` with out_of_bounds_count
-  1; `--limit 1` on a full page carries no note).
+  1; `--limit 1` on a full page carries no note; live 2026-12-20 on a
+  fresh A102 with two viewports, `--limit 1` answers `All 2 viewports
+  sit inside the title block drawable area. Page shows 1 of 2
+  viewports.` with all_in_bounds true and out_of_bounds_count 0).
 - Place — `place_on_sheet --sheet_id --views '[{view_id, x?, y?}]'`
   (nested object array; x/y default to `sheet.Origin`
   (`PlaceOnSheetHandler.cs:91-93`), both-or-neither;
@@ -159,7 +172,12 @@
   listing the candidates (`:217-222`). A negative `--margin*` exits 4
   `margin must be nonnegative.` (`CheckSheetBoundsHandler.cs:161-162`,
   live 2026-12-17), and a title block with a null bounding box exits 4
-  (`:168-171`, source-read).
+  (`:168-171`, source-read). A non-numeric raw `margin "abc"` is
+  stopped before the handler: exit 4 `Parameter 'margin' must be a
+  number.` with NO `units` echo (product gap, issue #362; live
+  2026-12-20), and typed `--margin abc` never leaves the client (exit 1
+  `Error: --margin must be a number`, PR #361, source-read
+  `dynamic.go:96-102`).
 - Move — `move_viewport --moves '[{viewport_id, x, y}]'` (nested array,
   unit_kind length, x/y required) → `{count,moved[{viewport_id,x,y}]}`.
   Under `--dry-run` the move is rolled back AND the echoed `moved[]`
@@ -186,8 +204,9 @@
   the re-query; the real run lands exactly and the negated delta
   restores (227.374, 400.678). Errors name the per-command fields
   (`'offsets' item 0 is missing 'dx' or 'dy'.` while move still asks
-  for 'x' or 'y'), and a foreign id exits 4 `Element with ID N is not
-  a viewport.`
+  for 'x' or 'y' — live 2026-12-20: `offset_viewport` with `x`/`y`
+  exits 4 with exactly that text and keeps the units echo), and a
+  foreign id exits 4 `Element with ID N is not a viewport.`
 - Remove — `remove_view_from_sheet --sheet_id --view_ids <int[]>` →
   `{sheet_id,removed_count,results[{view_id,viewport_id,removed,reason?}]}`.
   Removing a view that is not on the sheet is **exit 0** with
@@ -232,8 +251,16 @@ objects.` `raw -j` remains the alternative. In a pwsh script, inline
 JSON with `\"` reaches the exe with literal backslashes (400); write the
 JSON to a file with `-f` formatting and pass `(Get-Content $file -Raw)`
 as ONE token. `--view_ids` is an `int[]` that the client coerces from a
-comma list (`dynamic.go:296-306`), so typed remove works too (live
-2026-12-06): `remove_view_from_sheet --sheet_id 382617 --view_ids 8157`.
+comma list (`client\internal\client\discovery\dynamic.go:326-336`), so
+typed remove works too (live 2026-12-06):
+`remove_view_from_sheet --sheet_id 382617 --view_ids 8157`. A token
+that is not an int is DROPPED with a warning, not refused — the PR #361
+typed gate covers only int/double/bool (`dynamic.go:228-239`): live
+2026-12-20, `remove_view_from_sheet --sheet_id 382617 --view_ids
+312,abc` prints `Warning: cannot parse "abc" as int, skipping`, sends
+`[312]` and exits 0 with `Removed 0 views from sheet A102. The views
+stay in the project.` and `reason:"View 312 is not placed on sheet
+A102."`.
 
 ```powershell
 Run "sheets" ($U + @("get_sheets"))          # rac sample: 6 sheets; A102 -> 382617, holds Level 1 (312) + Level 2
@@ -300,6 +327,22 @@ Run "remove" ($U + @("raw","-j",(Get-Content "$SCRATCH\rm.json" -Raw)))   # remo
 Run "viewports4" ($U + @("get_sheet_viewports","--sheet_id","382617"))    # count back to 2
 Run "remove-again" ($U + @("raw","-j",(Get-Content "$SCRATCH\rm.json" -Raw)))
 # exit 0; removed_count 0; results[0].reason "View 8157 is not placed on sheet A102."
+
+# the same journey live 2026-12-20 (fresh copy; A102 = 382617 holds Level 1 (312,
+# viewport 382629) + Level 2 (245424, viewport 958041); view 1093211 "v-verify" is a 3D view):
+# place_on_sheet --sheet_id 382617 --views '[{"view_id":1093211,"x":100,"y":200}]'
+#   -> "Placed 1 views on sheet A102.", placed[0] {view_id 1093211, viewport_id 1093231,
+#      location_x 100, location_y 200}; get_sheet_viewports shows its center == {100,200}
+# move_viewport --moves '[{"viewport_id":1093231,"x":300,"y":300}]' -> "Moved 1 viewports.",
+#   moved[0] {300,300}
+# offset_viewport --offsets '[{"viewport_id":1093231,"dx":10,"dy":10}]' -> "Offset 1
+#   viewports.", moved[0] {310,310}; get_sheet_viewports --limit 1 --offset 1 reads its
+#   center == {310,310}; the same viewport with x/y instead of dx/dy -> exit 4
+#   "'offsets' item 0 is missing 'dx' or 'dy'." (units echo kept)
+# check_sheet_bounds --sheet_id 382617 --limit 1 (before the place) -> "All 2 viewports sit
+#   inside the title block drawable area. Page shows 1 of 2 viewports."
+# remove_view_from_sheet --sheet_id 382617 --view_ids 1093211 -> "Removed 1 views from
+#   sheet A102. The views stay in the project.", results[0] {removed true, viewport_id 1093231}
 
 # error paths worth one drive each:
 # place an already-placed view (312) -> exit 4, "cannot be placed" message

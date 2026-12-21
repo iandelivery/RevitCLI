@@ -49,12 +49,35 @@
   unknown command while a person is owed answers 409, not the
   unknown-command error — still no echo. Gate order is unchanged: the
   three pre-queue refusals run strictly before units parsing
-  (`BridgeCommandBase.cs:85`). Live 2026-12-19: a raw `get_units` with
+  (`BridgeCommandBase.cs:86`). Live 2026-12-19: a raw `get_units` with
   `units length=yard` AND `dialog_answers {"dlg":"nope"}` answered the
   dialog-answers 400, not the yard error; the same with
   `document_fingerprint "deadbeef"` answered the fingerprint 400; the
   yard error alone kept its no-echo; a handler error under
-  `--units length=ft` kept the four-kind units echo. The rewrite recurses into paged item arrays:
+  `--units length=ft` kept the four-kind units echo. Since PR #361 the
+  echo-less list also holds the parameter type gate: the base answers
+  `CommandResponse.Error` from `ParamConverter.FirstUnconvertible`
+  (`BridgeCommandBase.cs:92-94`) BEFORE `UnitsContext.Finish` at `:97`,
+  and the units-prepare error at `:86-88` is built the same way —
+  neither carries a `units` key. Product gap, recorded and not fixed
+  (issue #362). Live 2026-12-20: raw `get_views` with `limit "abc"` and
+  `units {"area":"ft2"}` exits 4 `Parameter 'limit' must be an
+  integer.` with no units key; `create_wall` with `level_id "abc"`
+  likewise; `create_wall` with units `length "yard"` answers `Unit
+  'yard' is not allowed for kind 'length'. Allowed units: mm, cm, m, ft,
+  in.` with no units key (the `get_units` twin the same). Control:
+  `--units area=ft2 get_views --limit 0` answers `Parameter 'limit' must
+  be an integer from 1 to 5000. Got '0'.` WITH
+  `"units":{"angle":"deg","area":"ft2","length":"mm","volume":"m3"}` —
+  a range error is the handler's and keeps the echo. Typed, the client
+  exits 1 before any request (`Error: --limit must be an integer`), so
+  the gap is reachable only through `raw -j`. The gate sits inside
+  `handler.Handle`, so on a destructive command the human decision is
+  raised FIRST and the task then fails with outcome `unknown`, not
+  `not_started` (live 2026-12-20: raw `delete_element` with
+  `element_id "abc"`, allowed once → `Parameter 'element_id' must be an
+  integer.`) — product gap, recorded and not fixed (issue #363). The
+  rewrite recurses into paged item arrays:
   `get_pipes` (x/y/z/diameter/length), `get_ducts`, `get_cable_trays`
   and `get_cable_tray_types` (source-read), and — since PR #231 —
   `get_rooms` (`area` declared as `UnitKinds.Area`,
@@ -134,6 +157,9 @@ Run "wall-ft" ($U + @("--units","length=ft","create_wall","--start-x","0","--sta
 Run "box-ft"  ($U + @("--units","length=ft","get_element_boxes","--element-ids","<WALL_ID>"))
 # box max_x == 16.404 (request-unit echo both ways); response carries units echo
 # live 2026-12-19: that wall in ft reads max_x 16.404; the same wall re-read in mm reads max_x 4999.939
+# live 2026-12-20: a wall created with --units length=ft and --end-x 10 echoes data.end_x 10,
+# data.height 13.123 under units.length ft; get_element_boxes reads max_x 3048 / max_y 60 /
+# max_z 4000 in mm and max_x 10 / max_y 0.197 / max_z 13.123 under --units length=ft
 Run "undo"    ($U + @("undo"))
 
 # name rewrite keeps units (live 2026-11-26, fixed in PR #123). The client
@@ -157,6 +183,12 @@ Run "err-echo" ($U + @("--units","length=ft","get_element_by_id","--element_id",
 # exit 4 "Element with ID 99999999 not found." WITH "units":{"length":"ft","area":"m2","volume":"m3","angle":"deg"} (live 2026-12-19: units.length ft)
 # ...but the parse failures above and "project" without a document carry NO units key,
 # and neither do an unknown command or a handler exception.
+# ...nor does the PR #361 type gate (product gap, issue #362; live 2026-12-20) — raw only,
+# because typed `--limit abc` exits 1 at the client with "Error: --limit must be an integer":
+Run "type-gate-raw" ($U + @("raw","-j",'{"command":"get_views","parameters":{"limit":"abc"},"units":{"area":"ft2"}}'))
+# exit 4 "Parameter 'limit' must be an integer." with NO units key
+Run "limit0-ft2" ($U + @("--units","area=ft2","get_views","--limit","0"))
+# control: exit 4 "Parameter 'limit' must be an integer from 1 to 5000. Got '0'." WITH "units":{"angle":"deg","area":"ft2","length":"mm","volume":"m3"}
 
 # "project" + get_parameters (live 2026-12-02): --units is a client flag; placed before the name here, but its position does not matter (see Gotchas)
 Run "units-project" ($U + @("--units","project","get_units"))        # echo = resolved project kinds (mm/m2/m3/deg on the samples)
@@ -180,16 +212,16 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
 ## Gotchas
 
 - `--units` is a client flag scanned over the whole argument line
-  (`client\cmd\revit-cli\main.go:72-142`, the `--units` case at
-  131-132), so it works before OR after
+  (`client\cmd\revit-cli\main.go:81-159`, the `--units` case at
+  `:144-145`), so it works before OR after
   the command name (live 2026-12-06: `get_units --units length=ft`
   echoes ft). The client validates only the flag's SHAPE (`--units ft`
   → exit 1 `invalid --units value: ft (expected 'project' or kind=unit,
   e.g. length=ft)`); kind and unit typos reach the bridge and draw the
   vocabulary errors above.
 - A `--units` flag placed after `raw -j` replaces a `units` key inside
-  the JSON (`main.go:260-264` appends it after the raw handler's own
-  extras and the later map wins, `sseclient.go:123-127`; live
+  the JSON (`main.go:286-296` appends it after the raw handler's own
+  extras and the later map wins, `sseclient.go:212-216`; live
   2026-12-13: the JSON said yard, the flag said mm, exit 0 with an mm
   echo). Bad-unit probes must not carry the flag.
 - The page byte budget (`max_page_size_bytes`, 4 MiB default) weighs
@@ -249,9 +281,9 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
   canonical numbers under a `units` map convert twice (1000x for m).
 - Client-side shape checks stop two mistakes before any /api/execute
   call (live 2026-12-10; the schema fetch still runs first,
-  `main.go:297-301`): `--units project --units length=ft ...` exits 1
+  `main.go:494-499`): `--units project --units length=ft ...` exits 1
   `cannot mix 'project' with kind=unit pairs in --units`
-  (`main.go:240-243`),
+  (`main.go:272-275`),
   and a `units` that is some other string reaches the bridge and
   answers exit 4 `'units' must be an object of kind-to-unit pairs or
   the string "project".` (`UnitContracts.cs:201,212`).

@@ -33,6 +33,12 @@ releases before v1.12.0 live on the
   503 and nothing runs. `POST /api/task/{id}/skip` ends a pending task
   as not started and releases its request id, and a write's `receipt`
   names the elements it created, deleted and modified. (#336)
+- **A skip can no longer end a running task.** `POST /api/task/{id}/skip`
+  checked that the task was pending outside the task lock and then ended
+  it through the timeout path, so a task the Revit thread started in
+  between answered 200 and read `timeout` with outcome `unknown` while
+  the command ran. The pending check and the transition are now one step
+  under the lock, and such a request answers 409. (#350)
 - **A client disconnect no longer times out a running task.** The SSE
   execute handler ran a second budget tied to the client's token and read
   the token's cancellation, on any failed frame write, as the deadline:
@@ -116,6 +122,14 @@ releases before v1.12.0 live on the
   blank where a number or a boolean belongs used to read as absent, so fix
   the value. A value that converted before still converts, and an omitted
   parameter keeps its default.
+
+### Request encoding
+
+- **A JSON body without a charset is read as UTF-8.** The bridge read it
+  with the ANSI codepage of its machine, so a Chinese family template
+  path arrived as mojibake and was not found. The client now names
+  `charset=utf-8` on every JSON body, and the bridge honors a charset the
+  Content-Type does name. (#330)
 
 ## v3.1.0 (2026-12-16)
 

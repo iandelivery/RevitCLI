@@ -45,7 +45,11 @@
   stages the binary at `<data-dir>\bin\revit-cli.exe` +
   `revit-cli.version` — never into the agent dirs). `update`/`uninstall`
   on the running exe's own dir only deregister it (manifest + index
-  removed, files kept, `detail: deregistered`). Drive them only against
+  removed, files kept): the JSON result is `status: deregistered` with
+  `detail` a sentence — `directory of the running revit-cli.exe — files
+  left in place, install tracking removed` (`skill.go:179-180`); text
+  mode prints that sentence after the path, `[✓] <agent> <dir> —
+  <detail>` (`skill.go:534,664`). Drive them only against
   scratch `--target` dirs with explicit `--force` awareness.
 
 ## How to get to it (user POV)
@@ -65,12 +69,27 @@ Run "skill-list"  @("skill","install","--list") # exit 0; candidate agent dirs o
 Run "skill-list-json" @("skill","install","--list","--json")   # {version,scope:"user",candidates{agent,detected,...}}
 ```
 
-Optional (mutating, scratch-scoped): `skill install --target
-"$SCRATCH\agents\claude"` then assert the manifest
-`.revit-cli-skill.json`, the staged binary under `<data-dir>\bin\`, and the
-rewritten binary-path line in the installed SKILL.md; `skill uninstall`
-afterwards. Never point install at the user-level dirs from a verification
-run.
+Optional (mutating, scratch-scoped; live 2026-12-20): `skill install
+--target "$SCRATCH\agents\claude"` works — exit 0, printing `Skill
+source:`, `Binary copy:` (the staged `<data-dir>\bin\revit-cli.exe`),
+`Installing...`, one `[✓] custom     <target>\revit-cli` line and `Done!
+Restart your AI agent to load the skill.`; the skill lands in
+`<target>\revit-cli` (`skill.go:237-249`). Then assert the manifest
+`.revit-cli-skill.json`, the staged binary under `<data-dir>\bin\`, and
+the rewritten binary-path line in the installed SKILL.md. Take it down
+with `skill uninstall --target "$SCRATCH\agents\claude"` — exit 0,
+`Uninstalling...`, `[✓] custom     <target>\revit-cli`, `Uninstall
+complete.` (`skill.go:576-584,678-682`; `status: removed` under
+`--json`). NOT a bare `skill uninstall`: from the Run helper it printed
+the whole installed-target list — the machine's REAL user installs plus
+the scratch one — then `Select (e.g. 1,3 | all | Enter to cancel):
+Cancelled.` and exit 0 while removing NOTHING (live 2026-12-20: the
+prompt path read EOF, `skill.go:214-216,624-629`; the source's non-TTY
+refusal with exit 1 at `skill.go:614-623` did not fire because the
+helper's stdin satisfied `stdinIsTTY`, `skill_registry.go:442-445`).
+A `--target` uninstall leaves the staged binary copy in place while
+other installs exist (`skill.go:687-695`). Never point install at the
+user-level dirs from a verification run.
 
 ## Gotchas
 
