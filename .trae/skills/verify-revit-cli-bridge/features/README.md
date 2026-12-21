@@ -43,9 +43,11 @@ That is the RANGE error, which carries the units echo (live 2026-12-20:
 `units.area ft2`). A NON-INTEGER value never reaches the range check:
 the typed client refuses it before sending — `--limit 5o0` -> exit 1
 `Error: --limit must be an integer`, no request (PR #361) — and a raw
-`{"limit":"abc"}` answers the PR #361 type error, exit 4 `Parameter
-'limit' must be an integer.`, with NO units key (issue #362; live
-2026-12-20). A page
+`{"limit":"abc"}` answers the router pre-flight type refusal, exit 4
+`Parameter 'limit' must be an integer.` with `outcome:"not_started"`,
+the CANONICAL units echo (the validator runs before units prepare) and
+journal outcome `refused` (PRs #377/#378 closed issue #362; live
+2026-12-22). A page
 whose rows weigh more than `max_page_size_bytes` (config, default 4
 MiB) is cut and answers `has_more: true`, and the client prints
 `has_more: true. Run again with --offset <count> for the next page.`

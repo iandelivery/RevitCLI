@@ -41,10 +41,12 @@
   skipped_active:true}` ("No documents were closed." when the active one
   is the only one; `skipped_active` is `activeDoc is not null`,
   `DocCloseHandler.cs:94`). With NO document open the command never
-  reaches the handler — the base refusal `No active document.` answers
-  (`BridgeCommandBase.cs:141-143`) — and since u5 that refusal sits
-  BEHIND the decision for every non-`save:true` `doc_close` (the gate
-  parks the task first), so the handler's own branch is
+  reaches the handler — since PR #378 the ROUTER's `no_document` phase
+  answers `No active document.` first (`CommandRouter.cs:247-249`,
+  before the read-only lock and BEFORE the destructive decision gate,
+  so no decision is raised; the refusal carries `outcome:"not_started"`,
+  the units echo and journal outcome `refused`; live 2026-12-22 via
+  `get_levels`), so the handler's own branch is
   reachable only with a document open (live 2026-12-17: `closed_count
   0, skipped_active true`). Bool flags read by value since PR #207
   (`DocCloseHandler.cs:34-35`): `doc_close --all false --save false`
@@ -143,10 +145,12 @@
   overlap. …` in 768 ms with no `element_id` and the wall count
   unchanged; a clean wall committed; the same wall with `--dry-run`
   answered the dry-run success (rollback precedes warning posting —
-  `DryRunTransaction.cs:56-61` — an ordering fact, not a dry-run guard
-  in the response layer, `CommandResponse.cs:140-155`). The rollback
+  `DryRunTransaction.cs:56-61` — an ordering fact; since PR #377 the
+  dry-run mark and the rollback rebuild are stamped by
+  `ResponseFinalizer.ApplyDryRun`/`ApplyRollback`, which keeps `data`).
+  The rollback
   error also carries top-level `outcome:"rolled_back"`
-  (`Abstractions/CommandResponse.cs:132-139`; live 2026-12-18: exit 4, the wall count
+  (`Abstractions/CommandResponse.cs:135-145`; live 2026-12-18: exit 4, the wall count
   unchanged, and `failures --outcome rolled_back --json` lists the
   record).
 - `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
@@ -174,8 +178,13 @@
   steps." Since PR #361 an unconvertible value is stopped twice: typed
   `undo --count abc` exits 1 at the client (`Error: --count must be an
   integer` + `Usage: undo [--count <int>]`, nothing sent), raw
-  `count "abc"` exits 4 `Parameter 'count' must be an integer.` with
-  NO units echo (product gap, issue #362) (live 2026-12-20).
+  `count "abc"` exits 4 `Parameter 'count' must be an integer.` —
+  since PRs #377/#378 a router `invalid_parameter` refusal:
+  `outcome:"not_started"`, the CANONICAL units echo, journal `refused`
+  (no echo + `failed` record live 2026-12-20; issue #362 closed).
+  Note the schema tolerance: an UNKNOWN key is ignored, so the same
+  raw key on a command that does not declare it (e.g. `get_levels`
+  `count:"abc"`) answers success (live 2026-12-22: all six levels).
 - `--dry-run` — `DryRunTransaction` executes then rolls back; on
   `create_wall` the response says dry-run (`dry_run:true`, a
   `[DRY-RUN] … rolled back.` message and a dangling id echo —
@@ -188,7 +197,8 @@
   recorded its failures and the router reports them (`:71-76`). The
   router wraps the throw as exit 4 `Command '<cmd>' failed: Revit
   reports transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:199-211`; source-read since PR #332 —
+  committed.` (the Execute catch, `CommandRouter.cs:155-167`;
+  source-read since PR #332 —
   no drive reproduced a non-Committed status). `Dispose()` rolls back
   only a started, open transaction and logs a throwing `RollBack()` as
   `dry_run_transaction_rollback_failed` (`DryRunTransaction.cs:156-174`;
@@ -196,7 +206,15 @@
   On a
   command that does not support it the client exits 1 first (`Error:
   command 'undo' does not support --dry-run`, PR #168); the bridge's own
-  refusal is reachable only through `raw -j`.
+  refusal is reachable only through `raw -j` and since PR #378 is a
+  pre-flight refusal: `error_code:"unsupported_dry_run"`, message
+  `Command 'undo' does not support --dry-run` (no trailing period),
+  `outcome:"not_started"`, units echo, journal `refused` (live
+  2026-12-22). The dry-run mark (`data.dry_run:true`) is stamped by
+  `ResponseFinalizer.ApplyDryRun` (`ResponseFinalizer.cs:150-167`) —
+  `CommandResponse.MarkDryRun` is deleted — and lands on success AND
+  `rolled_back` bodies (live 2026-12-22: `create_wall --dry-run` in m
+  kept `data.dry_run:true` with the m echo).
 
 ## How to get to it (user POV)
 
@@ -267,7 +285,7 @@ Run "gone-1st" ($U + @("get_element_by_id","--element_id","<FIRST_WALL>"))    # 
 Run "undo-0"  ($U + @("undo","--count","0"))    # exit 4 "Steps must be between 1 and 20."
 Run "undo-21" ($U + @("undo","--count","21"))   # exit 4, same message
 Run "undo-steps" ($U + @("undo","--steps","1")) # CLIENT exit 1 "Error: unknown parameter '--steps' for 'undo'" (raw -j with "steps":2 exits 0 but posts 1, the default count — live 2026-12-20)
-Run "undo-count-abc" ($U + @("undo","--count","abc"))   # CLIENT exit 1 "Error: --count must be an integer" + "Usage: undo [--count <int>]" (live 2026-12-20, PR #361; raw count "abc" -> exit 4 "Parameter 'count' must be an integer." with no units echo, issue #362)
+Run "undo-count-abc" ($U + @("undo","--count","abc"))   # CLIENT exit 1 "Error: --count must be an integer" + "Usage: undo [--count <int>]" (live 2026-12-20, PR #361; raw count "abc" -> exit 4 "Parameter 'count' must be an integer.", invalid_parameter refusal with canonical units echo + journal "refused" since PRs #377/#378)
 Run "undo-dry"   ($U + @("undo","--dry-run"))   # CLIENT exit 1 "command 'undo' does not support --dry-run"
 
 # doc_open over a dirty active document + doc_close shapes (live 2026-12-02, after the wall/undo drives):
@@ -292,8 +310,7 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   receipt must never claim a change that did not stick; `RecordChange`
   (`WriteReceiptCapture.cs:53-61`) is fed by `OnDocumentChanged`
   (`BridgeApp.cs:111-120`). `CommandRouter.Execute` copies the receipt to
-  the task when any commit was recorded (`CommandRouter.cs:174-175`,
-  `:212-216`, `:218-220`).
+  the task when any commit was recorded (`CommandRouter.cs:174-176`).
 - It surfaces ONLY on the task payload — `revit-cli task -ti <id>`,
   `GET /api/task/{id}`, `?request_id=`, the dedup replay and the skip's
   200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:975`)
@@ -332,10 +349,14 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   message `Document mismatch: expected '<x>', but the active document is
   '<title>' (<path>). Pass the title or path from document_info.` plus a
   structured `document_mismatch{expected,actual_title,actual_path}` and
-  top-level `outcome:"not_started"` (`Abstractions/CommandResponse.cs:194-203`; live
-  2026-12-18) —
+  top-level `outcome:"not_started"` (`Abstractions/CommandResponse.cs:135-145`; live
+  2026-12-18; since PRs #377/#378 the refusal also carries the units
+  echo and journals `refused`) —
   these paths are NOT sanitized (built directly, not via Error). No
-  document open + a set expectation → "…but no document is open." Opt-in:
+  document open → the router's `no_document` phase answers FIRST
+  (`CommandRouter.cs:247-249` before the mismatch check at `:251-257`),
+  so for every command in this file except `doc_open` the "…but no
+  document is open." variant is unreachable (live 2026-12-22). Opt-in:
   absent/blank matches everything — under the default
   `require_expected_document` false (PR #289). With that key true, an
   absent expectation refuses every write in this file except `doc_open`
@@ -405,7 +426,10 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   so is an unconvertible value: `undo --count abc` exits 1 `Error:
   --count must be an integer` before any request, while its raw twin
   `count "abc"` is the bridge's exit 4 `Parameter 'count' must be an
-  integer.` with no units echo (issue #362; live 2026-12-20). Same
+  integer.` — since PRs #377/#378 with the canonical units echo and
+  journal `refused` (issue #362 closed; live 2026-12-22 via the
+  `undo` schema, which declares `count`; an unknown key such as
+  `get_levels count:"abc"` is ignored and answers success). Same
   client-side stop for a missing `--path` on `doc_open`
   (`Error: --path is required`).
 - Typed dispatch reads each command's schema LIVE (`GET

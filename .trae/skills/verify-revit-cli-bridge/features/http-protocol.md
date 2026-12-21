@@ -102,9 +102,9 @@
   message "Command '<name>' is destructive and its document_fingerprint
   names another document than the active one. Read document_info again;
   a grant is bound to the document it was given for.", before a person
-  is asked (`CommandRouter.cs:266-270`, source-read; the
+  is asked (`CommandRouter.cs:322-325`, source-read 2026-12-22; the
   `expected_document` title/path check is the separate key at
-  `:148-155`) — and while a decision is pending a
+  `:251-257`) — and while a decision is pending a
   non-read-only, non-dry-run execute answers 409 `RefusedWhileWaiting`
   (`CliHttpServer.cs:409-414`, the body built by `WaitingRefusal`
   `:639-647`; `SseExecuteHandler.cs:97-102`) with
@@ -143,39 +143,52 @@
   be an integer` and `Usage: get_views [--type <string>] ...`, exit 1,
   no request (`dynamic.go:96-102`, after the required checks and before
   `send` at `:113`) — while raw
-  `{"command":"get_views","parameters":{"limit":"abc"}}` reaches the
-  bridge's type gate, which answers before the handler body runs
-  (`BridgeCommandBase.cs:92-94`; `must be an integer.`, `must be a
-  number.` or `must be a boolean.` by declared type): sync status
+  `{"command":"get_views","parameters":{"limit":"abc"}}` is refused by
+  the router pre-flight `ParamValidator.Validate` (PR #378 moved the
+  gate from `BridgeCommandBase.Handle` into `CommandRouter.cs:228-235`;
+  same texts — `must be an integer.`, `must be a
+  number.` or `must be a boolean.` by declared type, plus enum and
+  `minimum`/`maximum` checks): sync status
   error, HTTP 500, body
-  `{"task_id":"214a0923-224e-43fd-8ce4-ba3a259e12be","status":"error",
-  "message":"Parameter 'limit' must be an integer."}`, SSE `failed`;
-  the same raw body through the client (`raw -j`, the SSE pipe) exits 4
-  with that message and NO `units` key even though the request carried
-  `"units":{"area":"ft2"}` (likewise create_wall `level_id:"abc"` →
-  `Parameter 'level_id' must be an integer.`, no `units` key), because
-  the gate returns before `UnitsContext.Finish`
-  (`BridgeCommandBase.cs:97`). Product gap, recorded and not fixed
-  (issue #362); live 2026-12-20 for all of the above. `/api/metrics`
+  `{"status":"error","outcome":"not_started","error_code":
+  "invalid_parameter","message":"Parameter 'limit' must be an
+  integer.", "units":{...}}`, SSE `failed`;
+  the client (`raw -j`, the SSE pipe) exits 4
+  with that message and the CANONICAL `units` echo even though the
+  request carried `"units":{"area":"ft2"}` — the validator runs BEFORE
+  units prepare, so the echo is mm/m2/m3/deg (live 2026-12-22;
+  post-prepare errors keep the requested units, e.g. `--units area=ft2
+  get_views --limit 0` echoes ft2). Issue #362 closed by PRs
+  #377/#378 (the 2026-12-20 build answered with no units key). The
+  refusal journals `refused`, and the client plans `fix_input` (exit 4)
+  on `next --task`, not a resend. `/api/metrics`
   books it
   under `total_commands` AND `total_errors` (plus
-  `by_command.<name>.errors`) since PR #290 (live 2026-12-14: two range
-  errors moved total_errors 1 to 3 and get_views.errors to 2; before
-  #290 it counted a success). A page
+  `by_command.<name>.errors`) since PR #290 (live 2026-12-22:
+  `offset_viewport` showed count 4 / errors 3 — refusals count; the
+  snapshot also carries `finalization_failures`). A page
   whose rows weigh more than `max_page_size_bytes` (4 MiB) is cut and
   answers `has_more:true` (auth-and-config.md).
 - Rollback outcome (PR #299) — under `warning_policy: "rollback"` a
   write Revit warned about answers `status:"error"` with
   `Rolled back by warning_policy=rollback: N warning(s): <texts>` and
-  `outcome:"rolled_back"` (`Abstractions/CommandResponse.cs:132-139`), no
-  `data`, no `units` echo (the router builds it after the handler), sync
+  `outcome:"rolled_back"` (`Abstractions/CommandResponse.cs:135-145`);
+  since PR #377 the finalizer rebuilds the success body IN PLACE
+  (`ResponseFinalizer.cs:121-137`), so `data` and the `units` echo
+  survive (the 2026-12-18 build dropped both), sync
   HTTP 500, client exit 4, booked as an error (auth-and-config.md). The
   refusals that stop a command before its handler ran — the read-only
-  block (`CommandRouter.cs:182-188`), a view policy rejection
-  (`Abstractions/CommandResponse.cs:178-185`) and a document mismatch
-  (`Abstractions/CommandResponse.cs:194-203`) — carry `outcome:"not_started"` (PR
+  block (`CommandRouter.cs:272-274`), a view policy rejection
+  (`Abstractions/CommandResponse.cs:118-126`) and a document mismatch
+  (`Abstractions/CommandResponse.cs:135-145`) — carry `outcome:"not_started"` (PR
   #333; live 2026-12-18: exit 4 each, the task rows read the same
-  outcome). An error that names none reads `unknown` on the task
+  outcome; since PRs #377/#378 every one also carries the units echo
+  and journals `refused`). Every pre-flight refusal names its
+  `error_code` (`unknown_command`, `invalid_parameter`,
+  `unsupported_dry_run`, `invalid_units`, `no_document`,
+  `document_mismatch`, `document_unconfirmed`, `read_only`,
+  `view_rejected`), so an error that names none reads `unknown` on the
+  task only for HANDLER failures that skip the code
   (sse-and-tasks.md).
 - Read-only shapes — `/api/status`
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
@@ -295,11 +308,13 @@
   success `image/png` with `Cache-Control: no-store`. Behavior in
   decisions-and-holds.md.
 - Failure journal — `GET /api/failures[?since=<RFC 3339 with
-  offset>&command=<name>&outcome=<committed|rolled_back|dry_run|failed>
+  offset>&command=<name>&outcome=<committed|rolled_back|dry_run|failed|refused>
   &limit=<1-500>]` → 200 `{"failures":[...],"count":N}`, newest first,
-  default limit 50. Three 400 cases, all `Invalid request: ...`: a
+  default limit 50 (`refused` added by PR #378 — live 2026-12-22:
+  `?outcome=refused` listed the raw type-refusal and a declined
+  decision). Three 400 cases, all `Invalid request: ...`: a
   `since` without a UTC offset, a `limit` outside 1-500, and an
-  `outcome` outside the four names (`Transport\FailureQueryParser.cs`).
+  `outcome` outside the five names (`Transport\FailureQueryParser.cs:17-18`).
   401 + `WWW-Authenticate: Bearer` without a valid key, like every
   protected route (full map in failures-journal.md).
 

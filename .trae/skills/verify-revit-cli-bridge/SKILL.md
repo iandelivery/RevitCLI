@@ -382,6 +382,46 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > is still never enforced (a `timeout_seconds: 2` async sleep-6 read
 > `completed/applied`), and api-reference still says the loader
 > "normalizes four keys" where the code normalizes five.)
+> maintained 2026-12-22 against main `89945b9` (PRs #377/#378, the
+> command contract, plus the PR #374 settings-button rename; the
+> maintain pass over all 10 features re-read from source and re-driven
+> live on a disposable Revit 2019.3.1.0 against the deployed build whose
+> SHA256 matched the fresh main build, 1221 unit + 25 arch tests green.
+> Doc fixes for the contract — ONE response exit (`ResponseFinalizer.Run`):
+> every execute answer incl. every refusal carries the `units` echo,
+> canonical mm/m2/m3/deg on refusals that precede units prepare (live:
+> yard + raw `limit:"abc"` under `--units area=ft2` echo m2/mm) and the
+> requested units on post-prepare errors (live: `--units area=ft2
+> get_views --limit 0` echoes ft2); the type gate moved to the router
+> pre-flight (`ParamValidator.Validate` before units/document/read-only/
+> decision — raw `create_view type:"nope"` answers the six-enum text;
+> issues #362/#363 closed); router-level refusals answer
+> `outcome:"not_started"` with `error_code` and journal `refused` with
+> their text (`/api/failures` filter accepts `refused`, the 400 lists
+> five outcomes); the rollback rebuild keeps `data`, the dry-run mark
+> also lands on `rolled_back`, `MarkDryRun`/`ApplyWarningPolicy`/
+> `UnitsContext.Finish` are gone; metrics count refusals (live:
+> `offset_viewport` errors=3) and the snapshot gained
+> `finalization_failures`; the client plans `fix_input` (exit 4) for a
+> refused step and resends only timeout+not_started (live:
+> `next --task` on an unknown command); the gate re-checks `read_only`
+> after the decision wait (live: allow under a flipped read-only
+> refused the delete); new pre-flight texts for create_view,
+> duplicate_view, `Parameter 'text' is required.`, spot
+> `element_id`, `points[0]`, `margin`, check_sheet_bounds; the ribbon
+> button is named `Settings` and stays enabled with no document (PR
+> #374, source-read; the settings-window journeys stand from
+> 2026-12-16). Not re-driven this pass: SSE heartbeats/429 stress,
+> the golden_nugget rollback journey, the settings-window UIA, the
+> export_view/hide-isolate and set_active_view/zoom happy paths (all
+> code unchanged by the contract PRs; earlier live dates stand).
+> Live probes: raw refusal shapes (unknown command, invalid parameter,
+> invalid units, unsupported dry-run, no-document via `get_levels`,
+> limit/margin/points type errors), the ft/m round-trip
+> (create_wall in m → re-query → undo → gone with echo), the sheet
+> viewport seven (place/page/overlaps/bounds/move/offset dx-dy/remove),
+> get_views templates-only (9), the delete decision decline + kill
+> switch + allow journeys, and the refusal/failed journal split.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -429,24 +469,37 @@ any HTTP caller.
   2026-12-21), and only a token-shaped 43-char bearer reaches the
   decide path — any other bearer 401s at the gate (auth-and-config.md,
   decisions-and-holds.md).
-- **Gates** (PRs #233, #289, #299, then u5): before any handler the router
-  checks `document_mismatch`, then `require_expected_document`'s
+- **Gates** (PRs #233, #289, #299, u5, then PRs #377/#378): every execute
+  answer leaves through ONE exit, `ResponseFinalizer.Run` inside
+  `CommandRouter.Execute`, which stamps the units echo, the rollback
+  rebuild, `resolved_failures` and the dry-run mark on every path. The
+  router pre-flight (`CommandRouter.PreflightAndRun`) runs in a fixed
+  order: unknown command → `ParamValidator.Validate` (`invalid_parameter`,
+  live 2026-12-22: raw `create_view` `type:"nope"` answers
+  `Parameter 'type' must be one of: plan, ceiling_plan, structural_plan,
+  area_plan, section, 3d.`) → dry-run support (`unsupported_dry_run`) →
+  units prepare (`invalid_units`) → inputs → `no_document` →
+  `document_mismatch` → `require_expected_document`'s
   `document_unconfirmed` (every handler without `IReadOnlyCommand` or
-  `IDocumentEstablishingCommand`, only `doc_open` carries the latter),
-  then the read-only lock, then the DESTRUCTIVE decision gate — a handler
+  `IDocumentEstablishingCommand`, only `doc_open` carries the latter) →
+  the read-only lock → the DESTRUCTIVE decision gate — a handler
   implementing `IDestructiveCommand` (`execute_raw`, `delete_element`,
   `doc_close` unless `save=true`, `doc_save_as` with `--overwrite true`)
   runs only after a person allows it or a grant covers it; non-dry-run
   writes while a decision is pending are refused 409 pre-queue
-  (`RefusedWhileWaiting`); after the handler `warning_policy=rollback`
+  (`RefusedWhileWaiting`); after the wait the gate re-checks the active
+  document and `read_only` once (live 2026-12-22: flipping read-only on
+  while a `delete_element` decision is pending, then allowing, refuses
+  the write "the bridge entered read-only mode while the decision was
+  pending"); after the handler `warning_policy=rollback`
   can turn a success into exit 4 `Rolled back by warning_policy=rollback:
   N warning(s): <texts>` (auth-and-config.md). `command_executed` logs
   `warnings`, `resolved_errors` and `rollback_failures` with their texts.
-  The PR #361 parameter type gate runs INSIDE `handler.Handle`
-  (`BridgeCommandBase.cs:92-94`, after `UnitsContext.ApplyInputs`), i.e.
-  after the destructive decision: a raw destructive command with an
-  unconvertible value asks the person first and then fails with outcome
-  `unknown` (issue #363); the typed client exits 1 before sending.
+  Every router-level refusal answers `outcome: "not_started"` with an
+  `error_code`, carries the units echo, and journals as `refused`
+  (PR #377/#378 closed issues #362/#363: a bad parameter refuses BEFORE
+  any decision is raised and BEFORE units prepare, so its echo is the
+  canonical one; the typed client still exits 1 before sending).
 - **SSE frames**: `accepted {task_id,status,command,queue_position}` →
   `progress {task_id,progress,message}` (0 at start; a resumed task says
   "Execution resumed") → `heartbeat` every 15 s whose payload is the
@@ -487,13 +540,19 @@ any HTTP caller.
   `"project"` (needs a document). Inputs convert to internal units
   (feet, ft2, ft3, radians, `UnitContracts.cs:62-89`) and are NEVER
   rounded; outputs convert back and round to 3 decimals; every
-  response a handler RETURNS carries a top-level `units` echo with all
-  four kinds — success AND error. No echo on the pre-handler paths (a
-  `units` parse failure, `"project"` without a document, an unknown
-  command, a document mismatch, the read-only block) nor when an
-  exception escapes a handler, nor — a product gap, issue #362 — on the
-  PR #361 type-gate error and the units-prepare error, which return
-  before `UnitsContext.Finish` (`BridgeCommandBase.cs:86-94`). Schema
+  /api/execute answer — success, handler error, rollback, exception,
+  refusal — carries a top-level `units` echo with all four kinds, stamped
+  by `ResponseFinalizer.Run` (PR #377) with `cmd.ResolvedUnits ??
+  UnitContracts.CanonicalUnits`: refusals that fire BEFORE units prepare
+  (unknown command, invalid parameter, unsupported dry-run, invalid
+  units) echo the canonical mm/m2/m3/deg (live 2026-12-22: raw
+  `get_units` with `units.length:"yard"` and raw `get_views` with
+  `limit:"abc"` under `--units area=ft2` both echo m2/mm), while errors
+  that fire AFTER prepare keep the requested units (live 2026-12-22:
+  `--units area=ft2 get_views --limit 0` echoes `area ft2`). The only
+  echo-less answers are the HTTP pre-queue refusals (400 `dialog_answers`,
+  400 `document_fingerprint`, 409 `RefusedWhileWaiting`, 429, 503) and
+  non-object JSON bodies. Schema
   `unit_kind`
   declares inputs; `ResponseFieldKinds` rewrites output fields.
   `get_units` answers document-less with `project: null`.
@@ -508,7 +567,9 @@ any HTTP caller.
   those ranges is a status `error` response (client exit 4, raw sync
   500) that keeps the units echo; a NON-INTEGER is stopped by the typed
   client with exit 1 and reaches the bridge only raw (`Parameter
-  'limit' must be an integer.`, no units echo, issue #362). A page
+  'limit' must be an integer.` — since PR #377/#378 a router
+  `invalid_parameter` refusal that echoes the CANONICAL units and
+  journals `refused`; live 2026-12-22). A page
   heavier than `max_page_size_bytes` (4 MiB default, a
   config key in no shipped template) is cut after the last row that
   fits, keeps at least one row, and answers `has_more:true`; the budget
@@ -719,8 +780,10 @@ is sent without it, live 2026-12-20), and `--dry-run` on a command
 that does not support it
 (`Error: command 'undo' does not support --dry-run`). The bridge's own
 texts for the required, type and dry-run mistakes are reachable only
-through `raw -j`; the bridge's type error carries no units echo
-(issue #362).
+through `raw -j`; since PRs #377/#378 they are router pre-flight
+refusals that answer `outcome: "not_started"`, carry the CANONICAL units
+echo and journal `refused` (live 2026-12-22), and a refused step plans
+`fix_input` on `revit-cli next --task` (exit 4), not a resend.
 PowerShell trap: a BARE comma list in an argument position reaches the
 exe as ONE space-joined token — `--element_ids 195169,195239` arrives as
 `'195169 195239'`, the client warns `cannot parse "195169 195239" as int,
@@ -754,7 +817,10 @@ stops it with exit 1 `Error: --limit must be an integer` plus a
 `Usage: get_views …` line and sends nothing (live 2026-12-20); the
 bridge twin `Parameter 'limit' must be an integer.` is raw-only
 (`raw -j '{"command":"get_views","parameters":{"limit":"abc"}}'`, exit
-4) and carries NO units key (issue #362). The cut needs a config key
+4) and since PRs #377/#378 answers `outcome:"not_started"` with the
+CANONICAL units echo, journals `refused`, and plans `fix_input` — a
+`--units area=ft2` twin still echoes canonical m2 because the validator
+runs before units prepare (live 2026-12-22). The cut needs a config key
 set before launch:
 with `max_page_size_bytes` 2400 on golden_nugget, `get_views --limit
 100` gave 22 of 426 and `--offset 22` the next 23. `get_sheet_viewports
@@ -808,6 +874,9 @@ Never run `configure teardown`; the deployed DLL stays installed.
 - The settings window (PR #317) is driven from the shell via
   `helpers\settings-window.ps1 -Target <pid> -Action hwnd|edit|reset|yes`
   plus the `ShowWindow` reflection toggle through `execute_raw` —
+  since PR #374 the ribbon button is named `Settings` and an
+  availability class keeps it enabled with no document open
+  (`BridgeApp.cs`, `ToggleBridgeCommand.cs`; source-read 2026-12-22) —
   `Type.GetType("RevitCliBridge.BridgeStatusWindow, RevitCliBridge")
   .GetMethod("ShowWindow").Invoke(null, new object[]{IntPtr.Zero})`.
   A close leaves zero "Revit CLI Bridge*" UIA top windows and a reopen

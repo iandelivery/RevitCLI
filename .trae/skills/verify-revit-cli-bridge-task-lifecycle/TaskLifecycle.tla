@@ -107,7 +107,12 @@ RevitResume ==
 RevitFinishes ==
   /\ revitPc = "running"
   /\ outcome' \in {Ok, Fail}
-  /\ IF outcome' = Fail THEN failKind' \in {Unknown, RolledBack} ELSE failKind' = failKind
+  \* The caller's failure kinds: a handler error carries unknown or the
+  \* warning-policy rollback, and since PR #378 a command the ROUTER refused
+  \* before Execute (unknown command, invalid parameter, unsupported dry-run,
+  \* invalid units, no document, read-only) reaches SetFailed with not_started
+  \* (CommandRouter.OutcomeOf -> ToTaskOutcome, CliCommandHandler.cs:46-48)
+  /\ IF outcome' = Fail THEN failKind' \in {Unknown, RolledBack, NotStarted} ELSE failKind' = failKind
   /\ revitPc' = "done"
   /\ UNCHANGED <<status, result, tcs, outcomeRec, winner, requestId, parked, httpPc, watchPc,
                  lostPc, skipPc, httpWant, watchWant, stream, ledger>>

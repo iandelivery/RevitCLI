@@ -45,9 +45,12 @@ An unknown id still gives `View with ID N not found.` (kind NotFound).
 A NON-NUMERIC `view_id` is no longer read as "no id": since PR #361 the
 typed client stops it before sending — `create_detail_lines --view_id
 abc` → exit 1 `Error: --view_id must be an integer` plus the `Usage:`
-line — and the raw twin `view_id "abc"` → exit 4 `Parameter 'view_id'
-must be an integer.` with NO `units` key (product gap, issue #362;
-both live 2026-12-20; the 2026-12-10 reading-as-absent behavior, which
+line — and since PRs #377/#378 the raw twin `view_id "abc"` is a ROUTER
+`invalid_parameter` refusal: exit 4 `Parameter 'view_id'
+must be an integer.` with `outcome:"not_started"` and the CANONICAL
+`units` echo, journal `refused` (no units key live 2026-12-20, issue
+#362 closed; the validator runs before units prepare and before the
+view gate; the 2026-12-10 reading-as-absent behavior, which
 let the ACTIVE view answer `Detail lines cannot be placed in view
 'Title Sheet'. Use a 2D view.`, is gone). The policies are:
 
@@ -64,13 +67,15 @@ no active view), carries a `rejection` object next to `message` (issue
 eligible_view_types[]}`, enums as strings, exit code 4 for every kind,
 and since PR #333 a top-level `outcome:"not_started"` beside them —
 `HandlerUtilities.ViewRejected` builds every one
-(`HandlerUtilities.cs:230-249`, `Abstractions/CommandResponse.cs:178-185`,
-the outcome stamp at `:184`; live
+(`HandlerUtilities.cs:230-249`, `Abstractions/CommandResponse.cs:118-126`,
+the outcome stamp at `:125`; live
 2026-12-19 for `create_text_note --view_id 960621`: exit 4 `Text
 notes cannot be placed in view '{3D}' (ThreeD).` with
 `{kind:"Product", policy:"Annotation2DWithSheet", reason:"ThreeD",
 view_id:960621, view_type:"ThreeD"}`, the nine-name list above as
-`eligible_view_types`, the outcome, the `units` echo intact).
+`eligible_view_types`, the outcome, the `units` echo intact; live
+2026-12-22 the refusal also carries `error_code:"view_rejected"` and
+journals `refused`).
 The resolver has only those two failures, `NotFound` and `NoActiveView`
 (`HandlerUtilities.cs:116-150`, the failures at 133 and 168 —
 `TryResolveActiveView` holds the `NoActiveView` failure since the
@@ -124,9 +129,14 @@ there was not driven.
   segments[{start_x..end_z}],dry_run}`; `points` is a flat `unit_kind`
   length array (10 ft in → segment `end_x:10` under `length=ft`; live
   2026-12-19: raw `points:[0,5000,0,3000,5000,0,3000,7000,0]` with
-  `close:true` exits 0 "Detail lines created.", while nested
-  `[[0,5000,0],[3000,5000,0]]` answers exit 4 `points must hold at
-  least two x, y, z triplets.`),
+  `close:true` exits 0 "Detail lines created."). Since PR #378 a NESTED
+  `[[0,5000,0],[3000,5000,0]]` is refused by the router's
+  `double[][]` grammar before the handler: exit 4 `Parameter
+  'points[0]' must be a number.` (`invalid_parameter`, canonical units
+  echo, journal `refused`; live 2026-12-22 — the 2026-12-19 build
+  answered `points must hold at least two x, y, z triplets.` from the
+  handler), so the count text now fires only for flat arrays with too
+  few values.
   `closed` is the plain `--close` flag echo (defaults `false`);
   coinciding endpoints never set it. With `--close`, the final segment
   closes the loop — but only above two points: `--close` on exactly two
@@ -142,17 +152,22 @@ there was not driven.
   loop under mm → a 4000 x 3000 mm region; 13.123 x 9.842 ft under ft →
   3999.89 x 2999.84 mm). Points are `[x, y, z]` triplets — a two-value
   point answers `Loop 0 holds a point that is not an [x, y, z] array.`
-  (live 2026-12-15). Guard order: `loops` and `type_id` are parsed and
-  the loop shape checked BEFORE the view gate
+  (live 2026-12-15). Guard order: since PR #378 a string or flat-number
+  `loops` value is refused by the router's `double[][][]` grammar first
+  (`CommandRouter.cs:228-235`) — a typed `--loops 0,0,0` or a JSON
+  string reaches the validator as a string → exit 4 `Parameter
+  'loops[0]' must be a number.`-shape `invalid_parameter` (live
+  2026-12-22: `points`-twin on detail lines; the handler's
+  `'loops' must be an array of loops.` answer at
+  `CreateFilledRegionHandler.cs:108` is unreachable via the router —
+  use `raw -j` with proper nesting to reach the handler's loop checks).
+  The remaining in-handler order holds: `loops` shape and `type_id`
+  are parsed BEFORE the view gate
   (`CreateFilledRegionHandler.cs:37-65`), so bad loops/type on a refused
   view answer the type/loop error, not the view refusal (same pattern in
-  `create_detail_lines`: the point count is checked before the view
+  `create_detail_lines`: the flat-array point count is checked before the view
   gate, the line style looked up after it —
-  `CreateDetailLinesHandler.cs:48-69`). The typed flag cannot carry `loops`:
-  `--loops 0,0,0` AND a JSON string both reach the handler as a string →
-  exit 4 `'loops' must be an array of loops.` (live 2026-12-06; unlike
-  `views`/`moves`, `loops` declares no nested properties for the units
-  middleware to parse — sheet-viewports.md); use `raw -j`. The loop
+  `CreateDetailLinesHandler.cs:48-69`). The loop
   refusal texts sit in `TryParseLoops`,
   `CreateFilledRegionHandler.cs:108-151` (`'loops' must be an array of
   loops.`, `Loop N holds a point that is not an [x, y, z] array.`,
@@ -229,9 +244,14 @@ there was not driven.
   visible-room set answers `No rooms found to tag.` even with a bad
   `tag_type_id` (live 2026-12-11 and 2026-12-13:
   `tag_rooms --view_id 382617 --tag_type_id 1` — run the bad-type
-  check with an explicit plan `view_id`). With neither `view_id` nor an
-  active UI document the command answers `No active UI document.`
-  (`TagRoomsHandler.cs:36-38`), and non-Room or zero-area ids in
+  check with an explicit plan `view_id`). With no document open the
+  command never reaches the handler — since PR #378 the router's
+  `no_document` phase answers `No active document.` first
+  (`CommandRouter.cs:247-249`, `refused` journal; live 2026-12-22 via
+  `get_levels`; `tag_rooms` is a `DocumentCommandBase`, so the
+  handler's `No active UI document.` branch at `TagRoomsHandler.cs`
+  needs an open document with no active VIEW to be reachable), and
+  non-Room or zero-area ids in
   `room_ids` are dropped SILENTLY (`:141-147`, source-read 2026-12-17).
 - `create_dimensions --element_ids <grid ids> [--view_id --offset
   --line_start_x/y --line_end_x/y]` (element_ids REQUIRED, grids only)
@@ -295,13 +315,13 @@ there was not driven.
   `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (`CommandRouter.cs:199-211`, the throw at
+  committed.` (the Execute catch, `CommandRouter.cs:155-167`, the throw at
   `DryRunTransaction.cs:78-79`; source-read — no drive
   reproduced a non-Committed status). Since PR #336 every dry-run in
   this family also records a `WriteReceipt` on the task that ran it
   (`commit_status:"rolled_back"`, `dry_run:true`,
   `transaction_name:"[DRY-RUN] …"`, `DryRunTransaction.cs:82-84`,
-  attached at `CommandRouter.cs:218-220`); the response shape is
+  attached at `CommandRouter.cs:174-176`); the response shape is
   unchanged. document-commands.md has the receipt section.
 
 ## How to get to it (user POV)
@@ -377,7 +397,7 @@ Run "fr-dryq"  ($U + @("get_element_by_id","--element_id","<DRY_REGION_ID>"))   
 Run "fr-2pts"  ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[[[0,0,0],[1000,0,0]]]}}'))
 #   "Each loop needs at least three points. Loop 0 has 2."
 Run "fr-empty" ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[]}}'))   # "'loops' must hold at least one loop."
-Run "fr-flag"  ($U + @("create_filled_region","--view_id","312","--loops","0,0,0"))                            # "'loops' must be an array of loops."
+Run "fr-flag"  ($U + @("create_filled_region","--view_id","312","--loops","0,0,0"))                            # since PRs #377/#378: ROUTER refusal "Parameter 'loops[0]' must be a number." (validator grammar; was the handler's "'loops' must be an array of loops." — live 2026-12-22 via the points twin)
 Run "fr-sheet" ($U + @("raw","-j",...view_id 382617...))   # "Filled regions cannot be placed in view 'Plans'. Use a 2D view."
 
 Run "spot"    ($U + @("create_spot_elevation","--view_id","312","--element_id","176804"))   # exit 0 "Spot elevation created.", leader false (live 2026-12-19 on a freshly opened copy: spot_id 1093210; in {3D} 960621: spot_id 1093239)
@@ -388,6 +408,7 @@ Run "spot-3d"  ($U + @("create_spot_elevation","--view_id","960621","--element_i
 Run "spot-sheet" ($U + @("create_spot_elevation","--view_id","382617","--element_id","176804"))            # "Spot dimensions cannot be placed on sheet 'Plans'. Pass a model view."; rejection.kind "Throws"
 Run "spot-persp" ($U + @("create_spot_elevation","--view_id","699851","--element_id","176804"))            # "Perspective views do not support spot dimensions. View 'Kitchen' is a perspective."; rejection.kind "Crash"
 Run "spot-noelem" ($U + @("create_spot_elevation","--view_id","312","--element_id","999999"))              # "Element with ID 999999 not found."
+Run "spot-noparam-raw" ($U + @("raw","-j",'{"command":"create_spot_elevation","parameters":{"view_id":312}}'))   # since PRs #377/#378: "Parameter 'element_id' is required." (router invalid_parameter; was "element_id is required and must be an integer." — live 2026-12-22)
 Run "spot-noparam" ($U + @("create_spot_elevation","--view_id","312"))                                      # CLIENT exit 1 "Error: --element_id is required"
 Run "spot-noparam-raw" ($U + @("raw","-j",'{"command":"create_spot_elevation","parameters":{"view_id":312}}'))   # exit 4 "element_id is required and must be an integer."
 Run "coord"    ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804"))   # value_string "" / lower_value_string ""
@@ -428,9 +449,14 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 
 ## Gotchas
 
-- The destructive gate (`CommandRouter.cs:189-192`) gates none of these
+- The destructive gate (`CommandRouter.cs:276-277`, `:309-348`) gates
+  none of these
   commands — its implementors are only `execute_raw`, `delete_element`,
-  `doc_close` and `doc_save_as`.
+  `doc_close` and `doc_save_as`. `ParamValidator.Validate`
+  (`CommandRouter.cs:228-235`) precedes the view gate, so a bad typed
+  value answers the `invalid_parameter` refusal before any view policy
+  runs (live 2026-12-22: `points[0]`, `element_id is required`, the
+  view_id twin).
 - Nothing in this feature is paged (source-read: no handler here
   derives from `PaginatedQueryHandler`), and no response carries
   `limit`, `offset`, `has_more` or `total_count`. `tag_rooms.total` is
@@ -464,7 +490,10 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   rollback_texts=…` (#299). Under `warning_policy=rollback` a warned
   write loses its success: exit 4 `Rolled back by warning_policy=rollback:
   N warning(s): <texts>` with top-level `outcome:"rolled_back"`
-  (`Abstractions/CommandResponse.cs:132-139`, the outcome at `:137`; live 2026-12-18), no data, the
+  (`Abstractions/CommandResponse.cs:135-145`; live 2026-12-18); since
+  PR #377 the rebuild keeps `data` and the units echo
+  (`ResponseFinalizer.cs:121-137`; no data live 2026-12-18 — re-drive
+  on the current build before quoting), the
   transaction rolled back, the log
   line `status=error … rollback_failures=1` (auth-and-config.md);
   `--dry-run` never reached the policy in any drive (observed both
