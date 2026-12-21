@@ -65,11 +65,12 @@ namespace RevitCliBridge
 
                 var pushButtonData = new PushButtonData(
                     "ToggleCliBridge",
-                    "Setting",
+                    "Settings",
                     assemblyPath,
                     "RevitCliBridge.ToggleBridgeCommand")
                 {
                     ToolTip = "Open the Revit CLI Bridge settings (AI mode, commands, safety, connection, plugins)",
+                    AvailabilityClassName = "RevitCliBridge.AlwaysAvailableCommand",
                     LargeImage = LoadIcon("icons/icon_cli-bridge.png"),
                     Image = LoadIcon("icons/icon_cli-bridge-s.png")
                 };
