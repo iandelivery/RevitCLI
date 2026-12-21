@@ -309,7 +309,12 @@ func disposition(s *Step, l Live, restarted bool, newID func() string) {
 		}
 	case s.Write && unknown && !inFlight:
 		s.Disposition = DispositionReadBack
-	case !l.Found || l.Status == nextaction.StatusLost || notStarted:
+	case !l.Found || l.Status == nextaction.StatusLost ||
+		(notStarted && l.Status == nextaction.StatusTimeout):
+		// A timeout carrying not_started is a start the bridge never
+		// reached and is resent. Any other status with not_started is a
+		// refusal the agent fixes, so it falls through to open, whose
+		// Decide answers fix_input from the live task.
 		s.Disposition = DispositionResend
 		s.ResendRequestID = newID()
 	default:
