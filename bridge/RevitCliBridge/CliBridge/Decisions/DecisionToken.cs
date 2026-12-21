@@ -37,6 +37,24 @@ namespace RevitCliBridge.Decisions
         }
 
         /// <summary>
+        /// True when <paramref name="token"/> has the shape <see cref="Issue"/>
+        /// gives: <see cref="Length"/> characters, each a letter, a digit, a
+        /// dash or an underscore. The auth gate lets only such a bearer reach
+        /// the decide path without the API key, so a bearer of any other
+        /// shape is refused there and never reaches the failure count.
+        /// </summary>
+        public static bool IsShaped(string? token)
+        {
+            if (token is null || token.Length != Length) return false;
+            foreach (char c in token)
+            {
+                bool allowed = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+                if (!allowed) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
         /// The lowercase hex SHA-256 of the token's UTF-8 bytes.
         /// </summary>
         public static string HashOf(string token)

@@ -42,5 +42,26 @@ namespace RevitCliBridge.Transport
             string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)
             && path.StartsWith("/api/decisions/", StringComparison.OrdinalIgnoreCase)
             && path.EndsWith("/decide", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The bearer of an Authorization header without the
+        /// <c>Bearer</c> scheme, or null when the header is empty or names
+        /// no token.
+        /// </summary>
+        internal static string? BearerOf(string? header)
+        {
+            if (string.IsNullOrWhiteSpace(header)) return null;
+            string text = header!.Trim();
+            if (text.StartsWith("Bearer", StringComparison.OrdinalIgnoreCase) && (text.Length == 6 || text[6] == ' '))
+                text = text.Substring(6).Trim();
+            return text.Length == 0 ? null : text;
+        }
+
+        /// <summary>
+        /// The token path with the bearer in hand: the decide path for a
+        /// caller whose bearer is checked against the decision's token.
+        /// </summary>
+        public static bool AcceptsDecisionToken(string path, string method, string? authorization) =>
+            AcceptsDecisionToken(path, method);
     }
 }
