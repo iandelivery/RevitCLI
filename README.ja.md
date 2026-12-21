@@ -152,61 +152,44 @@ Revit CLI は、次の 2 つの主要コンポーネントで構成されてい�
 
 ### 動作の仕組み
 
-```mermaid
-flowchart LR
-    A["AI エージェント / スクリプト / ターミナル"] --> B["Revit CLI クライアント<br/>Go"]
-    B -->|"HTTP リクエスト"| C["Revit ブリッジ<br/>C# アドイン"]
-    C --> D["Revit API"]
-    D --> E["Autodesk Revit"]
-    C -->|"SSE 進行状況イベント"| B
-    B -->|"JSON 結果"| A
+```
+┌──────────────┐                          ┌──────────────────────────────┐
+│              │   POST /api/execute      │                              │
+│              │   Accept: text/event-    │     RevitCliBridge           │
+│  CLI         │   stream                 │     (Revit アドイン)         │
+│ クライアント │ ───────────────────────► │                              │
+│  (Go)        │   SSE イベントストリーム │  HTTP リクエストを受信し、   │
+│              │◄───────────────────────  │  Revit メインスレッドで実行。│
+│              │   event: accepted        │                              │
+│              │   event: progress        │                              │
+│              │   event: completed       │                              │
+└──────────────┘                          └──────────────────────────────┘
 ```
 
 ### マルチインスタンスアーキテクチャ
 
 実行中の各 Revit インスタンスは、ブリッジ探索システムに自身を登録します。
 
-```mermaid
-flowchart TB
-    CLI["Revit CLI"]
-
-    REG["インスタンスレジストリ"]
-
-    CLI <--> REG
-
-    subgraph INSTANCES["実行中の Revit インスタンス"]
-        direction LR
-
-        subgraph R20["Revit 2020"]
-            A["Revit ブリッジ"]
-            A1["ポート: 5021"]
-            A2["PID: 1234"]
-            A --- A1
-            A --- A2
-        end
-
-        subgraph R22A["Revit 2022 - インスタンス 1"]
-            B["Revit ブリッジ"]
-            B1["ポート: 5041"]
-            B2["PID: 5678"]
-            B --- B1
-            B --- B2
-        end
-
-        subgraph R22B["Revit 2022 - インスタンス 2"]
-            C["Revit ブリッジ"]
-            C1["ポート: 5042"]
-            C2["PID: 9012"]
-            C --- C1
-            C --- C2
-        end
-    end
-
-    REG <--> A
-    REG <--> B
-    REG <--> C
-
-    CLI -.->|"バージョンまたは PID で指定"| REG
+```
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│ Revit 2020   │     │ Revit 2022   │     │ Revit 2022   │
+│ :5021        │     │ :5041        │     │ :5042        │
+│ PID 1234     │     │ PID 5678     │     │ PID 9012     │
+└──────────────┘     └──────────────┘     └──────────────┘
+       │                    │                     │
+       └────────────────────┴─────────────────────┘
+                            │
+                   %LOCALAPPDATA%\revit-cli\instances\
+                     ├── revit-2020-1234.json
+                     ├── revit-2022-5678.json
+                     └── revit-2022-9012.json
+                            │
+                   ┌────────┴────────┐
+                   │  CLI Client     │
+                   │  revit-cli list │
+                   │  --revit 2022   │
+                   │  --pid 5678     │
+                   └─────────────────┘
 ```
 
 各インスタンスは個別の HTTP エンドポイントを持ち、個別に検出して接続先として指定できます。

@@ -152,61 +152,44 @@ Revit CLI 由两个主要组件组成：
 
 ### 工作原理
 
-```mermaid
-flowchart LR
-    A["AI Agent / 脚本 / 终端"] --> B["Revit CLI 客户端<br/>Go"]
-    B -->|"HTTP 请求"| C["Revit 桥接器<br/>C# 插件"]
-    C --> D["Revit API"]
-    D --> E["Autodesk Revit"]
-    C -->|"SSE 进度事件"| B
-    B -->|"JSON 结果"| A
+```
+┌──────────────┐                          ┌──────────────────────────────┐
+│              │   POST /api/execute      │                              │
+│              │   Accept: text/event-    │     RevitCliBridge           │
+│  CLI 客户端  │   stream                 │     (Revit 插件)             │
+│  (Go)        │ ───────────────────────► │                              │
+│              │   SSE 事件流             │  接收 HTTP 请求，在 Revit    │
+│              │◄───────────────────────  │  主线程执行并流式输出。      │
+│              │   event: accepted        │                              │
+│              │   event: progress        │                              │
+│              │   event: completed       │                              │
+└──────────────┘                          └──────────────────────────────┘
 ```
 
 ### 多实例架构
 
 每个运行中的 Revit 实例都会向桥接器发现系统注册自身。
 
-```mermaid
-flowchart TB
-    CLI["Revit CLI"]
-
-    REG["实例注册表"]
-
-    CLI <--> REG
-
-    subgraph INSTANCES["运行中的 Revit 实例"]
-        direction LR
-
-        subgraph R20["Revit 2020"]
-            A["Revit 桥接器"]
-            A1["端口: 5021"]
-            A2["PID: 1234"]
-            A --- A1
-            A --- A2
-        end
-
-        subgraph R22A["Revit 2022 - 实例 1"]
-            B["Revit 桥接器"]
-            B1["端口: 5041"]
-            B2["PID: 5678"]
-            B --- B1
-            B --- B2
-        end
-
-        subgraph R22B["Revit 2022 - 实例 2"]
-            C["Revit 桥接器"]
-            C1["端口: 5042"]
-            C2["PID: 9012"]
-            C --- C1
-            C --- C2
-        end
-    end
-
-    REG <--> A
-    REG <--> B
-    REG <--> C
-
-    CLI -.->|"按版本或 PID 定位"| REG
+```
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│ Revit 2020   │     │ Revit 2022   │     │ Revit 2022   │
+│ :5021        │     │ :5041        │     │ :5042        │
+│ PID 1234     │     │ PID 5678     │     │ PID 9012     │
+└──────────────┘     └──────────────┘     └──────────────┘
+       │                    │                     │
+       └────────────────────┴─────────────────────┘
+                            │
+                   %LOCALAPPDATA%\revit-cli\instances\
+                     ├── revit-2020-1234.json
+                     ├── revit-2022-5678.json
+                     └── revit-2022-9012.json
+                            │
+                   ┌────────┴────────┐
+                   │  CLI Client     │
+                   │  revit-cli list │
+                   │  --revit 2022   │
+                   │  --pid 5678     │
+                   └─────────────────┘
 ```
 
 每个实例都有自己的 HTTP 端点，可以独立发现和定位。

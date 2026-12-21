@@ -198,61 +198,44 @@ Revit CLI consists of two main components:
 
 ### How it works
 
-```mermaid
-flowchart LR
-    A["AI Agent / Script / Terminal"] --> B["Revit CLI Client<br/>Go"]
-    B -->|"HTTP Request"| C["Revit Bridge<br/>C# Add-in"]
-    C --> D["Revit API"]
-    D --> E["Autodesk Revit"]
-    C -->|"SSE Progress Events"| B
-    B -->|"JSON Results"| A
+```
+┌──────────────┐                          ┌──────────────────────────────┐
+│              │   POST /api/execute      │                              │
+│              │   Accept: text/event-    │     RevitCliBridge           │
+│  CLI Client  │   stream                 │     (Revit Add-in)           │
+│  (Go)        │ ───────────────────────► │                              │
+│              │   SSE Event Stream       │  Receives HTTP requests,     │
+│              │◄───────────────────────  │  executes on Revit main      │
+│              │   event: accepted        │  thread, streams progress.   │
+│              │   event: progress        │                              │
+│              │   event: completed       │                              │
+└──────────────┘                          └──────────────────────────────┘
 ```
 
 ### Multi-instance architecture
 
 Each running Revit instance registers itself with the bridge discovery system.
 
-```mermaid
-flowchart TB
-    CLI["Revit CLI"]
-
-    REG["Instance Registry"]
-
-    CLI <--> REG
-
-    subgraph INSTANCES["Running Revit Instances"]
-        direction LR
-
-        subgraph R20["Revit 2020"]
-            A["Revit Bridge"]
-            A1["Port: 5021"]
-            A2["PID: 1234"]
-            A --- A1
-            A --- A2
-        end
-
-        subgraph R22A["Revit 2022 - Instance 1"]
-            B["Revit Bridge"]
-            B1["Port: 5041"]
-            B2["PID: 5678"]
-            B --- B1
-            B --- B2
-        end
-
-        subgraph R22B["Revit 2022 - Instance 2"]
-            C["Revit Bridge"]
-            C1["Port: 5042"]
-            C2["PID: 9012"]
-            C --- C1
-            C --- C2
-        end
-    end
-
-    REG <--> A
-    REG <--> B
-    REG <--> C
-
-    CLI -.->|"Target by version or PID"| REG
+```
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│ Revit 2020   │     │ Revit 2022   │     │ Revit 2022   │
+│ :5021        │     │ :5041        │     │ :5042        │
+│ PID 1234     │     │ PID 5678     │     │ PID 9012     │
+└──────────────┘     └──────────────┘     └──────────────┘
+       │                    │                     │
+       └────────────────────┴─────────────────────┘
+                            │
+                   %LOCALAPPDATA%\revit-cli\instances\
+                     ├── revit-2020-1234.json
+                     ├── revit-2022-5678.json
+                     └── revit-2022-9012.json
+                            │
+                   ┌────────┴────────┐
+                   │  CLI Client     │
+                   │  revit-cli list │
+                   │  --revit 2022   │
+                   │  --pid 5678     │
+                   └─────────────────┘
 ```
 
 Each instance has its own HTTP endpoint and can be independently discovered and targeted.
