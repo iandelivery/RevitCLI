@@ -49,13 +49,10 @@ namespace RevitCliBridge.Tasks
         /// is missing or no longer pending, because a running call cannot
         /// be stopped.
         /// </summary>
-        public static bool Skip(string taskId)
-        {
-            if (!Tasks.TryGetValue(taskId, out var task)) return false;
-            if (task.Status != CliTaskStatus.Pending) return false;
-            SetTimeout(taskId, CommandResponse.Error(taskId, "Skipped by the client before it started.").ToJson());
-            return true;
-        }
+        public static bool Skip(string taskId) =>
+            Tasks.TryGetValue(taskId, out var task)
+            && TaskStateMachine.SkipPending(task,
+                CommandResponse.Error(taskId, "Skipped by the client before it started.").ToJson());
 
         /// <summary>
         /// Creates the task and writes its arrival to the ledger first.

@@ -167,6 +167,20 @@ namespace RevitCliBridge.Tasks
         }
 
         /// <summary>
+        /// Ends a task the client skipped before it ran: a pending task
+        /// answers not started at once and releases its request id.
+        /// Returns false when the task is null or no longer pending,
+        /// because a running call cannot be stopped.
+        /// </summary>
+        public static bool SkipPending(TaskInfo? task, string errorJson)
+        {
+            if (task is null) return false;
+            if (task.Status != CliTaskStatus.Pending) return false;
+            SetTimeout(task, errorJson);
+            return true;
+        }
+
+        /// <summary>
         /// Transition any open task to Lost with outcome unknown: the bridge
         /// started again while the command was open, so nobody can say what
         /// Revit did. Broadcasts a "failed" event with status "lost" and
