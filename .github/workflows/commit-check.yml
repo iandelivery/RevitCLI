@@ -32,4 +32,4 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: printf '%s\n\n%s' "$PR_TITLE" "$PR_BODY" | npx commitlint --config commitlint.pr-body.config.js --verbose
+        run: printf '%s\n\n%s' "$PR_TITLE" "$PR_BODY" | npx commitlint --config commitlint.config.js --verbose

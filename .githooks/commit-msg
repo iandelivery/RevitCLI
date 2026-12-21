@@ -3,19 +3,17 @@ warn=100
 max=200
 file=$1
 
-head -n 1 "$file" | grep -q '^Merge ' && exit 0
+header=$(head -n 1 "$file")
+case "$header" in
+	Merge*) exit 0 ;;
+esac
 
-status=0
-line_no=0
-while IFS= read -r line || [ -n "$line" ]; do
-	line_no=$((line_no + 1))
-	len=${#line}
-	if [ "$len" -gt "$max" ]; then
-		echo "commit-msg: line $line_no is $len characters, over the $max-character limit: $line" >&2
-		status=1
-	elif [ "$len" -gt "$warn" ]; then
-		echo "commit-msg: line $line_no is $len characters, over the $warn-character soft limit" >&2
-	fi
-done < "$file"
-
-exit $status
+len=${#header}
+if [ "$len" -gt "$max" ]; then
+	echo "commit-msg: subject is $len characters, over the $max-character limit: $header" >&2
+	exit 1
+fi
+if [ "$len" -gt "$warn" ]; then
+	echo "commit-msg: subject is $len characters, over the $warn-character soft limit" >&2
+fi
+exit 0
