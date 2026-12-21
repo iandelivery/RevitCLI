@@ -156,14 +156,32 @@ namespace RevitCliBridge.Tasks
         public static void SetTimeout(TaskInfo? task, string errorJson)
         {
             if (task is null) return;
-            var outcome = task.Status == CliTaskStatus.Pending ? TaskOutcome.NotStarted : TaskOutcome.Unknown;
+            EndAsTimeout(task, errorJson,
+                task.Status == CliTaskStatus.Pending ? TaskOutcome.NotStarted : TaskOutcome.Unknown);
+        }
+
+        /// <summary>
+        /// Ends a task the client skipped before it ran: a pending task
+        /// answers not started at once and releases its request id. The
+        /// check and the transition are one step under the task lock,
+        /// because the transition table admits timeout with not started
+        /// from pending alone. Returns false when the task is null or no
+        /// longer pending, because a running call cannot be stopped.
+        /// </summary>
+        public static bool SkipPending(TaskInfo? task, string errorJson) =>
+            EndAsTimeout(task, errorJson, TaskOutcome.NotStarted);
+
+        private static bool EndAsTimeout(TaskInfo? task, string errorJson, TaskOutcome outcome)
+        {
+            if (task is null) return false;
             if (!task.TrySetStatus(CliTaskStatus.Timeout, "failed",
-                    new { task_id = task.TaskId, status = "timeout", result = SafeParseJson(errorJson) }, outcome)) return;
+                    new { task_id = task.TaskId, status = "timeout", result = SafeParseJson(errorJson) }, outcome)) return false;
 
             task.ResultJson = errorJson;
             task.CompletedAt = DateTime.Now;
             if (outcome == TaskOutcome.NotStarted) task.RequestId = null;
             task.Tcs.TrySetResult(errorJson);
+            return true;
         }
 
         /// <summary>

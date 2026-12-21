@@ -232,7 +232,9 @@ afterwards in `late_outcome`, which carries its own `outcome`:
 task with `status: "timeout"`, `outcome: "not_started"` and a result that
 says the client skipped it. The main thread then skips the queued command
 and records `late_outcome.status: "skipped"`. A running task answers 409,
-because nothing in the bridge can stop a running call.
+because nothing in the bridge can stop a running call. The pending check
+and the transition are one step under the task lock, so a task that
+starts while the request is in flight answers 409 as well.
 
 A write carries a `receipt` once the task ends:
 
