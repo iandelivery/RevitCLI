@@ -224,7 +224,7 @@ func (c *SseClient) consumeSSEStream(ctx context.Context, command string, parame
 	if err != nil {
 		return ExitCommandFail, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", JSONContentType)
 	if !c.NoWait {
 		req.Header.Set("Accept", "text/event-stream")
 	}

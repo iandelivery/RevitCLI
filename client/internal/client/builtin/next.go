@@ -316,7 +316,7 @@ func postJSON(ctx context.Context, httpClient *http.Client, baseURL, path string
 	if err != nil {
 		return nil, 0, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", client.JSONContentType)
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	} else {
