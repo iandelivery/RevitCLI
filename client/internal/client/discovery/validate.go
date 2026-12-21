@@ -77,7 +77,7 @@ func validateValue(schema models.CommandParamSchema, value interface{}) (interfa
 			return nil, refusalError(fmt.Sprintf("Parameter '%s' must be an integer.", schema.Name))
 		}
 		if text := checkRange(schema, schema.Name, number); text != "" {
-			return nil, refusalError(fmt.Sprintf("%s", text))
+			return nil, refusalError(text)
 		}
 		return int(number), nil
 	case "double":
@@ -86,7 +86,7 @@ func validateValue(schema models.CommandParamSchema, value interface{}) (interfa
 			return nil, refusalError(fmt.Sprintf("Parameter '%s' must be a number.", schema.Name))
 		}
 		if text := checkRange(schema, schema.Name, number); text != "" {
-			return nil, refusalError(fmt.Sprintf("%s", text))
+			return nil, refusalError(text)
 		}
 		return number, nil
 	case "bool":
@@ -127,7 +127,7 @@ func validateValue(schema models.CommandParamSchema, value interface{}) (interfa
 				}
 			}
 			if text := checkRange(schema, name, number); text != "" {
-				return nil, refusalError(fmt.Sprintf("%s", text))
+				return nil, refusalError(text)
 			}
 			if schema.Type == "int[]" {
 				output = append(output, int(number))
