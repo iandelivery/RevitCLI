@@ -32,23 +32,33 @@ namespace RevitCliBridge.ArchTests
         }
 
         /// <summary>
-        /// The instructions of HandleAsync and of the state machine and
-        /// closures the compiler moved its body into.
+        /// The instructions of every method of the handler and of the
+        /// types the compiler nested under it, recursively: the HandleAsync
+        /// state machine, the display class, and the heartbeat and frame
+        /// sender state machines under that class. The sanity assertions
+        /// prove the heartbeat body is in the set before any DoesNotContain
+        /// over it is trusted.
         /// </summary>
         private static System.Collections.Generic.List<Instruction> HandleAsyncFamily()
         {
             using var assembly = AssemblyDefinition.ReadAssembly(Path.Combine(AppContext.BaseDirectory, "RevitCliBridge.dll"));
-            var type = assembly.MainModule.GetType(HandlerType);
-            var entry = type.Methods.Single(m => m.Name == "HandleAsync");
-            Assert.NotNull(entry.Body);
-            var instructions = entry.Body.Instructions.ToList();
-            foreach (var nested in type.NestedTypes.Where(n => n.Name.StartsWith("<HandleAsync>", StringComparison.Ordinal)))
-            {
-                foreach (var method in nested.Methods.Where(m => m.HasBody))
-                    instructions.AddRange(method.Body.Instructions);
-            }
+            var instructions = WithNested(assembly.MainModule.GetType(HandlerType))
+                .SelectMany(type => type.Methods.Where(m => m.HasBody))
+                .SelectMany(method => method.Body.Instructions)
+                .ToList();
+
             Assert.Contains(instructions, i => Calls(i, "WriteSseEventAsync", "RevitCliBridge.Transport.HttpIo"));
+            Assert.Contains(instructions, i => i.OpCode == OpCodes.Ldstr && (string?)i.Operand == "heartbeat");
+            Assert.Contains(instructions, i => Calls(i, "Cancel", "System.Threading.CancellationTokenSource"));
+            Assert.Contains(instructions, i => i.OpCode == OpCodes.Ldstr && (string?)i.Operand == "sse_client_gone_before_enqueue");
             return instructions;
+        }
+
+        private static System.Collections.Generic.IEnumerable<TypeDefinition> WithNested(TypeDefinition type)
+        {
+            yield return type;
+            foreach (var nested in type.NestedTypes.SelectMany(WithNested))
+                yield return nested;
         }
 
         private static bool Calls(Instruction instruction, string name, string declaringType)
