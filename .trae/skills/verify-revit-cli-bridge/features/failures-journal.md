@@ -13,11 +13,27 @@
   `StartBridge` purges day files older than 30 days. Outcome order in
   `FailureOutcome.Classify`: a thrown exception → `failed`; a rollback
   capture → `rolled_back`; a handler error answer → `failed`; a dry
-  run → `dry_run`; anything else → `committed`. A refused command (the
-  read-only lock, every refusal that returns before the handler runs,
-  and the u5 decision refusals, which return with `handlerRan=false`)
+  run → `dry_run`; anything else → `committed`. A refused command that
+  returns BEFORE the handler runs (the read-only lock, the unknown-command,
+  `document_mismatch` and `document_unconfirmed` refusals, and the u5
+  decision refusals, which all return with `handlerRan=false`)
   journals NOTHING — the count is unchanged (live 2026-12-19: the
-  declined and expired decision refusals added no records). A clean dry
+  declined and expired decision refusals added no records). An error
+  answered INSIDE the handler is journaled as `failed`: `handlerRan`
+  is set before `handler.Handle` (`CommandRouter.cs:195-196`, and
+  `:287` after a destructive allow) and the journal counts it as an
+  answered error (`:300`), so the PR #361 type gate, which lives inside
+  `Handle` (`BridgeCommandBase.cs:92-94`), lands a record — live
+  2026-12-20: `failures --json` lists `{"command": "get_views",
+  "document_title": "model", "error": "Parameter 'limit' must be an
+  integer.", "outcome": "failed", "policy": "suppress", "warnings":
+  []}` (seq 25), and `failures --command create_dimensions --json` →
+  `count: 13`, the newest record the same shape with "Parameter
+  'view_id' must be an integer." (seq 27). The typed client never
+  writes such a record — it exits 1 before sending. Product gap,
+  recorded and not fixed (issue #362): that type-gate error carries no
+  `units` echo (it returns before `UnitsContext.Finish`,
+  `BridgeCommandBase.cs:97`). A clean dry
   run journals nothing too: the guard at `CommandRouter.cs:294-303`
   (early return `:301-303`) returns
   unless the command threw, was rolled back, answered an error, or
@@ -36,7 +52,20 @@
 - Reach — `GET /api/failures?since=<RFC 3339 with offset>&command=<name>
   &outcome=<committed|rolled_back|dry_run|failed>&limit=<1-500>` →
   `{"failures":[...],"count":N}`, newest first, default limit 50; the
-  400 texts come from `Transport\FailureQueryParser.cs`; without a
+  400 texts of a RAW query come from `Transport\FailureQueryParser.cs`
+  (`Invalid request: limit must be an integer from 1 to 500.`,
+  `Invalid request: since must be an RFC 3339 timestamp with a UTC
+  offset, such as 2026-12-16T00:00:00+08:00.`, `Invalid request:
+  outcome must be one of committed, rolled_back, dry_run, failed.`);
+  the CLIENT pre-validates `--limit` and `--since` with its own texts
+  and exit 1, sending nothing
+  (`client\internal\client\builtin\failures.go:87-90`, `:99-104`) —
+  live 2026-12-20: `failures --limit 0` → `Error: --limit must be an
+  integer from 1 to 500, got "0"`; a `--since` without an offset →
+  `--since must be an RFC 3339 timestamp with an offset, such as
+  2026-12-16T00:00:00+08:00, got "<value>"` (source-read). `--outcome`
+  is NOT pre-validated: its bridge 400 text is printed with exit 1
+  (live 2026-12-20, `--outcome bogus`). Without a
   Bearer header it is 401 + `WWW-Authenticate: Bearer` like every
   protected route. Client: `revit-cli failures [--since]
   [--command|-c] [--outcome] [--limit|-l] [--json|-j]` (the client-side
@@ -92,6 +121,12 @@ Run "fail-json-19" ($U + @("failures","--json"))                          # coun
 Run "fail-rb-19"   ($U + @("failures","--outcome","rolled_back","--json")) # count 15
 Run "fail-cm-19"   ($U + @("failures","--outcome","committed","--json"))   # count 49; the newest committed record is a batch sub-wall (task_id suffixed _0) that committed WITH warnings under suppress
 # the raw-mode refusal "Raw execution is disabled. Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable." is a handler-returned error -> journaled as failed under suppress
+# live 2026-12-20 (PR #361 type gate): raw -j {"command":"get_views","parameters":{"limit":"abc"}} -> exit 4
+#   "Parameter 'limit' must be an integer." and the newest record is outcome "failed", policy "suppress",
+#   NO units key (issue #362); `get_views --limit 0` (typed, range-refused) -> exit 4 "Parameter 'limit'
+#   must be an integer from 1 to 5000. Got '0'." WITH the units echo, also journaled failed;
+#   `get_views --limit abc` (typed) -> client exit 1 "Error: --limit must be an integer" + a Usage line,
+#   no request, nothing journaled
 # raw HTTP: GET /api/failures?outcome=rolled_back&limit=1 -> 200 {"failures":[...],"count":1}; the same without the Bearer key -> 401
 ```
 
@@ -101,8 +136,14 @@ Run "fail-cm-19"   ($U + @("failures","--outcome","committed","--json"))   # cou
   raw probe: it raises a MODAL Revit warning dialog the bridge cannot
   auto-resolve and the session hangs on it. Drive the wall-overlap
   class instead (live 2026-12-17).
-- A zero-document `doc_close` answers the base refusal and journals
-  nothing — the handler never runs.
+- A zero-document `doc_close` answers the base refusal "No active
+  document." — and, since that answer comes from
+  `DocumentCommandBase.Execute` (`BridgeCommandBase.cs:139-143`) inside
+  `Handle` under `handlerRan=true`, it IS journaled as `failed`
+  (source-read; not driven live this pass). The base's own
+  `--dry-run`-unsupported and units-prepare answers (`:82-88`) take the
+  same path — only a refusal that returns before `Handle` journals
+  nothing.
 - A `+` in a raw `since` value must be percent-encoded in curl
   (`since=2026-12-16T00:00:00%2B08:00`) or the server reads a space;
   the client encodes it for you.

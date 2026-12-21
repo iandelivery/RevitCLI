@@ -97,7 +97,13 @@ schedules and browser rows fall to the generic refusal.
   2026-12-12 for 999999999 and for the level id 311, on create_view
   and duplicate_view alike; the rollback leaves no view behind —
   get_views count unchanged) where it used to exit 0 and create the
-  view without the template. A taken
+  view without the template. A NON-NUMERIC `template_id` never
+  reaches that check since PR #361: typed `create_view --template_id
+  abc` is a client exit 1 `Error: --template_id must be an integer`
+  plus the `Usage:` line, and raw `template_id "abc"` is exit 4
+  `Parameter 'template_id' must be an integer.` with NO `units` key
+  (product gap, issue #362; both live 2026-12-20) — the silent
+  without-template creation of #248 is gone. A taken
   `name` is swallowed by Revit (`Level 1(1)`), unlike `duplicate_view`.
   Dry-run: `dry_run:true`, `[DRY-RUN] View validated and rolled back.`,
   and the result still carries the rolled-back `element_id`, `name` and
@@ -145,20 +151,30 @@ schedules and browser rows fall to the generic refusal.
   {reason:"NotPrintable"} (exit 4, live 2026-12-13 with
   `--view_id 959491`) — because a schedule cannot be activated
   anyway (the Revit API answers "Cannot make a template view active" for
-  templates). The raw `view_name` path (undeclared in the schema, so
-  `raw -j` only — see the Gotchas) matches NON-template views only: its
-  refusals exclude templates (`SetActiveViewHandler.cs:52-61`,
+  templates). `view_name` IS declared (`SetActiveViewHandler.cs:23-26`;
+  `view_id` itself is `Required = false` at `:21`), so the typed name
+  path works: `set_active_view --view_name "Level 1"` → exit 0
+  `{view_id:312,view_name:"Level 1",view_type:"FloorPlan"}`, "Active
+  view changed successfully." (live 2026-12-20). A bare
+  `set_active_view` passes the client (neither parameter is required)
+  and exits 4 at the bridge `Missing required parameter: view_id or
+  view_name.` (`:44-45`; live 2026-12-20). The name path matches
+  NON-template views only: its
+  refusals exclude templates (`SetActiveViewHandler.cs:57-66`,
   source-read 2026-12-17). Sheets and 3D are printable and activate.
 - `zoom_to_fit [--element_id | --element_ids]` → `{zoom_type:"all"}` or
   `{zoom_type:"elements",element_count,element_ids}`; acts on the ACTIVE
-  view only in the typed client — the declared parameters are only
-  `element_id`/`element_ids` (live 2026-12-19: typed `--view_id 312` is
-  a client exit 1 `Error: unknown parameter '--view_id' for
-  'zoom_to_fit'`; bare `zoom_to_fit` answers "Zoomed to fit all
-  elements." on the active view), but the RAW path also reads a `view_id`
-  (`HandlerUtilities.cs:128-137`), so
-  `raw -j {"command":"zoom_to_fit","parameters":{"view_id":312}}` zooms
-  view 312 without activating it (source-read 2026-12-15). Non-graphical active view → `View 'Planting Schedule'
+  view only, on BOTH paths — the handler declares and reads only
+  `element_id`/`element_ids` (`ZoomToFitHandler.cs:19-23`, `:44-45`) and
+  takes the view from `TryResolveActiveView` (`:38-42`). Typed
+  `--view_id 312` is a client exit 1 `Error: unknown parameter
+  '--view_id' for 'zoom_to_fit'` + `Known parameters: element_id,
+  element_ids` (live 2026-12-19 and 2026-12-20); a RAW `view_id` is
+  IGNORED — live 2026-12-20, `raw -j {"command":"zoom_to_fit",
+  "parameters":{"view_id":312}}` while `{3D}` was active answered
+  "Zoomed to fit all elements." for the ACTIVE `{3D}`, not view 312
+  (the earlier source-read claim that it zooms 312 was wrong:
+  `HandlerUtilities.cs:128` belongs to another resolver). Non-graphical active view → `View 'Planting Schedule'
   (Schedule) is not a graphical view; there is nothing to zoom.`; a null
   active view → `No active view.`; a printable view not open in the UI →
   `Active view is not open in the UI.`
@@ -207,7 +223,7 @@ schedules and browser rows fall to the generic refusal.
   `dpi:"DPI_72"`, file_size 98225. Live 2026-12-13 and 2026-12-19 the same drive
   exits 0 with file_size 98410). The handler checks only `IsTemplate`
   on the view that is ACTIVE when the command starts
-  (`ExportViewHandler.cs:43-48` — no `TryResolveView`, no printability
+  (`ExportViewHandler.cs:56-58` — no `TryResolveView`, no printability
   guard; the `cannot be exported` text is handed to `ViewRejected`, which
   emits the shared template message for a Template verdict,
   `HandlerUtilities.cs:216-221`) — unreachable live, because the Revit
@@ -215,7 +231,7 @@ schedules and browser rows fall to the generic refusal.
   setting `ActiveView` to a template throws "Cannot make a template view
   active"). By name, templates are EXCLUDED from the match and the
   comparison is case-insensitive over ALL non-template views
-  (`ExportViewHandler.cs:52-67`): exactly one match exports (`level 1`
+  (`ExportViewHandler.cs:64-77`): exactly one match exports (`level 1`
   exports Level 1), zero matches keep the name miss `View
   'Architectural Reflected Ceiling Plan' not found in the document.`
   (live 2026-12-06 and 2026-12-10), and MORE THAN ONE match refuses with
@@ -231,26 +247,31 @@ schedules and browser rows fall to the generic refusal.
   JSON has the keys message, status, task_id and units and no rejection
   key). With a name the
   handler switches the active view to the target BEFORE opening the
-  transaction (`:124-133`) and restores the previous one in a `finally`
-  (`:153-157`), so the
+  transaction (`:134-143`) and restores the previous one in a `finally`
+  (`:163-167`), so the
   active view is unchanged afterwards — also after a failed export (live
   2026-12-10: {3D} and Level 2 both survived). Without `--view_name` the
   active view is exported. `--output_path` defaults to
-  `<temp>\revit_export.png` (`:69-70`); `--dpi` defaults to `300` →
+  `<temp>\revit_export.png` (`:79-80`); `--dpi` defaults to `300` →
   `dpi:"DPI_300"` (72/150/300/600 are recognised, anything else is 300,
-  `:88-95`; `--resolution` defaults to 2000, `:79`). The typed client
+  `:98-105`; `--resolution` defaults to 2000, `:89`). The typed client
   has NO `--view_id` parameter: `export_view --view_id 312` is a client
   exit 1 `Error: unknown parameter '--view_id' for 'export_view'` (live
   2026-12-15) — export a specific view by id via `set_active_view` first,
   then drive `export_view` bare (live 2026-12-15: exit 0, `dpi:"DPI_72"`,
   file_size 84823). The
-  result echoes `export_range` (`CurrentView`) and `shadow_file_type`
-  (`PNG`) although neither is a declared parameter — as flags they are a
-  client exit 1 with three lines on stderr: `Error: unknown parameter
-  '--export_range' for 'export_view'`, then `Known parameters:
-  view_name, output_path, file_type, dpi, fit_direction, zoom_type,
-  resolution, zoom_value`, then a `Usage:` line (`dynamic.go:59-74`,
-  PR #168; live 2026-12-13).
+  result echoes `export_range` and `shadow_file_type`, and BOTH ARE
+  declared parameters (`ExportViewHandler.cs:32-36`, enum
+  `current_view|visible_region`, default `current_view`; `:22-26`,
+  enum png/bmp/jpeg/tiff/targa, default png — read at `:86-87`): live
+  2026-12-20, `export_view --export_range visible_region
+  --shadow_file_type png` exits 0 with `"export_range":
+  "VisibleRegionOfCurrentView"` and `"shadow_file_type": "PNG"` in the
+  result. The 2026-12-13 statement that the flags were a client exit 1
+  `Error: unknown parameter '--export_range' for 'export_view'` is
+  stale. The schema's full list is view_name, output_path, file_type,
+  dpi, fit_direction, zoom_type, resolution, zoom_value, export_range
+  and shadow_file_type.
   `--dry-run` is refused on both paths: client exit 1 `command
   'export_view' does not support --dry-run`, raw exit 4 `Command
   'export_view' does not support --dry-run`. No `CanBePrinted` guard: a
@@ -340,6 +361,8 @@ Run "cv-bad"   ($U + @("create_view","--type","plan"))                          
 Run "cv-tpl-bad"  ($U + @("create_view","--type","plan","--level_id","311","--template_id","999999999"))   # exit 4 "Element with ID 999999999 is not a view template." (no view left, PR #243)
 Run "cv-tpl-lvl"  ($U + @("create_view","--type","plan","--level_id","311","--template_id","311"))         # exit 4 "Element with ID 311 is not a view template." (a level, not a template)
 Run "dup-tpl-bad" ($U + @("duplicate_view","--view_id","312","--template_id","999999999"))                # exit 4, same refusal (PR #243)
+Run "cv-tpl-abc" ($U + @("create_view","--type","3d","--name","v-cli","--template_id","abc"))              # CLIENT exit 1 "Error: --template_id must be an integer" + Usage — nothing sent (PR #361; live 2026-12-20)
+Run "cv-tpl-abc-raw" ($U + @("raw","-j",'{"command":"create_view","parameters":{"type":"plan","level_id":311,"name":"v-raw","template_id":"abc"}}'))   # exit 4 "Parameter 'template_id' must be an integer." with NO units key (issue #362; live 2026-12-20)
 Run "avt-name" ($U + @("apply_view_template","--template_name","Architectural Elevation","--view_type","Elevation"))   # exit 0, template_id 9605, total 4
 Run "avt-all"   ($U + @("apply_view_template","--template_id","9599","--all_non_template","true"))                     # exit 0, rows for every non-template view
 Run "avt"      ($U + @("apply_view_template","--template_id","9599","--view_ids","<NEW_CEILING_PLAN_ID>"))   # typed int[] flag works (raw -j with "view_ids":[...] is equivalent) — success_count 1; live 2026-12-19 with view_ids 1093224: "Applied view template: 1 succeeded, 0 failed.", results[0].view_name "Maint 336 tpl", error null
@@ -350,7 +373,10 @@ Run "sav-3d"   ($U + @("set_active_view","--view_id","960621"))       # ThreeD (
 Run "sav-tpl"  ($U + @("set_active_view","--view_id","9599"))         # exit 4 "View 9599 is a view template. Pass a view that is not a template." + Template rejection (policy "AnyPrintableView", view_type "CeilingPlan", outcome not_started; live 2026-12-19)
 Run "sav-sched" ($U + @("set_active_view","--view_id","959491"))      # exit 4 "not a printable view" (schedules are refused before activation)
 Run "sav-plan" ($U + @("set_active_view","--view_id","312")); Run "zoom-plan" ($U + @("zoom_to_fit"))           # zoom_type all, "Zoomed to fit all elements." (live 2026-12-19)
-Run "zoom-bad" ($U + @("zoom_to_fit","--view_id","312"))                                                              # CLIENT exit 1 "Error: unknown parameter '--view_id' for 'zoom_to_fit'" — the schema declares only element_id/element_ids (live 2026-12-19)
+Run "zoom-bad" ($U + @("zoom_to_fit","--view_id","312"))                                                              # CLIENT exit 1 "Error: unknown parameter '--view_id' for 'zoom_to_fit'" — the schema declares only element_id/element_ids (live 2026-12-19 and 2026-12-20)
+Run "sav-name" ($U + @("set_active_view","--view_name","Level 1"))       # exit 0 {view_id 312, view_name "Level 1", view_type FloorPlan}, "Active view changed successfully." — view_name IS declared (live 2026-12-20)
+Run "sav-bare" ($U + @("set_active_view"))                              # exit 4 "Missing required parameter: view_id or view_name." — neither is required, so the client sends the empty command (live 2026-12-20)
+Run "sav-3d-2" ($U + @("set_active_view","--view_id","960621")); Run "zoom-raw-vid" ($U + @("raw","-j",'{"command":"zoom_to_fit","parameters":{"view_id":312}}'))   # "Zoomed to fit all elements." for the ACTIVE {3D}: the raw view_id is ignored (live 2026-12-20)
 Run "sb-set"   ($U + @("set_section_box","--view_id","960621","--element_ids","176804"))   # source elements, active true, view_name "{3D}" (live 2026-12-19)
 Run "sb-plan"  ($U + @("set_section_box","--view_id","312"))                              # "Element with ID 312 is not a 3D view."
 Run "sb-off"   ($U + @("toggle_section_box","--view_id","960621","--enable","false"))    # "Section box disabled." (live 2026-12-19)
@@ -362,6 +388,8 @@ Run "ev"       ($U + @("export_view","--view_name","Level 1","--output_path","<S
 Run "ev-miss"   ($U + @("export_view","--view_name","nope"))                    # exit 4 "View 'nope' not found in the document."
 Run "ev-sched"  ($U + @("export_view","--view_name","Planting Schedule"))        # exit 4 "Failed to export view: The current view cannot be exported as an image ..."; the active view still survives
 Run "ev-dry"    ($U + @("export_view","--view_name","Level 1","--dry-run"))     # CLIENT exit 1 "command 'export_view' does not support --dry-run"
+Run "ev-range"  ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72","--export_range","visible_region","--shadow_file_type","png"))   # exit 0, file_size 54726, "export_range":"VisibleRegionOfCurrentView", "shadow_file_type":"PNG" — both flags ARE declared (live 2026-12-20)
+Run "ev-jpg"    ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\x.jpg"))   # exit 0 "View exported successfully." but file_size 0, file_type PNG, and <SCRATCH>\x.png (99268 bytes) is written instead of x.jpg — product gap, issue #357 (live 2026-12-20)
 Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
 Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312"))              # "... cannot hide itself ..."
 Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
@@ -493,6 +521,14 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   `finally`; live 2026-12-10 on main `187bca7` the by-name export exits
   0 and the previous view is back afterwards. A 4 with that text is now
   a REGRESSION.
+- Product gap, recorded and not fixed (issue #357): the output path's
+  extension is ignored when it differs from `file_type`. Live
+  2026-12-20: `export_view --view_name "Level 1" --output_path
+  <SCRATCH>\x.jpg` (default `file_type` png) exits 0 with
+  `file_size: 0`, `file_type: "PNG"`, and a 99268-byte `x.png` lands
+  next to the requested `x.jpg` — the result's `file_size` is not the
+  written file's size either. Pass a path whose extension matches
+  `file_type`, or read the written file before trusting `file_size`.
 - Bare `toggle_section_box` on a view whose section box is ALREADY active
   answers `Section box enabled.` with `active:true` again (live
   2026-12-08, 3 consecutive drives, and live 2026-12-13: two bare
@@ -505,8 +541,12 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   found for the given element IDs. Skipped: [195169]` (live 2026-12-08)
   while the floor 176804 set real bounds — pick a floor or furniture
   element for the section-box drive.
-- `set_active_view` declares `view_id` required although a `view_name`
-  path exists; the Go client therefore rejects `--view_name` client-side.
+- `set_active_view` declares NEITHER `view_id` nor `view_name` as
+  required (`SetActiveViewHandler.cs:21`, `:23-26`) and enforces the
+  choice itself: a bare call exits 4 `Missing required parameter:
+  view_id or view_name.` (`:44-45`; live 2026-12-20), and the typed
+  `--view_name` path works (exit 0). The older note that the client
+  rejected `--view_name` is stale.
 - `export_element_snapshot` restores the previous section box only when
   the 3D view had one before the snapshot (`if (useSectionBox && oldBox
   is not null)`, `ExportElementSnapshotHandler.cs:287-296`); a 3D view

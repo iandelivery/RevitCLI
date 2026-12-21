@@ -68,7 +68,25 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > `/api/failures` and every failures query 401'd. New feature file:
 > `features/agent-loop.md`. Not re-driven: the 401 text matrix
 > (2026-12-03 stands), the real-bridge late-outcome `--wait` journey
-> (2026-12-15 stands; the bridge pass re-proves the endpoint side)).
+> (2026-12-15 stands; the bridge pass re-proves the endpoint side));
+> maintained 2026-12-20 against main `b599d12` (the dual-skill maintain
+> pass after PRs #358-#361: all 7 features re-read from source, 54
+> drives against the mock, client vv3.1.0-125-gb599d12. Doc fixes — the
+> PR #361 typed-value gate: `Error: --<flag> must be an integer|a
+> number|a boolean` + a `Usage: <cmd>` line, exit 1, no request, sitting
+> in the order chain AFTER the required check and BEFORE the dry-run
+> check, array flags outside it (`cannot parse "abc" as int, skipping`
+> warning, command sent); the exit-1 inventory in
+> connection-and-exit-codes and agent-loop gained it (an unsent command
+> writes no run journal); `--timeout 0` is a client exit 1 before any
+> request; the Flags list is nine; `list --json` carries
+> `default_timeout_seconds`; the bare `skill uninstall` in a non-TTY
+> helper cancels with exit 0 — use `--target`; the `failures` 401 body
+> is pretty-printed, `--limit`/`--since` are client-validated and
+> `--outcome` is the bridge's 400 text; `--run` rejects a leading dash;
+> the `$wall` recipe variable is defined; stale line refs rebased. Not
+> re-driven: the 401 text matrix (2026-12-03 stands), the real-bridge
+> journeys (2026-12-15 and 2026-12-19 stand).)
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
@@ -77,32 +95,44 @@ one-shot command: parse args → resolve a bridge URL → HTTP/SSE → print →
 ## Ground truth (from source, cite when asserting)
 
 **Exit codes** (`internal/client/sseclient.go:23-29`): `0` success; `1` usage
-error (unknown command, bad flags, missing required params, instance
+error (unknown command, bad flags, missing required params, an
+unconvertible typed value — PR #361, `dynamic.go:96-102`, instance
 resolution failure); `2` bridge unreachable / auth rejected; `3` timeout
 (`"Revit API execution timed out."`); `4` command failed (any other
-`failed`/error response).
+`failed`/error response). `5` waiting for a human, `6` not started and
+`7` host unresponsive complete the 0-7 contract
+(`internal/client/nextaction/nextaction.go:11-19`; surfaced by
+`decide`/`wait`/`task answer`, never by the SSE path — agent-loop.md;
+the `--help` banner lists all eight, live 2026-12-20).
 
-**Global flags** (`cmd/revit-cli/main.go:71-131`, manual parsing, both
+**Global flags** (`cmd/revit-cli/main.go:81-159`, manual parsing, both
 `--flag value` and `--flag=value`): `--url` (highest precedence) > `--pid` >
 `--revit` > single auto-discovered instance > exit-1 guidance table
-(`internal/instance/discovery.go:112-155`). `--timeout` seconds (default 120,
-min 1). `--no-wait` (bare token; sends `async:true`, drops SSE Accept,
+(`internal/instance/discovery.go:136-179`). `--timeout` seconds (min 1;
+`--timeout 0` exits 1 `Invalid --timeout value: 0 (expected a positive
+number of seconds)` before any request, `main.go:131-136`; without it
+the client sends no `timeout_seconds`, so the bridge applies its
+`default_timeout_seconds`, and the client's own wait is bounded by the
+default the bridge published in its registry — 120 s only as a
+never-sent fallback for a bridge that predates the field,
+`sseclient.go:31-52`; live 2026-12-20). `--no-wait` (bare token; sends
+`async:true`, drops SSE Accept,
 prints `task_id:` and exits 0). `--request-id` (sent as `X-Request-Id`;
 empty → auto-generated per invocation). `--units` repeatable: `project`
 sentinel or `kind=unit` pairs; mixing both or malformed → exit 1 AFTER URL
-resolution + schema fetch, BEFORE any execute request (`main.go:210-236,
-249-254`). `--expect-document <title or path>` (hint-only, like
+resolution + schema fetch, BEFORE any execute request (`main.go:244-278`,
+called when `makeSend` is built at `:286`/`:499`). `--expect-document <title or path>` (hint-only, like
 `--units`): exit 1 on a missing value (`Error: --expect-document requires a
-value (a document title or full path)`, `main.go:91`) or a blank one
-(`...requires a non-empty document title or full path`, `main.go:135`) BEFORE
+value (a document title or full path)`, `main.go:99-101`) or a blank one
+(`...requires a non-empty document title or full path`, `main.go:146-149`) BEFORE
 URL resolve; when set, every request payload gains
 top-level `expected_document` and the bridge answers exit 4 with a
 `document_mismatch` body when it matches neither the active document's
 title nor its path. The `task` builtin also takes `--request-id <id>` and
-`--wait <0-60>` (`builtin/system.go:177-204`): one held GET to
+`--wait <0-60>` (`builtin/system.go:164-214`): one held GET to
 `/api/task?request_id=` or `?wait=`, exit code purely by HTTP status (a
 timeout snapshot is a 200 → exit 0), with stderr hints for
-`late_outcome`/`still_waiting` (`system.go:206-225`) — the mock strips query
+`late_outcome`/`still_waiting` (`system.go:260-283`) — the mock strips query
 strings, so both are only observable against a real bridge (live 2026-12-15:
 `task -ti <timed-out-id>` exits 0 with the `--wait 30` hint; `--wait 15`
 held until `late_outcome` and printed "Revit finished after the timeout.").
@@ -210,7 +240,8 @@ Cover the mapped features (one drive each minimum, see `features/`):
 3. `features/schema-discovery.md` — commands/catalog/schema, cache TTL,
    ETag/304, stale fallback, dynamic `--help` with unit kinds, did-you-mean.
 4. `features/dynamic-commands.md` — flag parsing, required validation,
-   dry-run, `--units` injection and pre-connect rejection, SSE execution,
+   typed-value validation (PR #361: exit 1, unsent), dry-run,
+   `--units` injection and pre-connect rejection, SSE execution,
    `--no-wait` + `task -ti`, `--request-id` dedup, failure exit codes.
 5. `features/configure-and-skill.md` — the read-only paths only
    (`configure check/port`, `skill show`, `skill install --list`).
