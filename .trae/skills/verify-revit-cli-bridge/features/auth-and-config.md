@@ -7,23 +7,37 @@
   Scope: every `/api/*` route except `/api/health`, `/api/identity`,
   `/api/auth/status`. One u5 carve-out: `POST
   /api/decisions/{id}/decide` accepts a single-use decision token in
-  place of the key (`AuthPolicy.cs:41-44` `AcceptsDecisionToken`, wired
-  at `CliHttpServer.cs:173-190`); a wrong token still 401s
-  (`AuthPolicy.cs:36-39`). Live 2026-12-19: `/api/host` and
+  place of the key, and since PR #367 that bearer must be TOKEN-SHAPED
+  (`DecisionToken.IsShaped` `DecisionToken.cs:46-55`,
+  `AuthPolicy.AcceptsDecisionToken` `AuthPolicy.cs:47-51`, wired
+  at `CliHttpServer.cs:173-190`): only the 43-char URL-safe shape
+  reaches the decision registry — any other bearer 401s at the gate
+  without burning the failure count; a wrong-shaped key still 401s
+  (`AuthPolicy.cs:36-46`). Live 2026-12-21: `Bearer short` on the
+  decide path → 401, the real key on `/api/status` → 200. Since PR #367
+  `/api/health` answers liveness-only `{status,timestamp,read_only}`
+  without the key; `host`, `pending_decisions` and `decision` ride
+  only with a valid key (`HealthPayload.cs:19-38`,
+  `CliHttpServer.cs:1094-1096`; live 2026-12-21 split). Request bodies
+  decode as UTF-8 unless a Content-Type charset names another encoding
+  (PR #366, `BodyEncoding.cs:19-28` wired at `HttpIo.cs:69`).
+  Live 2026-12-19: `/api/host` and
   `/api/decisions` answered 401 without a key (not public). The key is
   43 chars (`[A-Za-z0-9_-]`, 32 random
   bytes URL-safe Base64). It is written BOTH to the instance registry
   file (how the client auto-discovers it) and to
   `<addins>\<year>\RevitCliBridge\.config\cli_bridge_setting.json`
   (atomic write); when that persistence FAILS the key is still used for
-  the session only, with a WARN (`CliBridgeConfig.cs:468-484`, the WARN
-  at `:481-483`). A reload that reads an empty `api_key` logs
+  the session only, with a WARN (`CliBridgeConfig.cs:469-485`, the WARN
+  at `:482-484`). A reload that reads an empty `api_key` logs
   `config_api_key_carried_over` and keeps the session key
-  (`CliBridgeConfig.cs:312-316`). A wrong
+  (`CliBridgeConfig.cs:313-317`). A wrong
   key → 401 + `WWW-Authenticate: Bearer`; the
   client prints key-sync guidance (`configure setup`) and exits 2 on
   execute paths; `status` and `task` answer the 401 with exit 1, while
-  `health` is public and exits 0 even with a bad key (live 2026-12-06).
+  `health` is public and exits 0 even with a bad key (live 2026-12-06;
+  since PR #367 a bad key on `health` means a liveness-only body — the
+  keyed host state needs the RIGHT key).
   `task answer` is the exception: its 401 (and a 503) exits 2
   (`client\internal\client\builtin\system.go:208-209`, `ExitConnect = 2`
   at `sseclient.go:26`; source-read, not driven live this pass).
@@ -72,7 +86,7 @@
   it, `ConfigReloadCoordinator.cs:248,315`, which is how it lands in
   the restart-only set below), `enabled` true, `port` 5000, `auto_port`
   true,
-  `default_timeout_seconds` 180 (`CliBridgeConfig.cs:233-235`; a request may
+  `default_timeout_seconds` 180 (`CliBridgeConfig.cs:236`; a request may
   override it per command with its `timeout_seconds` field, and a value
   of 0 or less answers 400 `Invalid request: 'timeout_seconds' must be
   greater than 0.` before any task exists, `RevitCommandInput.cs:46-49`;
@@ -120,7 +134,7 @@
   the file held broken JSON — and the failed attempt still consumes the
   generation number. Deleting the file falls back to the defaults. The
   legacy `timeout_seconds` key renames on load with a WARN
-  (`CliBridgeConfig.cs:337-347`, the WARN at `:343`; live `config_key_renamed key=timeout_seconds
+  (`CliBridgeConfig.cs:338-348`, the WARN at `:344`; live `config_key_renamed key=timeout_seconds
   use=default_timeout_seconds`). Live 2026-12-19, one session: the
   legacy `"timeout_seconds": 100` → `config_reloaded generation=3 …
   changed=-` (renamed with that WARN; 100 was already the live value —
@@ -157,25 +171,25 @@
   from Initialize at `CliBridgeStateManager.cs:105` and from the Toggle
   re-enable at `:146-152`) marks each ledger operation that was still open
   as lost and appends its `lost`/`unknown` line
-  (`TaskRegistry.MarkLostOnStartup`, `Tasks\TaskRegistry.cs:224-242`,
-  called at `CliBridgeStateManager.cs:206` and `:358-371`), logs WARN
+  (`TaskRegistry.MarkLostOnStartup`, `Tasks\TaskRegistry.cs:221-239`,
+  called at `CliBridgeStateManager.cs:206` and `:369-382`), logs WARN
   `operation_ledger_marked_lost count=N` (when N > 0) BEFORE "CLI
   Bridge enabled on port", then purges day files older than 30
   days; any failure there logs WARN
   `operation_ledger_startup_failed` and the listener still starts. Live
   2026-12-19: `count=1` for one open line planted before a relaunch.
   `TaskRegistry.Ledger` defaults to `OperationLedger.Default`
-  (`TaskRegistry.cs:22`). The ledger itself starts in `StartBridge`,
+  (`TaskRegistry.cs:23`). The ledger itself starts in `StartBridge`,
   not in `BridgeApp`: PR #336's +25 lines there are
   `DocumentChanged += OnDocumentChanged` →
-  `WriteReceiptCapture.RecordChange` (`BridgeApp.cs:36`, `:92-108`;
-  detached at `:86`), which feeds the write receipt's
+  `WriteReceiptCapture.RecordChange` (`BridgeApp.cs:38`, `:111-124`;
+  detached at `:90`), which feeds the write receipt's
   created/deleted/modified ids.
 - Config validation. Five keys are normalized at load
-  (`ValidateSizeLimits` `CliBridgeConfig.cs:367-386`,
-  `ValidateHangThreshold` `:393-403`, `ValidateDecisionTtl`
-  `:410-420`, `ValidateWarningPolicy` `:430-447`, all reached from
-  `LoadFromFile` `:304-318`; PRs #290 and #299 plus the u5 pair), each
+  (`ValidateSizeLimits` `CliBridgeConfig.cs:368-387`,
+  `ValidateHangThreshold` `:394-404`, `ValidateDecisionTtl`
+  `:411-421`, `ValidateWarningPolicy` `:431-448`, all reached from
+  `LoadFromFile` `:305-319`; PRs #290 and #299 plus the u5 pair), each
   with a WARN line
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
   `max_page_size_bytes` or `max_request_body_size_bytes` of 0 or less
@@ -191,7 +205,7 @@
   Every other key is deserialized as written. Source-read:
   `max_command_queue_size` of 0 or less always answers 429.
   The only refusal is a wrong JSON type or invalid
-  JSON: the exception escapes Initialize and `BridgeApp.cs:77-81` shows
+  JSON: the exception escapes Initialize and `BridgeApp.cs:81-85` shows
   "Failed to start: " with no listener.
 - Paging budget. `max_page_size_bytes` (long, 4194304) is in no shipped
   template. The repo copy
@@ -199,8 +213,8 @@
   (adding `require_expected_document` and `warning_policy`),
   `build.ps1:141-149` writes 6, and the client's `configure setup`
   writes 8 (`client\internal\client\builtin\configure.go:517-526`). It
-  is documented in `bridge\README.md:59,74`,
-  `bridge\docs\api-reference.md:352,360`, `bridge\docs\commands.md:61`
+  is documented in `bridge\README.md:59,78`,
+  `bridge\docs\api-reference.md:685,707`, `bridge\docs\commands.md:65`
   and `bridge\docs\testing.md:44`. Live 2026-12-13: after the
   feat/240-byte-budget-per-page stack build the deployed file held eight
   keys (`allow_raw_execution`, `api_key`, `auto_port`, `enabled`,
@@ -268,7 +282,7 @@
   `status=error` line is logged) — but the task keeps its `accepted`
   ledger line and ends `pending` → `failed` with outcome `not_started`
   in `operations\*.jsonl` (the arrival written at
-  `TaskRegistry.cs:68`). A handler-RETURNED error IS journaled in the
+  `TaskRegistry.cs:66`). A handler-RETURNED error IS journaled in the
   failure journal: the raw-mode refusal "Raw execution is disabled. Set
   'allow_raw_execution: true' in cli_bridge_setting.json to enable."
   (exit 4, units echo present) landed as a `failed` record under
@@ -377,21 +391,21 @@
   which appends `instances`):
   `REVIT_CLI_DATA_DIR` → `%LOCALAPPDATA%\revit-cli\instances` →
   `%USERPROFILE%\.revit-cli\instances` → `%APPDATA%\revit-cli\instances`;
-  the Go client (`client\internal\client\discovery\cache.go:190-196`
-  for the tier comment, `:197-225` for `DataDir`) agrees on tiers 1-3
+  the Go client (`client\internal\client\discovery\cache.go:196-202`
+  for the tier comment, `:203-229` for `DataDir`) agrees on tiers 1-3
   and ends at `<exe dir>\.revit-cli` (portable mode) instead of
   `%APPDATA%`.
 - Request id (PR #336) — a repeated `X-Request-Id` answers the kept
   task instead of running again (`request_dedup`,
-  `Transport\CliHttpServer.cs:431-437`, the SSE twin
-  `SseExecuteHandler.cs:117`). After a restart
+  `Transport\CliHttpServer.cs:430-436`, the SSE twin
+  `SseExecuteHandler.cs:119`). After a restart
   `GET /api/task?request_id=<id>` rebuilds from the ledger
-  (`Tasks\TaskRegistry.cs:96-105` →
+  (`Tasks\TaskRegistry.cs:93-102` →
   `Operations\OperationLedger.cs:126-140`) → 200 `status:"lost"`,
   `outcome:"unknown"`, result message "Revit restarted while the
   command was open. Its outcome is unknown."; a resend with that id
   replays the snapshot (exit 0) instead of running.
-  `POST /api/task/{id}/skip` (`TaskRegistry.cs:52-58`) is covered in
+  `POST /api/task/{id}/skip` (`TaskRegistry.cs:52-55`) is covered in
   sse-and-tasks.md.
 - Client timeout — the Go client sends no `timeout_seconds` field unless
   `--timeout` is passed (`client\internal\client\sseclient.go:47-52`, the
@@ -576,7 +590,12 @@ $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
   `%LOCALAPPDATA%\revit-cli\cache\servers\schema-cache_<host>_<port>.json`
   before blaming the flag.
 - Product doc gaps (outside this skill), both closed by 2026-12-14:
-  `bridge\README.md:77` now says a null or empty `api_key` never
-  disables auth, and `bridge\docs\api-reference.md:359-365` describes
-  the three normalized keys instead of a range check (PRs #265, #290,
-  #299). Both tables list `warning_policy`.
+  `bridge\README.md:81` now says a null or empty `api_key` never
+  disables auth, and `bridge\docs\api-reference.md:714-723` describes
+  the normalized keys instead of a range check (PRs #265, #290,
+  #299). Both tables list `warning_policy`. Still open (source-read
+  2026-12-21): `api-reference.md:715` says the loader "normalizes four
+  keys" where the code normalizes five (`CliBridgeConfig.cs:368-448`,
+  `decision_ttl_seconds` missing from its list), and the
+  `notify_command` row (~`:704`) says default `null` while the code and
+  this file say `""`.

@@ -39,13 +39,13 @@
   thrown out of a handler (all built outside `UnitsContext.Finish`; the
   unsupported-dry-run branch needs `raw -j` — typed, the client exits 1
   before the bridge). Also echo-less since u5: the dialog-answers 400
-  (`CliHttpServer.cs:394-400` / `SseExecuteHandler.cs:79-85`), the
-  fingerprint 400 (`CliHttpServer.cs:402-408` /
-  `SseExecuteHandler.cs:87-93`), the `RefusedWhileWaiting` 409
-  (`CliHttpServer.cs:410-415`, built by `WaitingRefusal` `:640-648`),
+  (`CliHttpServer.cs:393-399` / `SseExecuteHandler.cs:81-87`), the
+  fingerprint 400 (`CliHttpServer.cs:401-407` /
+  `SseExecuteHandler.cs:89-95`), the `RefusedWhileWaiting` 409
+  (`CliHttpServer.cs:409-414`, built by `WaitingRefusal` `:639-647`),
   the destructive-gate fingerprint mismatch (`CommandRouter.cs:266-270`)
   and the decision-gate refusal (`CommandRouter.cs:278-280`).
-  `RefusedWhileWaiting` calls `CommandRouter.GetHandler` (`:634`), so an
+  `RefusedWhileWaiting` calls `CommandRouter.GetHandler` (`:633`), so an
   unknown command while a person is owed answers 409, not the
   unknown-command error — still no echo. Gate order is unchanged: the
   three pre-queue refusals run strictly before units parsing

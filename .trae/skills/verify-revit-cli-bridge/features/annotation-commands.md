@@ -64,7 +64,7 @@ no active view), carries a `rejection` object next to `message` (issue
 eligible_view_types[]}`, enums as strings, exit code 4 for every kind,
 and since PR #333 a top-level `outcome:"not_started"` beside them —
 `HandlerUtilities.ViewRejected` builds every one
-(`HandlerUtilities.cs:206-225`, `Abstractions/CommandResponse.cs:178-185`,
+(`HandlerUtilities.cs:230-249`, `Abstractions/CommandResponse.cs:178-185`,
 the outcome stamp at `:184`; live
 2026-12-19 for `create_text_note --view_id 960621`: exit 4 `Text
 notes cannot be placed in view '{3D}' (ThreeD).` with
@@ -72,11 +72,13 @@ notes cannot be placed in view '{3D}' (ThreeD).` with
 view_id:960621, view_type:"ThreeD"}`, the nine-name list above as
 `eligible_view_types`, the outcome, the `units` echo intact).
 The resolver has only those two failures, `NotFound` and `NoActiveView`
-(`HandlerUtilities.cs:116-150`, the failures at 133 and 143, source-read).
+(`HandlerUtilities.cs:116-150`, the failures at 133 and 168 —
+`TryResolveActiveView` holds the `NoActiveView` failure since the
+`TryResolveOptionalView` split; live-rechecked 2026-12-21).
 A template id is not a
 resolution failure. It resolves as a View and fails at the policy with
 kind `Product` and reason `Template` (`ViewEligibility.cs:134-135`,
-`HandlerUtilities.cs:216-221`).
+`HandlerUtilities.cs:240-245`).
 `kind` says what to do next. `Crash`: the API faults the process for
 this view (spot dimension on a perspective). `Throws`: the API throws
 (spot dimension on a sheet). `Product`: the API would accept the view;
@@ -435,7 +437,7 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   the resolved-room count (`rooms.Count`, `TagRoomsHandler.cs:125`),
   not a paging total. Probe caution: `create_dimensions.offset` is a
   `unit_kind` length shift of the auto dimension line along the grid
-  (`CreateDimensionsHandler.cs:33`), only a namesake of the paging
+  (`CreateDimensionsHandler.cs:34`), only a namesake of the paging
   `offset`.
 - `tag_rooms --tag_type_id` accepts any `FamilySymbol`, a product gap.
   `TagRoomsHandler.cs:54-59` casts the element and never checks its

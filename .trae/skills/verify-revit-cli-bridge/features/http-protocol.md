@@ -2,18 +2,20 @@
 
 ## Sub-features
 
-- Public probes — `GET /api/health`
-  `{status,timestamp,read_only,host,pending_decisions,decision}` (the
-  `read_only` key mirrors the session lock, live 2026-12-12; the three
-  u5 keys are added at `CliHttpServer.cs:1094-1102` — live 2026-12-19:
-  `host.dialog` carried title/hwnd/buttons plus `ui_state`),
+- Public probes — `GET /api/health` answers 200 **without** a key but,
+  since PR #367, liveness-only: `{status,timestamp,read_only}` (live
+  2026-12-21: unkeyed health carried exactly those three keys). With a
+  valid Bearer key the same route answers `{status,timestamp,read_only,
+  host,pending_decisions,decision}` (`HealthPayload.cs:19-38`, branch
+  `CliHttpServer.cs:1094-1096`; live 2026-12-21: the keyed body carried
+  all six keys) — the `read_only` key mirrors the session lock, and
+  `host.dialog` carries title/hwnd/buttons plus `ui_state` (live
+  2026-12-19).
   `GET /api/identity` `{version,pid,port,hostname,commands_count,
-  bridge_instance_id}` (`CliHttpServer.cs:1164-1172`),
+  bridge_instance_id}` (`CliHttpServer.cs:1156-1168`),
   `GET /api/auth/status` `{auth_enabled,scheme:"Bearer",message}`
-  (handler `CliHttpServer.cs:1299-1313`) — all
-  answer 200 **without** a Bearer header (live 2026-12-20:
-  `GET /api/health` with no Authorization header → 200, the body
-  carrying `read_only`, `host`, `pending_decisions` and `decision`).
+  (handler `CliHttpServer.cs:1297-1307`) — both
+  answer 200 **without** a Bearer header (live 2026-12-21).
 - Protected surface — every other `/api/*` route (including
   `/api/health/` with a trailing slash) returns 401 +
   `WWW-Authenticate: Bearer` + `{error,auth_enabled}` without a valid key
@@ -23,15 +25,20 @@
   The scheme prefix is optional and case-insensitive: `Bearer <key>`,
   `bearer <key>` and the bare key all pass; a case-flipped key is 401.
   One u5 carve-out: `POST /api/decisions/{id}/decide` also accepts a
-  non-empty single-use decision token in place of the key
-  (`AuthPolicy.cs:41-44`, gate `CliHttpServer.cs:173-190`) — a missing
-  header still 401s and a wrong token still 401s (`AuthPolicy.cs:36-39`);
+  non-empty single-use decision token in place of the key, and since PR
+  #367 that bearer must be token-SHAPED — `DecisionToken.IsShaped`
+  (`DecisionToken.cs:46-55`, `AuthPolicy.cs:47-51`) admits only the
+  43-char URL-safe shape, so any other bearer 401s at the gate before
+  the decision registry is consulted (live 2026-12-21: a `Bearer short`
+  on the decide path → 401 `Unauthorized. Provide 'Authorization:
+  Bearer <api_key>' header.`, while the real key on `/api/status` →
+  200); a missing header still 401s (`AuthPolicy.cs:36-46`);
   live 2026-12-19: `GET /api/host` and `GET /api/decisions` without a
   key answered 401 (they are NOT public).
   **Auth runs before routing**: an unknown `/api/*` path WITHOUT a key
   answers 401, not 404 (live 2026-11-26). Case note: the public trio
-  matches case-insensitively (`AuthPolicy.cs:14-19`) while routes match
-  case-sensitively (`CliHttpServer.cs:193-323`, exact string match), so
+  matches case-insensitively (`AuthPolicy.cs:15-20`) while routes match
+  case-sensitively (`CliHttpServer.cs:192-322`, exact string match), so
   `GET /API/health`
   without a key is 404 (live 2026-12-13).
 - Schema + ETag — `GET /api/commands` and `/api/catalog` share one ETag
@@ -69,16 +76,16 @@
   `timeout_seconds` of 0 or less answers 400 `{task_id,status:"error",
   message:"Invalid request: 'timeout_seconds' must be greater than 0."}`
   on the sync and the SSE path alike (PR #332;
-  `RevitCommandInput.cs:46-49`, checked at `CliHttpServer.cs:386-392`
-  and `SseExecuteHandler.cs:71-77`; live 2026-12-18: no frames, and the
+  `RevitCommandInput.cs:46-49`, checked at `CliHttpServer.cs:385-391`
+  and `SseExecuteHandler.cs:73-79`; live 2026-12-18: no frames, and the
   body's `task_id` answered 404). Three u5 refusals join them: a
   `dialog_answers` map with an unknown button answers 400 (button table
-  `DialogButtonTable.cs:79-87`; `CliHttpServer.cs:394-400`,
-  `SseExecuteHandler.cs:79-85`), a MALFORMED `document_fingerprint`
+  `DialogButtonTable.cs:77-90`; `CliHttpServer.cs:393-399`,
+  `SseExecuteHandler.cs:81-87`), a MALFORMED `document_fingerprint`
   answers 400 `Invalid request: 'document_fingerprint' must be the
   sha256 of the document's title and path, 64 lowercase hex
   characters.` (message `RevitCommandInput.cs:113-116`;
-  `CliHttpServer.cs:402-408`, `SseExecuteHandler.cs:87-93`; live
+  `CliHttpServer.cs:401-407`, `SseExecuteHandler.cs:89-95`; live
   2026-12-20: `ping` with `"document_fingerprint":"abc"` → status 400,
   body `{task_id:"86c43a56-…",status:"error",message:"Invalid request:
   'document_fingerprint' must be the sha256 of the document's title and
@@ -99,8 +106,8 @@
   `expected_document` title/path check is the separate key at
   `:148-155`) — and while a decision is pending a
   non-read-only, non-dry-run execute answers 409 `RefusedWhileWaiting`
-  (`CliHttpServer.cs:410-415`, the body built by `WaitingRefusal`
-  `:630-648`; `SseExecuteHandler.cs:95-100`) with
+  (`CliHttpServer.cs:409-414`, the body built by `WaitingRefusal`
+  `:639-647`; `SseExecuteHandler.cs:97-102`) with
   `outcome:"not_started"`, `error_code:"host_waiting_for_user"` and the
   message "A person is needed for decision '<id>' ..." (live
   2026-12-19: a no-wait doc_close submitted while another decision was
@@ -111,17 +118,17 @@
 - 409 / 503 — 409 is a skip of a task that is no longer pending (skip
   route below). 503 is the operation ledger's refusal: when the arrival
   line cannot be written, `TaskRegistry.CreateTask` throws
-  `LedgerWriteException` (`TaskRegistry.cs:65-74`, the throw at `:73`)
+  `LedgerWriteException` (`TaskRegistry.cs:64-71`, the throw at `:70`)
   and the sync path
   answers 503 `CommandResponse.Error(taskId, "The operation ledger could
   not record the task. Nothing was run. Try again.")`
-  (`CliHttpServer.cs:440-446`) — nothing was run, no task exists. The
+  (`CliHttpServer.cs:439-445`) — nothing was run, no task exists. The
   SSE execute path catches the same exception and writes the same JSON
   body with NO `StatusCode` set, so it is HTTP 200 `application/json`
-  with zero SSE frames (`SseExecuteHandler.cs:123-128`);
-  `bridge/docs/api-reference.md`'s "answers 503" is true for the sync
-  path only. Produced live 2026-12-19 by renaming the ledger folder
-  away and putting a FILE in its place.
+  with zero SSE frames (`SseExecuteHandler.cs:125-130`);
+  `bridge/docs/api-reference.md` states both sides since PR #370 — sync
+  503, SSE HTTP 200 JSON with no frames. Produced live 2026-12-19 by
+  renaming the ledger folder away and putting a FILE in its place.
 - Paging outcome (PRs #254-#257 and #260) — 23 commands take `limit` (1 to
   5000) and `offset` (0 or more) and answer
   `{count,total_count,offset,limit,has_more,<items>}`. A value outside
@@ -204,15 +211,15 @@
   is now available."); missing body → 400 `Request body must contain
   'enabled' field.` and a non-bool → 400 `'enabled' must be a boolean
   (true/false).` — the identical two messages on both toggles (live
-  2026-12-15; source `CliHttpServer.cs:1179-1238,1240-1299`). Task surfaces:
+  2026-12-15; source `CliHttpServer.cs:1173-1229,1234-1290`). Task surfaces:
   `GET /api/task` lists the newest 50 and `GET /api/task?request_id=`
   looks one task up — both Bearer-gated (shapes in sse-and-tasks.md);
   both payloads carry `outcome` once the task ends or times out, the
-  list rows too (`CliHttpServer.cs:1037-1054`; live 2026-12-18), and
-  a top-level `receipt` on a write (`BuildTaskStatusPayload` `:982-1035`,
-  the key at `:995-996`) — on `GET /api/task/{id}`,
+  list rows too (`CliHttpServer.cs:1030-1047`; live 2026-12-18), and
+  a top-level `receipt` on a write (`BuildTaskStatusPayload` `:975-1028`,
+  the key at `:988-989`) — on `GET /api/task/{id}`,
   `GET /api/task?request_id=`, the dedup replay and the skip's 200, not
-  in the `/api/task` list rows (`:1037-1054`), never in the SSE terminal
+  in the `/api/task` list rows (`:1030-1047`), never in the SSE terminal
   frame nor the sync `/api/execute` body. Live shape after `create_wall`
   (2026-12-19): `receipt:{commit_status:"committed",
   created:[1093204], deleted:[], modified:[86962],
@@ -221,9 +228,9 @@
   `commit_status:"rolled_back"`, `dry_run:true`,
   `transaction_name:"[DRY-RUN] CLI Create Wall"` and empty id lists.
   Since PR #336 (commit 5f8bb0a) the queue-full check precedes the
-  dedup lookup on BOTH execute paths: the 429 (`CliHttpServer.cs:420-426`,
-  `SseExecuteHandler.cs:102-109`) runs before `TaskRegistry.Submit`, where
-  the dedup now lives (`CliHttpServer.cs:431-437`;
+  dedup lookup on BOTH execute paths: the 429 (`CliHttpServer.cs:419-425`,
+  `SseExecuteHandler.cs:104-111`) runs before `TaskRegistry.Submit`, where
+  the dedup now lives (`CliHttpServer.cs:430-436`;
   `TaskRegistry.cs:34-42`), so a same `X-Request-Id`
   retry during a queue-full window answers 429, not a replay of the
   original task (the 2026-12-15 source-read said the reverse and held
@@ -236,10 +243,10 @@
   full (1). Try again later."}`, q-2 → 429; after the hold
   `GET /api/task?request_id=q-1` read completed/applied. A pending
   task that times out releases its request id at once
-  (`TaskStateMachine.cs:165`): `GET /api/task?request_id=<id>` answers
+  (`TaskStateMachine.cs:182`): `GET /api/task?request_id=<id>` answers
   404 right after the deadline and a resend runs as a new task, while a
   completed or failed task keeps its id (live 2026-12-18). Since PR
-  #336 `TaskRegistry.FindByRequestId` (`TaskRegistry.cs:96-105`) falls
+  #336 `TaskRegistry.FindByRequestId` (`TaskRegistry.cs:93-102`) falls
   back to the operation ledger through `OperationLedger.RebuildTask`
   (`OperationLedger.cs:126-140`): a kept id answers 200 with its
   recorded status after retention cleanup or a restart; an id whose
@@ -247,42 +254,43 @@
   waiting_for_user — `OperationLine.cs:89-98`) answers 200
   `status:"lost"`, `outcome:"unknown"`, `result.message:"Revit
   restarted while the command was open. Its outcome is unknown."` (the
-  `lost` transition, `TaskStateMachine.cs:175-187`); an id whose newest
+  `lost` transition, `TaskStateMachine.cs:193-201`); an id whose newest
   line is timeout/not_started (released) or an unknown id answers 404.
   Live 2026-12-19 after a relaunch with one planted open line: 200 lost.
   A resend carrying that id replays the lost snapshot instead of running
   (exit 0, the same payload), because only a not_started timeout
   releases the id. See auth-and-config.md for the gate the lock drives.
-- Skip route — `POST /api/task/{id}/skip` (route `CliHttpServer.cs:214-219`,
-  handler `:521-548` — 409 at `:537-543`, 200 at `:547`;
-  `TaskRegistry.Skip` `TaskRegistry.cs:52-58`) ends a
+- Skip route — `POST /api/task/{id}/skip` (route `CliHttpServer.cs:213-218`,
+  handler `:520-547` — 409 at `:536-542`, 200 at `:546`;
+  `TaskRegistry.Skip` `TaskRegistry.cs:52-55`) ends a
   pending task through the same `SetTimeout` a pending deadline uses, so
   its 200 is the task payload `{task_id, command, status:"timeout",
   progress:0, outcome:"not_started", completed_at, result:{task_id,
   status:"error", message:"Skipped by the client before it started."}}`
   with NO `request_id` key (released). 409 = `{error:"Task '<id>' cannot
   be skipped: its status is '<status>'. Only a pending task can be
-  skipped.", task:{...}}` (live: `'timeout'`); 404 = `{error:"Task '<id>'
+  skipped.", task:{...}}` (live 2026-12-21: `'completed'` and — PR #365 —
+  `'running'`, "Only a pending task can be skipped."); 404 = `{error:"Task '<id>'
   not found.", hint:"Finished tasks are kept for 900 seconds; failed and
   timed-out tasks for 3600 seconds."}`. The method is part of the route:
-  `GET /api/task/{id}/skip` falls into the GET-task branch (`:226-230`)
+  `GET /api/task/{id}/skip` falls into the GET-task branch (`:225-229`)
   and answers 404 `{"error":"Task 'zzz/skip' not found.", "hint":...}`,
   not "Not found" (live 2026-12-19: all four answers on a disposable
   Revit 2019).
 - Answer / decisions / host state — `POST /api/task/{id}/answer`
-  (route `CliHttpServer.cs:220-225`, handler `:550-605`) answers a held
+  (route `CliHttpServer.cs:219-224`, handler `:549-604`) answers a held
   dialog: 200 is the task payload plus `answered`, `button`, `code`
-  (`:586-590`); 400 unknown button, 409 when no hold is open or the
-  task was already answered (`:594-604`); 404 (`:555-557`).
-  `POST /api/decisions` (`:231-234`, handler `:693`) creates a decision
+  (`:585-589`); 400 unknown button, 409 when no hold is open or the
+  task was already answered (`:593-603`); 404 (`:554-556`).
+  `POST /api/decisions` (`:230-233`, handler `:692`) creates a decision
   record and answers 201 with a single-use token; `GET /api/decisions`
-  (`:235-238`, handler `:810`); `POST /api/decisions/{id}/decide`
-  (`:239-244`, handler `:752`) — the only route reachable with a
+  (`:234-237`, handler `:811`); `POST /api/decisions/{id}/decide`
+  (`:238-243`, handler `:753`) — the only route reachable with a
   decision token instead of the API key; `GET /api/decisions/{id}`
-  (`:245-249`, handler `:876`). Host state: `GET /api/host`
-  (`:266-269`, handler `:1115-1125`) serves the same snapshot as
+  (`:244-248`, handler `:877`). Host state: `GET /api/host`
+  (`:265-268`, handler `:1109-1119`) serves the same snapshot as
   `/api/health` and answers 503 while the bridge is stopping;
-  `GET /api/host/dialog.png` (`:270-273`, handler `:1132-1156`) renders
+  `GET /api/host/dialog.png` (`:269-272`, handler `:1126-1150`) renders
   the held dialog — 404 `No dialog is open.`, 504 on a render timeout,
   success `image/png` with `Cache-Control: no-store`. Behavior in
   decisions-and-holds.md.
@@ -361,7 +369,7 @@ $A = @("-H","Authorization: Bearer $key")
 - `curl.exe -N` on the SSE route stays attached after the terminal frame
   — the bridge keeps the stream open, not http.sys: the SSE branch marks
   the response handled and the request epilogue skips `Response.Close`
-  (`CliHttpServer.cs:195-202,339-345`) — so always add
+  (`CliHttpServer.cs:194-201,338-344`) — so always add
   `--max-time 4` to raw SSE probes.
 - `X-Request-Id` is echoed on every response (from header or minted) —
   useful to correlate client transcripts with the daily bridge log

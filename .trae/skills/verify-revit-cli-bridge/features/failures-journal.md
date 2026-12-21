@@ -45,7 +45,7 @@
   store: the operation ledger under `operations\` (`OperationLedger.cs`,
   PR #336) writes one line per task transition for EVERY task and is
   read only by `TaskRegistry` — the request-id lookup
-  (`TaskRegistry.cs:104`) and the restart marking (`:224`);
+  (`TaskRegistry.cs:101`) and the restart marking (`:224`);
   `/api/failures` never reads it, and `FailureRecord` carries no
   `receipt` (`FailureRecord.cs:15-95`) — only `OperationLine` does
   (`OperationLine.cs:45-46`).
