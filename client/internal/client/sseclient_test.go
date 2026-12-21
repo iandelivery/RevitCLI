@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -230,5 +231,23 @@ func TestHandleLegacyResponse_RecordsTheTaskFacts(t *testing.T) {
 	})
 	if c.LastTaskID != "t1" || c.LastStatus != "failed" || c.LastOutcome != "rolled_back" || c.LastReceiptPresent {
 		t.Fatalf("facts = %+v", c)
+	}
+}
+
+func TestExecute_NamesTheCharsetOnEveryJSONBody(t *testing.T) {
+	contentTypes := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contentTypes <- r.Header.Get("Content-Type")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"task_id":"t1","status":"completed","outcome":"applied","result":{"status":"success","data":{}}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewSseClient(srv.URL)
+	c.NoWait = true
+	_ = c.Execute(context.Background(), "get_units", nil)
+
+	if got := <-contentTypes; got != "application/json; charset=utf-8" {
+		t.Fatalf("Content-Type = %q, want the utf-8 charset named", got)
 	}
 }
