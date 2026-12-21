@@ -72,7 +72,9 @@ queued caller reads what it waits behind and whether a person is needed
 without another request. The terminal frame is
 `{"task_id", "status", "result"}`, with `status: "timeout"` when the task
 timed out. The bridge keeps the stream open after that frame. The Go client
-closes it at the first terminal frame.
+closes it at the first terminal frame. The task's own watcher is the only
+deadline on this path: a client that goes away ends the request, not the
+task, which keeps running under its budget and ends on its own.
 
 ## Command Versioning
 
