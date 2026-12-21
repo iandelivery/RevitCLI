@@ -1,3 +1,4 @@
+using RevitCliBridge;
 using Xunit;
 
 namespace RevitCliBridge.Tests
@@ -25,6 +26,14 @@ namespace RevitCliBridge.Tests
             bool threw, bool rolledBack, bool answeredError, bool dryRun, FailureOutcome expected)
         {
             Assert.Equal(expected, FailureOutcomeExtensions.Classify(threw, rolledBack, answeredError, dryRun));
+        }
+
+        [Fact]
+        public void Refused_WiresAsRefused_AndParsesBack()
+        {
+            Assert.Equal("refused", FailureOutcome.Refused.ToWireName());
+            Assert.True(FailureOutcomeExtensions.Parse("refused", out var parsed));
+            Assert.Equal(FailureOutcome.Refused, parsed);
         }
     }
 }

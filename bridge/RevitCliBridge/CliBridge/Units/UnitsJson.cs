@@ -79,7 +79,7 @@ namespace RevitCliBridge.Units
                         }
                         else
                         {
-                            converted.Add(item);
+                            converted.Add(ToToken(item));
                         }
                     }
                     return converted;
@@ -100,6 +100,36 @@ namespace RevitCliBridge.Units
             }
 
             return ToInternalOrNull(value, schema.UnitKind!, unitForKind);
+        }
+
+        /// <summary>
+        /// Wraps a raw item of a nested-object parameter in a token: JSON
+        /// tokens pass through, a Dictionary from the batch's reference
+        /// resolution becomes an object, a scalar becomes a value. This is
+        /// what lets a unit-bearing nested object ride in a second batch
+        /// sub-operation without a "Could not determine JSON object type"
+        /// throw.
+        /// </summary>
+        public static JToken ToToken(object item)
+        {
+            switch (item)
+            {
+                case JToken token:
+                    return token;
+                case System.Collections.IDictionary dict:
+                {
+                    var obj = new JObject();
+                    foreach (System.Collections.DictionaryEntry entry in dict)
+                        obj[entry.Key?.ToString() ?? string.Empty] = entry.Value is null
+                            ? JValue.CreateNull()
+                            : ToToken(entry.Value);
+                    return obj;
+                }
+                case null:
+                    return JValue.CreateNull();
+                default:
+                    return new JValue(item);
+            }
         }
 
         private static object ToInternalOrNull(object token, string kind, Func<string, string> unitForKind)

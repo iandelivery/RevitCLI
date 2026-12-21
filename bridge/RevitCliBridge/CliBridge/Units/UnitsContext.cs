@@ -40,7 +40,9 @@ namespace RevitCliBridge.Units
 
             if (!UnitsRequestParser.TryParse(raw, out var selection, out var error))
             {
-                prepared.ErrorJson = CommandResponse.Error(cmd.TaskId, error!).ToJson();
+                var refused = CommandResponse.Error(cmd.TaskId, error!);
+                refused.Outcome = CommandResponse.OutcomeNotStarted;
+                prepared.ErrorJson = refused.ToJson();
                 return prepared;
             }
 
@@ -52,8 +54,10 @@ namespace RevitCliBridge.Units
                 doc = app.ActiveUIDocument?.Document;
                 if (doc is null)
                 {
-                    prepared.ErrorJson = CommandResponse.Error(cmd.TaskId,
-                        "units \"project\" requires an active document.").ToJson();
+                    var refused = CommandResponse.Error(cmd.TaskId,
+                        "units \"project\" requires an active document.");
+                    refused.Outcome = CommandResponse.OutcomeNotStarted;
+                    prepared.ErrorJson = refused.ToJson();
                     return prepared;
                 }
             }

@@ -329,17 +329,23 @@ Supported types: `int`, `int?`, `double`, `double?`, `string`, `int[]`, `bool`,
 they go through a `HandlerSupport` parser, see
 [commands.md](commands.md#array-of-objects-parameters).
 
-**Declared type check.** Before a handler runs, `BridgeCommandBase.Handle`
-passes every declared `int`, `double` and `bool` parameter that is present
-to `ParamConverter.FirstUnconvertible`. A value that cannot convert answers
-`Parameter 'template_id' must be an integer.` with `status: "error"` before
-the handler executes, and the client reports it as exit 4. A double reads
-`must be a number` and a bool reads `must be a boolean`. The check applies
-the same conversions as the `HandlerUtilities` readers, so the string
-`"42"` for an `int` still passes. An absent parameter and a null value
-pass. Handlers that read through `HandlerUtilities` or `TryBind` get the
-check for free. `limit` and `offset` that convert still reach
-`PagedResultBuilder` for its range check.
+**Declared type check.** Before anything runs, `CommandRouter.Execute`
+validates every declared parameter against its schema through
+`ParamValidator` (Abstractions), reading the shared case file
+`contracts/param-validation.json`. A value that cannot convert answers
+`Parameter 'template_id' must be an integer.` with `status: "error"` and
+`outcome: "not_started"` before the destructive gate or the handler runs,
+and the client reports it as exit 4. A double reads `must be a number` and
+a bool reads `must be a boolean`. The integer grammar accepts `3`, `"3"`,
+`3.0`, `"3.0"` and `+3` and rejects fractions, exponents, hex and padded
+text; the boolean set accepts `true`/`false` in any case and trimmed, `0`,
+`1`, `"0"`, `"1"` and the integral `1.0`/`0.0`. Arrays are checked element
+by element with the index in the message, enum values are matched
+case-insensitively and normalized to the canonical spelling, and
+`minimum`/`maximum` bounds are enforced. An absent parameter and a null
+value pass for an optional parameter. Handlers that read through
+`HandlerUtilities` or `TryBind` get the check for free. `limit` and
+`offset` that convert still reach `PagedResultBuilder` for its range check.
 
 **Migration status**: 3 handlers migrated as reference (`create_wall`,
 `move_element`, `create_family_instance`); the rest use legacy

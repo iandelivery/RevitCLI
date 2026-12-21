@@ -10,7 +10,8 @@ namespace RevitCliBridge
         Committed,
         RolledBack,
         DryRun,
-        Failed
+        Failed,
+        Refused
     }
 
     /// <summary>
@@ -22,6 +23,7 @@ namespace RevitCliBridge
         private const string RolledBack = "rolled_back";
         private const string DryRun = "dry_run";
         private const string Failed = "failed";
+        private const string Refused = "refused";
 
         /// <summary>
         /// The <c>outcome</c> value of a journal record.
@@ -32,6 +34,7 @@ namespace RevitCliBridge
             FailureOutcome.RolledBack => RolledBack,
             FailureOutcome.DryRun => DryRun,
             FailureOutcome.Failed => Failed,
+            FailureOutcome.Refused => Refused,
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null)
         };
 
@@ -63,6 +66,7 @@ namespace RevitCliBridge
                 case RolledBack: outcome = FailureOutcome.RolledBack; return true;
                 case DryRun: outcome = FailureOutcome.DryRun; return true;
                 case Failed: outcome = FailureOutcome.Failed; return true;
+                case Refused: outcome = FailureOutcome.Refused; return true;
                 default: outcome = default; return false;
             }
         }

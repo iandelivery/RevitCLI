@@ -15,7 +15,7 @@ namespace RevitCliBridge.Transport
             "Invalid request: since must be an RFC 3339 timestamp with a UTC offset, such as 2026-12-16T00:00:00+08:00.";
 
         public const string InvalidOutcome =
-            "Invalid request: outcome must be one of committed, rolled_back, dry_run, failed.";
+            "Invalid request: outcome must be one of committed, rolled_back, dry_run, failed, refused.";
 
         private static readonly Regex UtcOffsetSuffix = new Regex(@"(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
