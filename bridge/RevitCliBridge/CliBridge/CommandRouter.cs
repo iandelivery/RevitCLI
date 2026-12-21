@@ -220,10 +220,11 @@ namespace RevitCliBridge
                 receiptTask.Receipt = receipt.Receipt;
 
             sw.Stop();
-            resultJson = ResponseFinalizer.Run(queuedCommand, resultJson,
+            var finalized = ResponseFinalizer.Run(queuedCommand, resultJson,
                 (handler as IResponseFieldKinds)?.ResponseFieldKinds,
-                capture.RollbackFailures, capture.ResolvedErrors).Json;
-            var success = !CommandResponse.IsError(resultJson);
+                capture.RollbackFailures, capture.ResolvedErrors);
+            resultJson = finalized.Json;
+            var success = !finalized.IsError;
             MetricsCollector.RecordCommand(queuedCommand.Command, sw.ElapsedMilliseconds, success);
             CliLogger.Info("command_executed",
                 ("command", queuedCommand.Command),
@@ -236,7 +237,7 @@ namespace RevitCliBridge
                 ("resolved_error_texts", string.Join(" | ", capture.ResolvedErrors.Distinct())),
                 ("rollback_failures", capture.RollbackFailures.Count),
                 ("rollback_texts", string.Join(" | ", capture.RollbackFailures.Distinct())));
-            JournalFailure(handlerFailure, handlerRan, resultJson, queuedCommand, active?.Title, capture);
+            JournalFailure(handlerFailure, handlerRan, finalized, queuedCommand, active?.Title, capture);
             return resultJson;
         }
 
@@ -290,7 +291,7 @@ namespace RevitCliBridge
             return handler.Handle(app, queuedCommand);
         }
 
-        private static void JournalFailure(Exception? failure, bool handlerRan, string resultJson,
+        private static void JournalFailure(Exception? failure, bool handlerRan, FinalizedResponse finalized,
             QueuedCommand queuedCommand, string? documentTitle, WarningCapture.Scope capture)
         {
             try
@@ -299,7 +300,7 @@ namespace RevitCliBridge
                 bool hasRollbackFailures = capture.RollbackFailures.Count > 0;
                 bool threw = failure is not null;
                 bool rolledBack = hasRollbackFailures && !queuedCommand.DryRun;
-                bool answeredError = handlerRan && !threw && !rolledBack && CommandResponse.IsError(resultJson);
+                bool answeredError = handlerRan && !threw && !rolledBack && finalized.IsError;
                 if (!threw && !rolledBack && !answeredError && capture.Warnings.Count == 0
                     && !hasResolvedErrors && !hasRollbackFailures)
                     return;
@@ -334,7 +335,7 @@ namespace RevitCliBridge
                 {
                     error = failure is not null
                         ? $"{failure.GetType().FullName}: {failure.Message}"
-                        : CommandResponse.MessageOf(resultJson);
+                        : finalized.Message;
                     if (string.IsNullOrEmpty(error))
                         error = "Command answered with an error.";
                 }
