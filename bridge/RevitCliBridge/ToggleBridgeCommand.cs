@@ -28,4 +28,13 @@ namespace RevitCliBridge
             }
         }
     }
+
+    /// <summary>
+    /// Keeps the Settings push button enabled when no document is open.
+    /// Referenced by PushButtonData.AvailabilityClassName in BridgeApp.
+    /// </summary>
+    public class AlwaysAvailableCommand : IExternalCommandAvailability
+    {
+        public bool IsCommandAvailable(UIApplication application, CategorySet selectedCategories) => true;
+    }
 }
