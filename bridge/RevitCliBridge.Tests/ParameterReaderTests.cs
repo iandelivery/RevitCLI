@@ -71,5 +71,12 @@ namespace RevitCliBridge.Tests
             Assert.Equal(typeof(bool), error.TargetType);
             Assert.Equal("Parameter 'save' must be a boolean. Got 'yes'.", error.Message);
         }
+
+        [Fact]
+        public void UnknownId_NamesTheParameter_TheId_AndWhereToReadTheIds()
+        {
+            Assert.Equal("Parameter 'level_id' names no level in this document: 3. Read get_levels for the ids.",
+                ParameterReader.UnknownId("level_id", 3, "level", "get_levels"));
+        }
     }
 }

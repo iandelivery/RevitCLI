@@ -43,5 +43,12 @@ namespace RevitCliBridge.HandlerSupport
 
         private static ParameterTypeException Unreadable(string key, object value, Type type, string noun) =>
             new(key, type, $"Parameter '{key}' must be {noun}. Got '{value}'.");
+
+        /// <summary>
+        /// The sentence for an id parameter that names no element of the
+        /// kind the handler needs, pointing at the command that lists them.
+        /// </summary>
+        public static string UnknownId(string key, long id, string noun, string source) =>
+            $"Parameter '{key}' names no {noun} in this document: {id}. Read {source} for the ids.";
     }
 }
