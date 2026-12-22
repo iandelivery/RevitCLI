@@ -387,9 +387,15 @@ func TestHandle_unconvertibleTypedFlagFailsWithoutSend(t *testing.T) {
 	}{
 		{[]string{"--template_id", "abc"}, "Error: Parameter 'template_id' must be an integer.\n"},
 		{[]string{"--template_id="}, "Error: Parameter 'template_id' must be an integer.\n"},
-		{[]string{"--ratio", "wide"}, "Error: Parameter 'ratio' must be a number.\n"},
-		{[]string{"--enabled", "maybe"}, "Error: Parameter 'enabled' must be a boolean.\n"},
 		{[]string{"--template_id", " 3 "}, "Error: Parameter 'template_id' must be an integer.\n"},
+		{[]string{"--template_id", "0x10"}, "Error: Parameter 'template_id' must be an integer.\n"},
+		{[]string{"--ratio", "wide"}, "Error: Parameter 'ratio' must be a number.\n"},
+		{[]string{"--ratio", "1_000"}, "Error: Parameter 'ratio' must be a number.\n"},
+		{[]string{"--ratio", "0x1p4"}, "Error: Parameter 'ratio' must be a number.\n"},
+		{[]string{"--enabled", "maybe"}, "Error: Parameter 'enabled' must be a boolean.\n"},
+		{[]string{"--enabled", "t"}, "Error: Parameter 'enabled' must be a boolean.\n"},
+		{[]string{"--enabled", "T"}, "Error: Parameter 'enabled' must be a boolean.\n"},
+		{[]string{"--enabled", "2"}, "Error: Parameter 'enabled' must be a boolean.\n"},
 	}
 	for _, tc := range cases {
 		called := false

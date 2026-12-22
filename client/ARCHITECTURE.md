@@ -209,14 +209,18 @@ Fetch(forceRefresh=false)
 
 | Schema Type | Go Type | Error Handling |
 |-------------|---------|----------------|
-| `int` | `int` | Falls back to string |
-| `double` | `float64` | Falls back to string |
-| `bool` | `bool` | Falls back to string |
-| `int[]` | `[]int` | Warns and skips unparseable elements |
-| `double[]` | `[]float64` | Warns and skips unparseable elements |
-| `bool[]` | `[]bool` | Warns and skips unparseable elements |
+| `int` | `int` | Falls back to string; the validator refuses it by name |
+| `double` | `float64` | Falls back to string; the validator refuses it by name |
+| `bool` | `bool` | Falls back to string; the validator refuses it by name |
+| `int[]` | `[]interface{}` | Keeps the raw element; the validator refuses the array and names the index |
+| `double[]` | `[]interface{}` | Keeps the raw element; the validator refuses the array and names the index |
+| `bool[]` | `[]interface{}` | Keeps the raw element; the validator refuses the array and names the index |
 | `string[]` | `[]string` | Comma-split with trim |
 | `string` (default) | `string` | No conversion |
+
+The scalar grammars are the bridge's (`parseIntValue`/`parseDoubleValue`/`parseBoolValue` in
+`validate.go`), so `t`, `1_000` and `0x1p4` are refused before sending exactly as the
+bridge's shared case file refuses them.
 
 **Required Parameter Validation**: Missing required parameters produce per-parameter error messages and a usage hint.
 

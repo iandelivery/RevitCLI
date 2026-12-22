@@ -284,20 +284,23 @@ func (d *DynamicCommand) buildUsage() string {
 	return strings.Join(parts, " ")
 }
 
+// coerce parses flag text with the same grammars the validator enforces,
+// so a spelling either side accepts behaves the same; anything the grammar
+// refuses stays a string for the validator to refuse by name.
 func coerce(value, typ string) interface{} {
 	switch typ {
 	case "int":
-		if i, err := strconv.Atoi(value); err == nil {
-			return i
+		if n, ok := parseIntValue(value); ok {
+			return int(n)
 		}
 		return value
 	case "double":
-		if f, err := strconv.ParseFloat(value, 64); err == nil {
+		if f, ok := parseDoubleValue(value); ok {
 			return f
 		}
 		return value
 	case "bool":
-		if b, err := strconv.ParseBool(value); err == nil {
+		if b, ok := parseBoolValue(value); ok {
 			return b
 		}
 		return value
@@ -305,8 +308,8 @@ func coerce(value, typ string) interface{} {
 		arr := make([]interface{}, 0)
 		for _, part := range strings.Split(value, ",") {
 			part = strings.TrimSpace(part)
-			if n, err := strconv.Atoi(part); err == nil {
-				arr = append(arr, n)
+			if n, ok := parseIntValue(part); ok {
+				arr = append(arr, int(n))
 			} else {
 				arr = append(arr, part)
 			}
@@ -322,7 +325,7 @@ func coerce(value, typ string) interface{} {
 		arr := make([]interface{}, 0)
 		for _, part := range strings.Split(value, ",") {
 			part = strings.TrimSpace(part)
-			if f, err := strconv.ParseFloat(part, 64); err == nil {
+			if f, ok := parseDoubleValue(part); ok {
 				arr = append(arr, f)
 			} else {
 				arr = append(arr, part)
@@ -333,7 +336,7 @@ func coerce(value, typ string) interface{} {
 		arr := make([]interface{}, 0)
 		for _, part := range strings.Split(value, ",") {
 			part = strings.TrimSpace(part)
-			if b, err := strconv.ParseBool(part); err == nil {
+			if b, ok := parseBoolValue(part); ok {
 				arr = append(arr, b)
 			} else {
 				arr = append(arr, part)

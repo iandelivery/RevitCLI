@@ -35,7 +35,9 @@ func benchArgs() []string {
 }
 
 // BenchmarkValidateOldGate is the trunk baseline: parseArgs's per-flag
-// coercion plus the scalar type-noun gate the validator replaces.
+// coercion plus the scalar type-noun gate the validator replaces. The
+// strconv calls are the pre-C3 coerce body, inlined so the baseline keeps
+// measuring the code that shipped before this branch.
 func BenchmarkValidateOldGate(b *testing.B) {
 	def := benchSchema()
 	args := benchArgs()
@@ -43,7 +45,23 @@ func BenchmarkValidateOldGate(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		params := NewDynamicCommand(def).parseArgs(args)
 		for _, p := range def.Parameters {
-			if raw, ok := params[p.Name].(string); ok && coerce(raw, p.Type) == raw {
+			raw, _ := params[p.Name].(string)
+			converted := false
+			switch p.Type {
+			case "int":
+				if _, err := strconv.Atoi(raw); err == nil {
+					converted = true
+				}
+			case "double":
+				if _, err := strconv.ParseFloat(raw, 64); err == nil {
+					converted = true
+				}
+			case "bool":
+				if _, err := strconv.ParseBool(raw); err == nil {
+					converted = true
+				}
+			}
+			if raw != "" && !converted {
 				b.Fatalf("unexpected unconverted %s", p.Name)
 			}
 		}
