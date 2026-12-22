@@ -135,7 +135,7 @@
   rac sample, not 3000: the schema carries no default). The response
   echoes the height read back from the wall, in request units. A
   `height` of 0 or less is silently ignored and leaves the type height
-  (`CreateWallHandler.cs:62`; live 2026-12-06: `--height 0` echoes 4000).
+  (`CreateWallHandler.cs:78`; live 2026-12-06: `--height 0` echoes 4000).
   Since PR #293 a success whose commit resolved a Revit error carries
   `resolved_failures` and the suffix `Revit auto-resolved N error(s), see
   resolved_failures.`. Under `warning_policy=rollback` (PR #299) a wall
@@ -150,22 +150,58 @@
   `ResponseFinalizer.ApplyDryRun`/`ApplyRollback`, which keeps `data`).
   The rollback
   error also carries top-level `outcome:"rolled_back"`
-  (`Abstractions/CommandResponse.cs:135-145`; live 2026-12-18: exit 4, the wall count
+  (the constant at `Abstractions/CommandResponse.cs:36`, stamped at
+  `ResponseFinalizer.cs:129-131`; live 2026-12-18: exit 4, the wall count
   unchanged, and `failures --outcome rolled_back --json` lists the
-  record).
+  record). Since PR #383 (issue #356) two coincident points are refused
+  BEFORE the transaction with a plain error that names them in the
+  handler's internal feet: `The two points coincide at ((3.28084,
+  3.28084)). Give two different points.` for 1000 mm in each corner
+  (`GeometryPointGuard.CoincidentError`, called after `TryBind` at
+  `CreateWallHandler.cs:50-51`, ahead of the `using` at `:53`); no
+  `error_details`, no `outcome`, no `error_code`, the units echo present,
+  and under `--dry-run` the same text with NO `dry_run` mark and no
+  receipt on the task (`ResponseFinalizer.cs:154-155` stamps only
+  success/rolled_back bodies; live 2026-12-22). A pair Revit refuses
+  inside its own short-curve tolerance still throws from
+  `Line.CreateBound` and is answered by the typed catch at `:61-70` with
+  Revit's message, no stack.
 - `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
   (batch in ONE transaction; `height` optional per entry, same rule as
   `create_wall` — live 2026-12-08: entry `height 2000` → `max_z 2000`,
   no-height entry → type height) → `[element_id, level_id]` pairs
-  (`[[id,level],…]`, `CreateWallsHandler.cs:114,119`) with message
+  (`[[id,level],…]`, `CreateWallsHandler.cs:131,136`) with message
   `Created N walls.` and per-wall progress events. `--dry-run` supported
   (pinned in `DryRunCommitTests.cs:28`): the message and the pairs look
   IDENTICAL to a real run — no `dry_run` field, no `[DRY-RUN]` marker —
   so prove the rollback by re-querying a paired id (its `t` is a
-  `DryRunTransaction`, `CreateWallsHandler.cs:84`, but the handler calls
-  the parameterless `t.Commit()` at `:117` and builds the result before
-  it (`:114`, `:119`), so the ids are dangling; live 2026-12-08:
-  re-query → `Element with ID N not found.`).
+  `DryRunTransaction`, `CreateWallsHandler.cs:85`, but the handler calls
+  the parameterless `t.Commit()` at `:134` and builds the result before
+  it (`:131`, `:136`), so the ids are dangling; live 2026-12-08:
+  re-query → `Element with ID N not found.`). A coincident entry is
+  refused INSIDE the batch transaction, per entry with a `Wall N: ` prefix
+  (`CreateWallsHandler.cs:100-101`, the guard sits in the loop after the
+  `using`): live 2026-12-22, two entries with the second coincident →
+  progress `Creating wall 2/2`, exit 4 `Wall 2: The two points coincide
+  at ((0, 0)). Give two different points.`, the first wall rolled back by
+  `Dispose()`, and the task carries a receipt with
+  `commit_status:"rolled_back"` and outcome `unknown` — unlike
+  `create_wall`, this refusal is NOT pre-transaction.
+- `create_grid` (`start_x/start_y/end_x/end_y` doubles with unit kind
+  length, `name` string; all required; `CreateGridHandler.cs:22-35`,
+  `SupportsDryRun` and `RequiresDocument` true) → `data{element_id, name,
+  start_x, start_y, end_x, end_y}` with the four coordinates rewritten to
+  request units and the message `Grid created successfully.`
+  (`:81-94`; live 2026-12-22: `--start-x 0 --start-y -5000 --end-x 0
+  --end-y 20000 --name Z-C8` → exit 0, `element_id` 1093199, `name`
+  "Z-C8"). Refusals, all plain pre-transaction errors (`:52-60`):
+  `Missing required parameters: start_x, start_y, end_x, end_y.`, a blank
+  `name` → `Missing required parameter: name.`, and the same coincident
+  text as `create_wall` (`:52-53` before the `using`; live 2026-12-22:
+  5000/5000 twice → `((16.404199, 16.404199))`). `grid.Name = name` at
+  `:82` leaves a duplicate name to Revit (not driven). Under `--dry-run`
+  only `data.dry_run:true` is stamped — the handler builds no
+  `[DRY-RUN]` message variant, so the echoed `element_id` dangles.
 - `undo` — posts Revit's Undo command; reports
   `{steps_requested, steps_posted}`. Revit accepts ONE queued undo per
   call (the loop stops when `CanPostCommand` turns false or the post
@@ -176,8 +212,10 @@
   live 2026-12-20, `steps:2` → "Undo posted: 1 of 1 step(s). Revit
   accepts one queued undo at a time; repeat the command to undo more
   steps." Since PR #361 an unconvertible value is stopped twice: typed
-  `undo --count abc` exits 1 at the client (`Error: --count must be an
-  integer` + `Usage: undo [--count <int>]`, nothing sent), raw
+  `undo --count abc` exits 1 at the client (`Error: Parameter 'count'
+  must be an integer.` + `Usage: undo [--count <int>]`, nothing sent —
+  the `Error: --count must be an integer` form until PR #382; source-read
+  2026-12-22), raw
   `count "abc"` exits 4 `Parameter 'count' must be an integer.` —
   since PRs #377/#378 a router `invalid_parameter` refusal:
   `outcome:"not_started"`, the CANONICAL units echo, journal `refused`
@@ -259,6 +297,12 @@ Run "box-h2000"  ($U + @("get_element_boxes","--element_ids","<ID>"))     # max_
 Run "wall-noh"   ($U + @("create_wall",...))                               # no --height
 Run "box-noh"    ($U + @("get_element_boxes","--element_ids","<ID>"))     # max_z 4000 (wall type)
 Run "wall-h0"    ($U + @("create_wall",...,"--height","0"))               # ignored silently -> height 4000 (live 2026-12-06)
+# PR #383 (issue #356), live 2026-12-22 on the rac copy (Level 1 = 311):
+Run "wall-coincident" ($U + @("create_wall","--start-x","1000","--start-y","1000","--end-x","1000","--end-y","1000","--level-id","311"))   # exit 4 "The two points coincide at ((3.28084, 3.28084)). Give two different points." — 1000 mm shown in internal FEET, no error_details/outcome/error_code, units echo present
+Run "wall-coincident-dry" ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","0","--end-y","0","--level-id","311","--dry-run"))   # same shape BEFORE the transaction: no dry_run mark; `task -ti <id>` carries NO receipt key
+Run "walls-coincident" ($U + @("create_walls","--walls",'[{"start_x":0,"start_y":0,"end_x":5000,"end_y":0,"level_id":311},{"start_x":0,"start_y":0,"end_x":0,"end_y":0,"level_id":311}]'))   # progress "Creating wall 2/2", exit 4 "Wall 2: The two points coincide at ((0, 0)). …"; the guard sits INSIDE the batch transaction, so `task -ti <id>` shows receipt commit_status "rolled_back" (outcome unknown)
+Run "grid" ($U + @("create_grid","--start-x","0","--start-y","-5000","--end-x","0","--end-y","20000","--name","Z-C8"))   # exit 0, data{element_id 1093199, name "Z-C8", start/end echoed in request units}, "Grid created successfully."
+Run "grid-coincident" ($U + @("create_grid","--start-x","5000","--start-y","5000","--end-x","5000","--end-y","5000","--name","Z-C8-BAD"))   # exit 4 "The two points coincide at ((16.404199, 16.404199)). Give two different points." (pre-transaction)
 # live 2026-12-19 (Level 1 = 311 on the rac copy): get_levels --limit 1 -> count 1,
 # total_count 6, has_more true + the "has_more: true. Run again with --offset 1 for
 # the next page." stderr notice; create_wall 0,3000 -> 5000,3000 --level-id 311
@@ -285,7 +329,7 @@ Run "gone-1st" ($U + @("get_element_by_id","--element_id","<FIRST_WALL>"))    # 
 Run "undo-0"  ($U + @("undo","--count","0"))    # exit 4 "Steps must be between 1 and 20."
 Run "undo-21" ($U + @("undo","--count","21"))   # exit 4, same message
 Run "undo-steps" ($U + @("undo","--steps","1")) # CLIENT exit 1 "Error: unknown parameter '--steps' for 'undo'" (raw -j with "steps":2 exits 0 but posts 1, the default count — live 2026-12-20)
-Run "undo-count-abc" ($U + @("undo","--count","abc"))   # CLIENT exit 1 "Error: --count must be an integer" + "Usage: undo [--count <int>]" (live 2026-12-20, PR #361; raw count "abc" -> exit 4 "Parameter 'count' must be an integer.", invalid_parameter refusal with canonical units echo + journal "refused" since PRs #377/#378)
+Run "undo-count-abc" ($U + @("undo","--count","abc"))   # CLIENT exit 1 "Error: Parameter 'count' must be an integer." + "Usage: undo [--count <int>]" (the "Error: --count must be an integer" form live 2026-12-20, PR #361; wire form since PR #382, source-read 2026-12-22; raw count "abc" -> exit 4 "Parameter 'count' must be an integer.", invalid_parameter refusal with canonical units echo + journal "refused" since PRs #377/#378)
 Run "undo-dry"   ($U + @("undo","--dry-run"))   # CLIENT exit 1 "command 'undo' does not support --dry-run"
 
 # doc_open over a dirty active document + doc_close shapes (live 2026-12-02, after the wall/undo drives):

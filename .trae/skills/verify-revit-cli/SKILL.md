@@ -69,6 +69,34 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > `features/agent-loop.md`. Not re-driven: the 401 text matrix
 > (2026-12-03 stands), the real-bridge late-outcome `--wait` journey
 > (2026-12-15 stands; the bridge pass re-proves the endpoint side));
+> maintained 2026-12-22 against main `05637b3` (C8 of the command
+> contract, the pass after PR #382 merged; all 7 features re-read from
+> source, the typed-flag, array, run-journal and schema probes driven
+> against a disposable Revit 2019 on the `main` client, the same refusal
+> probes run first on the pre-#382 client `b697b31` to prove they
+> discriminate: trunk sends `--is_template t` as true and exits 0, prints
+> `Warning: cannot parse "abc" as int, skipping` and sends the array,
+> answers `Error: --height must be a number`; `main` refuses all three at
+> exit 1 with the wire sentence). Doc fixes — the typed refusal is ONE
+> line `Error: Parameter '<name>' must be an integer.|a number.|a
+> boolean.|one of: ….`, first failing rule only, then `Usage:`, exit 1,
+> nothing sent, no run-journal line; `coerce` uses the validator grammars
+> (`t`, `T`, `1_000`, `0x1p4`, `" 3 "` stay strings and are refused;
+> `3.0` → 3, `1`/`0` → true/false; a string default is normalized);
+> `int[]`/`double[]` keep a bad element and the validator refuses the
+> whole array by index — the `cannot parse … skipping` warning and
+> `"element_ids": null` payload are gone; `bool[]` has no validator case
+> on either side, so a bad element is still SENT (product gap, recorded;
+> `client/ARCHITECTURE.md` overclaims); enum and `minimum`/`maximum`
+> sentences exist in the validator but no handler declares bounds today,
+> so they are unit-test-only; a refused run step journals `status failed`
+> / `outcome not_started` / `exit_code 4` with no `error_code` field and
+> `run resume` plans `fix_input` at exit 4 (exit 6 is the pending-timeout
+> resend and `skip_or_wait` only); the schema struct carries
+> `minimum`/`maximum` (omitempty) through the cache but no live schema
+> shows them; `next` is a third discovery caller. P8 wall time, trunk vs
+> `main`, 10 interleaved `get_views --limit 1` each: 646.7 vs 645.9 ms
+> (0.999). Evidence: `dist/verify-bridge-evidence/c8-20261222/`.
 > maintained 2026-12-20 against main `b599d12` (the dual-skill maintain
 > pass after PRs #358-#361: all 7 features re-read from source, 54
 > drives against the mock, client vv3.1.0-125-gb599d12. Doc fixes — the

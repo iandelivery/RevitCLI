@@ -44,7 +44,7 @@ templates, hidden from `get_views` unless `--is_template true`; PR #165).
 An unknown id still gives `View with ID N not found.` (kind NotFound).
 A NON-NUMERIC `view_id` is no longer read as "no id": since PR #361 the
 typed client stops it before sending — `create_detail_lines --view_id
-abc` → exit 1 `Error: --view_id must be an integer` plus the `Usage:`
+abc` → exit 1 `Error: Parameter 'view_id' must be an integer.` (the `Error: --view_id must be an integer` form until PR #382) plus the `Usage:`
 line — and since PRs #377/#378 the raw twin `view_id "abc"` is a ROUTER
 `invalid_parameter` refusal: exit 4 `Parameter 'view_id'
 must be an integer.` with `outcome:"not_started"` and the CANONICAL
@@ -152,15 +152,17 @@ there was not driven.
   loop under mm → a 4000 x 3000 mm region; 13.123 x 9.842 ft under ft →
   3999.89 x 2999.84 mm). Points are `[x, y, z]` triplets — a two-value
   point answers `Loop 0 holds a point that is not an [x, y, z] array.`
-  (live 2026-12-15). Guard order: since PR #378 a string or flat-number
-  `loops` value is refused by the router's `double[][][]` grammar first
-  (`CommandRouter.cs:228-235`) — a typed `--loops 0,0,0` or a JSON
-  string reaches the validator as a string → exit 4 `Parameter
-  'loops[0]' must be a number.`-shape `invalid_parameter` (live
-  2026-12-22: `points`-twin on detail lines; the handler's
-  `'loops' must be an array of loops.` answer at
-  `CreateFilledRegionHandler.cs:108` is unreachable via the router —
-  use `raw -j` with proper nesting to reach the handler's loop checks).
+  (live 2026-12-15). Guard order: a typed `--loops 0,0,0` never leaves
+  the CLIENT since PR #382 — `coerce` keeps the text a string
+  (`client/.../dynamic.go:346-347`), the client validator refuses it, exit
+  1 `Error: Parameter 'loops[0]' must be a number.` + `Usage:` (live
+  2026-12-22). Only `raw -j` reaches the bridge, where the router's
+  `double[][][]` grammar refuses a string or flat `loops` first
+  (`CommandRouter.cs:228-235`, `ParamValidator.cs:191-200`): raw
+  `"loops":[0,0,0]` → exit 4 `Parameter 'loops[0]' must be a number.`,
+  `error_code:"invalid_parameter"`, journal `refused` (live 2026-12-22);
+  the handler's `'loops' must be an array of loops.` answer at
+  `CreateFilledRegionHandler.cs:109` is unreachable via the router.
   The remaining in-handler order holds: `loops` shape and `type_id`
   are parsed BEFORE the view gate
   (`CreateFilledRegionHandler.cs:37-65`), so bad loops/type on a refused
@@ -169,11 +171,33 @@ there was not driven.
   gate, the line style looked up after it —
   `CreateDetailLinesHandler.cs:48-69`). The loop
   refusal texts sit in `TryParseLoops`,
-  `CreateFilledRegionHandler.cs:108-151` (`'loops' must be an array of
-  loops.`, `Loop N holds a point that is not an [x, y, z] array.`,
-  `Each loop needs at least three points. Loop N has K.`,
-  `'loops' must hold at least one loop.`; source-read 2026-12-18 —
-  `:49` and `:60` are the type errors).
+  `CreateFilledRegionHandler.cs:103-169`: `'loops' must be an array of
+  loops.` (`:109`, router-unreachable), `Loop N must be an array of [x, y, z]
+  points.` (`:116`, router-unreachable), `Loop N holds a point that is not an
+  [x, y, z] array.` (`:123`), `Loop N holds a point whose coordinates are not
+  numeric.` (`:130`, reachable with four coordinates, e.g. `[[0,0,0,0]]`),
+  `Each loop needs at least three points. Loop N has K.` (`:140`, checked
+  FIRST — a two-point loop of identical points answers this, not the
+  coincidence text), and `'loops' must hold at least one loop.` (`:166`).
+  Since PR #383 (issue #356) every adjacent pair AND the closing pair are
+  checked for coincidence (`:142-147`, closure via `j=(i+1)%n`; exact
+  equality on the converted doubles) and answer `Loop N: point i and point
+  j coincide at (x, y). Each segment needs two different points.` with the
+  coordinates in internal feet (`GeometryPointGuard.LoopCoincidentText`;
+  live 2026-12-22: `[[0,0,0],[4000,0,0],[4000,0,0]]` → `Loop 0: point 1 and
+  point 2 coincide at ((13.12336, 0)). …`, and the repeated-first-point
+  habit `[[0,0,0],[4000,0,0],[4000,3000,0],[0,0,0]]` → `Loop 0: point 3 and
+  point 0 coincide at ((0, 0)). …`). No `error_details` on any of them. A
+  gap below Revit's short-curve tolerance (~0.78 mm) but above zero passes
+  the guard and reaches `Line.CreateBound`, whose typed catch answers
+  `Loop N: Revit refused the loop's geometry: <Revit text>` (`:150-159`).
+  `create_detail_lines` has NO coincidence guard: identical points reach
+  `Line.CreateBound` and the handler's own catch answers `Failed to create
+  detail lines: Curve length is too small for Revit's tolerance (as
+  identified by Application.ShortCurveTolerance).` (live 2026-12-22; the
+  wire text carries the `Failed to create detail lines: ` prefix,
+  `CreateDetailLinesHandler.cs:95`) — a product gap recorded for the
+  owner, not fixed.
 - `create_spot_elevation --view_id --element_id [--x --y --leader
   --bend_x/y/z --end_x/y/z]` → `{spot_id,element_id,elevation,
   value_string,leader,view_id,x,y,z,dry_run}`; the point is the centre of
@@ -384,7 +408,8 @@ Run "dl-ft"    ($U + @("--units","length=ft","create_detail_lines","--view_id","
 Run "dl-style" ($U + @("create_detail_lines","--view_id","312","--points","0,0,0,1000,0,0","--line_style","Nope"))  # "Line style 'Nope' not found."
 Run "dl-short" ($U + @("create_detail_lines","--view_id","312","--points","0,0,0"))                              # "points must hold at least two x, y, z triplets."
 Run "dl-flat"   ($U + @("raw","-j",'{"command":"create_detail_lines","parameters":{"view_id":312,"points":[0,5000,0,3000,5000,0,3000,7000,0],"close":true}}'))   # exit 0 "Detail lines created." — points is a FLAT array (live 2026-12-19)
-Run "dl-nested" ($U + @("raw","-j",'{"command":"create_detail_lines","parameters":{"view_id":312,"points":[[0,5000,0],[3000,5000,0]]}}'))                       # exit 4 "points must hold at least two x, y, z triplets." — nested triplets are refused
+Run "dl-nested" ($U + @("raw","-j",'{"command":"create_detail_lines","parameters":{"view_id":312,"points":[[0,5000,0],[3000,5000,0]]}}'))                       # since PR #378: exit 4 ROUTER refusal "Parameter 'points[0]' must be a number." (invalid_parameter, canonical echo, journal refused; was the handler's "points must hold at least two x, y, z triplets." live 2026-12-19)
+Run "dl-identical" ($U + @("raw","-j",'{"command":"create_detail_lines","parameters":{"view_id":312,"points":[0,5000,0,0,5000,0]}}'))                            # exit 4 "Failed to create detail lines: Curve length is too small for Revit's tolerance (as identified by Application.ShortCurveTolerance)." — no coincidence guard on this command (PR #383 left it out; live 2026-12-22)
 Run "dl-sheet" ($U + @("create_detail_lines","--view_id","382617","--points","0,0,0,1000,0,0"))                  # "Detail lines cannot be placed in view 'Plans'. Use a 2D view."
 Run "dl-3d"    ($U + @("create_detail_lines","--view_id","960621","--points","0,0,0,1000,0,0"))                  # "... in view '{3D}'. Use a 2D view."
 
@@ -397,7 +422,10 @@ Run "fr-dryq"  ($U + @("get_element_by_id","--element_id","<DRY_REGION_ID>"))   
 Run "fr-2pts"  ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[[[0,0,0],[1000,0,0]]]}}'))
 #   "Each loop needs at least three points. Loop 0 has 2."
 Run "fr-empty" ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[]}}'))   # "'loops' must hold at least one loop."
-Run "fr-flag"  ($U + @("create_filled_region","--view_id","312","--loops","0,0,0"))                            # since PRs #377/#378: ROUTER refusal "Parameter 'loops[0]' must be a number." (validator grammar; was the handler's "'loops' must be an array of loops." — live 2026-12-22 via the points twin)
+Run "fr-flag"  ($U + @("create_filled_region","--view_id","312","--loops","0,0,0"))                            # CLIENT exit 1 "Error: Parameter 'loops[0]' must be a number." + "Usage:" — nothing sent since PR #382 (was the bridge's exit 4 "'loops' must be an array of loops."; live 2026-12-22)
+Run "fr-flag-raw" ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[0,0,0]}}'))  # exit 4 ROUTER refusal "Parameter 'loops[0]' must be a number.", error_code invalid_parameter (live 2026-12-22)
+Run "fr-adjacent" ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[[[0,0,0],[4000,0,0],[4000,0,0]]]}}'))   # exit 4 "Loop 0: point 1 and point 2 coincide at ((13.12336, 0)). Each segment needs two different points." — feet, no error_details (PR #383; live 2026-12-22)
+Run "fr-closure"  ($U + @("raw","-j",'{"command":"create_filled_region","parameters":{"view_id":312,"loops":[[[0,0,0],[4000,0,0],[4000,3000,0],[0,0,0]]]}}'))   # exit 4 "Loop 0: point 3 and point 0 coincide at ((0, 0)). Each segment needs two different points." (live 2026-12-22)
 Run "fr-sheet" ($U + @("raw","-j",...view_id 382617...))   # "Filled regions cannot be placed in view 'Plans'. Use a 2D view."
 
 Run "spot"    ($U + @("create_spot_elevation","--view_id","312","--element_id","176804"))   # exit 0 "Spot elevation created.", leader false (live 2026-12-19 on a freshly opened copy: spot_id 1093210; in {3D} 960621: spot_id 1093239)
