@@ -83,7 +83,17 @@ namespace RevitCliBridge.Handlers.Views
                     () => $"View '{resolved!.Name}' ({resolved.ViewType}) cannot be exported as an image.").ToJson();
             targetView = resolved!;
 
-            string fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type") ?? "png";
+            string? outputPathParam = HandlerUtilities.GetStringOrNull(parameters, "output_path");
+            string? fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type");
+            if (fileTypeStr is null && outputPathParam is not null)
+            {
+                var derived = OutputFile.DeriveFileType(outputPathParam);
+                if (derived is null)
+                    return CommandResponse.Error(cmd.TaskId, OutputFile.NoMappingError(outputPathParam)).ToJson();
+                fileTypeStr = derived;
+            }
+            fileTypeStr ??= "png";
+
             string dpiStr = HandlerUtilities.GetStringOrNull(parameters, "dpi") ?? "300";
             int? resolution = HandlerUtilities.GetIntOrNull(parameters, "resolution") ?? 2000;
 
@@ -98,7 +108,7 @@ namespace RevitCliBridge.Handlers.Views
             var imageFileType = ImageExportFormats.ParseFileType(fileTypeStr, "file_type");
             var dpi = ImageExportFormats.ParseDpi(dpiStr);
 
-            string outputPath = HandlerUtilities.GetStringOrNull(parameters, "output_path")
+            string outputPath = outputPathParam
                 ?? Path.Combine(Path.GetTempPath(), $"revit_snapshot_{DateTime.Now:yyyyMMdd_HHmmss}.{fileTypeStr.ToLowerInvariant()}");
             string directory = Path.GetDirectoryName(outputPath) ?? Path.GetTempPath();
             if (!Directory.Exists(directory))
@@ -300,6 +310,9 @@ namespace RevitCliBridge.Handlers.Views
 
             if (exportError is not null)
                 return CommandResponse.Error(cmd.TaskId, exportError).ToJson();
+
+            if (!OutputFile.IsWritten(outputPath))
+                return CommandResponse.Error(cmd.TaskId, OutputFile.MissingError(outputPath)).ToJson();
 
             var fileInfo = new FileInfo(outputPath);
             var result = new

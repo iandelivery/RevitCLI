@@ -77,14 +77,22 @@ namespace RevitCliBridge.Handlers.Views
                 targetView = matches[0];
             }
 
-            string outputPath = HandlerUtilities.GetStringOrNull(parameters, "output_path")
+            string? outputPathParam = HandlerUtilities.GetStringOrNull(parameters, "output_path");
+            string outputPath = outputPathParam
                 ?? Path.Combine(Path.GetTempPath(), "revit_export.png");
 
             string fitDirectionStr = HandlerUtilities.GetStringOrNull(parameters, "fit_direction") ?? "horizontal";
             string zoomTypeStr = HandlerUtilities.GetStringOrNull(parameters, "zoom_type") ?? "fit";
             string dpiStr = HandlerUtilities.GetStringOrNull(parameters, "dpi") ?? "300";
-            string fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type") ?? "png";
-            string shadowFileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "shadow_file_type") ?? "png";
+            string? fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type");
+            if (fileTypeStr is null)
+            {
+                var derived = OutputFile.DeriveFileType(outputPath);
+                if (derived is null)
+                    return CommandResponse.Error(cmd.TaskId, OutputFile.NoMappingError(outputPath)).ToJson();
+                fileTypeStr = derived;
+            }
+            string shadowFileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "shadow_file_type") ?? fileTypeStr;
             string exportRangeStr = HandlerUtilities.GetStringOrNull(parameters, "export_range") ?? "current_view";
 
             int? resolution = HandlerUtilities.GetIntOrNull(parameters, "resolution") ?? 2000;
@@ -158,6 +166,9 @@ namespace RevitCliBridge.Handlers.Views
                 if (switchedView && previousActiveView is not null)
                     uiDoc.ActiveView = previousActiveView;
             }
+
+            if (!OutputFile.IsWritten(outputPath))
+                return CommandResponse.Error(cmd.TaskId, OutputFile.MissingError(outputPath)).ToJson();
 
             var fileInfo = new FileInfo(outputPath);
             var result = new
