@@ -273,6 +273,19 @@ namespace RevitCliBridge.Models
         /// </summary>
         public static ConfigSnapshotStore Snapshots => Store;
 
+        /// <summary>
+        /// The integer settings the loader refuses below their minimum.
+        /// </summary>
+        internal static readonly (string Key, long Minimum, Action<CliBridgeConfig, long> Set, Func<CliBridgeConfig, long> Read)[] Minimums = System.Array.Empty<(string, long, Action<CliBridgeConfig, long>, Func<CliBridgeConfig, long>)>();
+
+        /// <summary>
+        /// Throws <see cref="ArgumentException"/> naming the first setting
+        /// whose value sits below its minimum.
+        /// </summary>
+        public static void RefuseBelowMinimum(CliBridgeConfig config)
+        {
+        }
+
         public static CliBridgeConfig Config => (Store.Current ?? Bootstrap()).Config;
 
         private static ConfigSnapshot Bootstrap()

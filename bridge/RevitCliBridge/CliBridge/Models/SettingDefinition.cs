@@ -29,7 +29,7 @@ namespace RevitCliBridge.Models
     {
         internal SettingDefinition(string key, string categoryKey, SettingKind kind, SettingScope scope,
             string defaultValue, Func<CliBridgeConfig, string> read, Action<CliBridgeConfig, string> write,
-            string[]? options = null)
+            string[]? options = null, long? minimum = null)
         {
             Key = key;
             CategoryKey = categoryKey;
@@ -39,6 +39,7 @@ namespace RevitCliBridge.Models
             Read = read;
             Write = write;
             Options = options;
+            Minimum = minimum;
         }
 
         public string Key { get; }
@@ -47,6 +48,7 @@ namespace RevitCliBridge.Models
         public SettingScope Scope { get; }
         public string DefaultValue { get; }
         public string[]? Options { get; }
+        public long? Minimum { get; }
         public Func<CliBridgeConfig, string> Read { get; }
         public Action<CliBridgeConfig, string> Write { get; }
 
