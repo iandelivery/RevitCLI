@@ -14,7 +14,7 @@ releases before v1.12.0 live on the
 - **Every response carries the units echo.** The bridge now stamps `units`,
   the dry-run mark and `resolved_failures` on every path through
   `CommandRouter.Execute`, including refusals, throws and policy rollbacks,
-  so an error body always names the units its values are in. (#362)
+  so an error body always names the units its values are in.
 - **A policy rollback keeps `data`.** Under `warning_policy=rollback` the
   rolled-back error is rebuilt in place: `data`, the dry-run mark and the
   units echo survive, `error_details`, `error_code`, `rejection`,
@@ -33,7 +33,7 @@ releases before v1.12.0 live on the
 - **Parameters are validated against their schema before anything runs.**
   `CommandRouter.Execute` checks required parameters, types, enum values
   and `minimum`/`maximum` bounds before the destructive gate raises a
-  decision, so an invalid request never reaches a person (#363). The
+  decision, so an invalid request never reaches a person. The
   integer grammar accepts `3`, `"3"`, `3.0`, `"3.0"` and `+3` and rejects
   fractions, exponent strings, hex, padded text and anything outside the
   Int32 range. The boolean set accepts `true` and `false` in any case and
@@ -43,6 +43,16 @@ releases before v1.12.0 live on the
   underscores and padding are refused. Enum values are matched
   case-insensitively and normalized to the canonical spelling, and arrays
   are checked element by element with the index in the message.
+- **A value a handler cannot map refuses instead of falling back to a
+  default.** Bad `dpi`, `file_type` and `shadow_file_type` in the export
+  commands, a bad duplicate-view `mode`, bad text-note alignments and a
+  bad `search_elements` operator now answer `Parameter 'x' must be one
+  of: ...` from the handler's mapping arms — the same sentence the router
+  uses — instead of silently exporting png at 300 dpi, duplicating
+  without detailing or comparing with `eq`. The jpg, tga and tif spellings
+  the schema never declared are refused too. `create_wall` with a
+  `level_id` no level has names the parameter and the id and points at
+  `get_levels` for the ids.
 - **Upgrade:** the bridge now refuses values that previously slipped
   through: `Convert.ToInt32(3.7)` rounded to 4 and
   `Convert.ToBoolean(0.5)` returned true; both are refused now. The case
@@ -64,11 +74,11 @@ releases before v1.12.0 live on the
 - **The failure journal** records every command that warned, resolved a
   failure, rolled back, threw or answered with an error. One JSON record
   per line goes to a day file under the revit-cli data directory, kept for
-  30 days. (#285)
+  30 days.
 - **`GET /api/failures`** lists the journal newest first, with `since`,
-  `command`, `outcome` and `limit` filters. (#285)
+  `command`, `outcome` and `limit` filters.
 - The client gains `revit-cli failures` with the same filters and a
-  `--json` flag. (#285)
+  `--json` flag.
 
 ### Task truth and the operation ledger
 
@@ -76,19 +86,19 @@ releases before v1.12.0 live on the
   `not_started` or `unknown` — written under the same lock as its
   status. A task parked on a person (`waiting_for_user`) is never ended
   by a deadline, and a task still open when the bridge starts again
-  reads `lost`. (#333)
+  reads `lost`.
 - **The operation ledger** appends one line per task transition to a day
   file under the revit-cli data directory before the transition is
   reported; a task whose arrival line cannot be written is refused with
   503 and nothing runs. `POST /api/task/{id}/skip` ends a pending task
   as not started and releases its request id, and a write's `receipt`
-  names the elements it created, deleted and modified. (#336)
+  names the elements it created, deleted and modified.
 - **A skip can no longer end a running task.** `POST /api/task/{id}/skip`
   checked that the task was pending outside the task lock and then ended
   it through the timeout path, so a task the Revit thread started in
   between answered 200 and read `timeout` with outcome `unknown` while
   the command ran. The pending check and the transition are now one step
-  under the lock, and such a request answers 409. (#350)
+  under the lock, and such a request answers 409.
 - **A client disconnect no longer times out a running task.** The SSE
   execute handler ran a second budget tied to the client's token and read
   the token's cancellation, on any failed frame write, as the deadline:
@@ -96,7 +106,7 @@ releases before v1.12.0 live on the
   `unknown` while Revit still ran it, so `next --task` answered
   `wait_for_task` early and the ledger recorded a timeout that never
   happened. The handler now only waits for the task to end; the task's own
-  watcher owns the budget, and a disconnect ends the request alone. (#352)
+  watcher owns the budget, and a disconnect ends the request alone.
 
 ### Host state and the dialog ladder
 
@@ -104,25 +114,25 @@ releases before v1.12.0 live on the
   heartbeat: `ui_state`, the active task, the queue depth, the dialog,
   the pump age and a `bridge_instance_id` that changes on every load; a
   silent UI thread past `hang_threshold_seconds` reads `unresponsive`,
-  which is advisory only. (#338)
+  which is advisory only.
 - **The dialog ladder** answers a dialog through a deny list, rules in
   `dialog_rules.json`, answers declared with `dialog_answers`, or a hold
   (`dialog_wait_seconds`) that raises a decision for
   `POST /api/task/{id}/answer`; a hold nobody answers goes native, and
-  destructive commands pass the same gate. (#339)
+  destructive commands pass the same gate.
 - **The public `GET /api/health` answers liveness only**: `status`,
   `timestamp` and `read_only`. The `host` state with the dialog text, the
   active task, `pending_decisions` and the pending `decision` id are added
   only when the request carries the API key, as `GET /api/host` always
   required. The client sends its key on the read and treats an answer
-  without the host state as a refused health check. (#345)
+  without the host state as a refused health check.
 - **The dialog gate never throws into Revit.** The ladder lookup and the
   `dialog_rules.json` stamp ran before the gate's first try, so a data
   directory that could not be resolved, or an IO error on the file, threw
   out of `DialogBoxShowing` instead of letting Revit show the dialog. Both
   now log (`dialog_gate_failed`, `dialog_rules_unreadable`) and the dialog
   goes native; a hold that fails ends with code 0, so the host state does
-  not stay `waiting_for_user` for a hold that is not open. (#347)
+  not stay `waiting_for_user` for a hold that is not open.
 
 ### Human decisions
 
@@ -133,26 +143,32 @@ releases before v1.12.0 live on the
   the API key, and `revit-cli wait --human` returns the first pending
   one. A destructive operation, an unknown outcome or a change to review
   raises one; a refusal ends the task `failed` with
-  `error_code: declined_by_human`. (#340)
+  `error_code: declined_by_human`.
 - **The decide path admits only a token-shaped bearer** without the API
   key. Any non-empty bearer used to pass the auth gate there and every
   mismatch counted, so five requests with an arbitrary bearer burned the
   token the remote channel holds; with the pending decision id now behind
   the key on `GET /api/health`, a caller who has neither the key nor the
-  token can no longer reach the registry's failure count. (#349)
+  token can no longer reach the registry's failure count.
+- **The `doc_close --all` question names every document it will close.**
+  The destructive decision used to ask about the active document and then
+  close all the others. It now lists each non-active, non-linked document
+  by name, and a modified document carries the note that its unsaved
+  changes will be discarded, so a person never allows more than the
+  question showed.
 
 ### The agent contract in the client
 
 - **`revit-cli next`** maps the bridge's facts to one `next_action` and
   its exit code, and every dynamic command's non-zero exit prints one
   `next_action:` line. Exit codes 5 (waiting for a human), 6 (not
-  started) and 7 (host unresponsive) join 0 to 4. (#343)
+  started) and 7 (host unresponsive) join 0 to 4.
 - **The run journal** under `--run <id>` records every step when it is
   sent and again when the bridge answers; `revit-cli run resume <id>`
   is read-only,
   `revit-cli run continue <id>` resends a not-started step with a new
   request id and `expected_document`, and `--fingerprint <key>` derives
-  the request id from the key, the command and its parameters. (#343)
+  the request id from the key, the command and its parameters.
 
 ### Parameter schema
 
@@ -163,21 +179,20 @@ releases before v1.12.0 live on the
   so a raw request that sends `steps` now undoes one step, and
   `zoom_to_fit` no longer reads a `view_id` its schema does not declare.
   A new architecture test fails when a handler reads an undeclared key.
-  (#247)
 
 ### Commands
 
 - `doc_sync` honours `compact` and `save_local_before`, which the schema
   declared and the handler ignored. The response adds `compacted`,
   `saved_local_before` and `saved_local_after`; `saved_local` keeps its
-  value. (#246)
+  value.
 - `create_dimensions` refuses an `element_ids` list that names one grid
   twice, and a dimension line whose ends coincide, with a plain error
-  instead of a stack in `error_details`. (#249)
+  instead of a stack in `error_details`.
 - `create_wall`, `create_grid`, `create_walls` and `create_filled_region`
   refuse coincident points with a plain error that names them, and the
   handler base answers Revit's `ArgumentsInconsistentException` the same
-  way, so no stack lands in `error_details`. (#356)
+  way, so no stack lands in `error_details`.
 
 ### Typed parameters
 
@@ -190,7 +205,7 @@ releases before v1.12.0 live on the
   4. The same check covers every `int`, `double` and `bool` parameter:
   `undo --count abc` no longer undoes one step, and
   `get_rooms --level_id abc` no longer returns every room. A non-numeric
-  `limit` or `offset` is refused the same way. (#248)
+  `limit` or `offset` is refused the same way.
 - **Upgrade:** requests that only worked by accident now fail. A name or a
   blank where a number or a boolean belongs used to read as absent, so fix
   the value. A value that converted before still converts, and an omitted
@@ -202,7 +217,7 @@ releases before v1.12.0 live on the
   with the ANSI codepage of its machine, so a Chinese family template
   path arrived as mojibake and was not found. The client now names
   `charset=utf-8` on every JSON body, and the bridge honors a charset the
-  Content-Type does name. (#330)
+  Content-Type does name.
 
 ### Docs
 
@@ -210,12 +225,12 @@ releases before v1.12.0 live on the
   arrival line cannot be written answers 503 on `POST /api/execute`, and
   HTTP 200 `application/json` with no frames on the SSE path, where the
   stream has not started; the page promised a 503 the SSE path never
-  sends. (#353)
+  sends.
 - **`warning_policy` and `require_expected_document` are no longer marked
   restart required.** The bridge reloads both live; only `schema_version`,
   `enabled`, `api_key` and `allow_unsigned_plugins` keep their startup
   value until Revit restarts, which the README and the api-reference now
-  say. (#354)
+  say.
 
 ## v3.1.0 (2026-12-16)
 
