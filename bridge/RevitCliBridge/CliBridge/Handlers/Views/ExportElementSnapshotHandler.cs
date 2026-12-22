@@ -35,7 +35,7 @@ namespace RevitCliBridge.Handlers.Views
             new CommandParamSchema { Name = "element_ids", Type = "int[]", Required = false, Description = "Element IDs to snapshot (defaults to the current selection)" },
             new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "View element ID (defaults to the active view)" },
             new CommandParamSchema { Name = "output_path", Type = "string", Required = false, Description = "Output file path (defaults to a timestamped file in the temp directory)" },
-            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = ParameterEnums.ImageFileType, Default = "png" },
+            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format; derived from the output path's extension when omitted", EnumValues = ParameterEnums.ImageFileType },
             new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = ParameterEnums.Dpi, Default = "300" },
             new CommandParamSchema { Name = "resolution", Type = "int", Required = false, Description = "Pixel resolution for fit-to-page mode", Default = 2000 },
             new CommandParamSchema { Name = "with_section_box", Type = "bool", Required = false, Description = "Tighten the section box around the elements on non-perspective 3D views", Default = true }

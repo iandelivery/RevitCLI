@@ -19,11 +19,11 @@ namespace RevitCliBridge.Handlers.Views
         {
             new CommandParamSchema { Name = "view_name", Type = "string", Required = false, Description = "Name of the view to export (defaults to the active view)" },
             new CommandParamSchema { Name = "output_path", Type = "string", Required = false, Description = "Output file path (defaults to temp directory)" },
-            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = ParameterEnums.ImageFileType, Default = "png" },
+            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format; derived from the output path's extension when omitted", EnumValues = ParameterEnums.ImageFileType },
             new CommandParamSchema
             {
-                Name = "shadow_file_type", Type = "string", Required = false, Description = "Image format for views that show shadows",
-                EnumValues = ParameterEnums.ImageFileType, Default = "png"
+                Name = "shadow_file_type", Type = "string", Required = false, Description = "Image format for views that show shadows; follows file_type when omitted",
+                EnumValues = ParameterEnums.ImageFileType
             },
             new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = ParameterEnums.Dpi, Default = "300" },
             new CommandParamSchema { Name = "fit_direction", Type = "string", Required = false, Description = "Fit direction", EnumValues = new[] { "horizontal", "vertical" }, Default = "horizontal" },
