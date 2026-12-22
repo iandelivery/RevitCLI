@@ -78,5 +78,22 @@ namespace RevitCliBridge.Tests
             Assert.Equal("Parameter 'level_id' names no level in this document: 3. Read get_levels for the ids.",
                 ParameterReader.UnknownId("level_id", 3, "level", "get_levels"));
         }
+
+        public static IEnumerable<object[]> DeclaredLists()
+        {
+            yield return new object[] { ParameterEnums.Dpi, "72 150 300 600" };
+            yield return new object[] { ParameterEnums.ImageFileType, "png bmp jpeg tiff targa" };
+            yield return new object[] { ParameterEnums.DuplicateMode, "duplicate with_detailing as_dependent" };
+            yield return new object[] { ParameterEnums.HorizontalAlignment, "left center right" };
+            yield return new object[] { ParameterEnums.VerticalAlignment, "top middle bottom" };
+            yield return new object[] { ParameterEnums.SearchOperator, "eq neq contains gt lt empty notempty" };
+        }
+
+        [Theory]
+        [MemberData(nameof(DeclaredLists))]
+        public void DeclaredLists_PinTheValuesOnTheWire(string[] list, string expected)
+        {
+            Assert.Equal(expected, string.Join(" ", list));
+        }
     }
 }

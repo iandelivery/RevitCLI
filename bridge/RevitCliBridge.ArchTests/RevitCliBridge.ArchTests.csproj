@@ -35,4 +35,9 @@
     </MSBuild>
     <Copy SourceFiles="@(BridgeAssembly)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
+
+  <!-- The declared enum lists the default-arm rule reads are Revit-free. -->
+  <ItemGroup>
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParameterEnums.cs" Link="Linked\ParameterEnums.cs" />
+  </ItemGroup>
 </Project>
