@@ -146,7 +146,13 @@ schedules and browser rows fall to the generic refusal.
   2026-12-06); activation failure → `View duplicated as 'X' (id N) but
   could not be activated: ...` (not reachable in the rac sample; a
   duplicated schedule activates fine). Dependent duplicates get Revit's
-  own `Level 1 - Dependent 1` name.
+  own `Level 1 - Dependent 1` name. The `mode` mapping runs through
+  `ParseMode` (DuplicateViewHandler): every declared value has an arm
+  and an undeclared value throws `ParameterReader.NotOneOf` with the
+  validator's sentence — the router pre-flight refuses it first, so
+  both layers answer `Parameter 'mode' must be one of: duplicate,
+  with_detailing, as_dependent.` (live 2026-12-22 on the merged build:
+  raw `mode:"bogus"` refused, `as_dependent` still duplicates).
 - `set_active_view --view_id` → `{view_id,view_name,view_type}`; sets
   `UIDocument.ActiveView` immediately (no `RequestViewChange`), so the
   next queued command sees the new view. The id path goes through
@@ -264,12 +270,20 @@ schedules and browser rows fall to the generic refusal.
   2026-12-10: {3D} and Level 2 both survived). Without `--view_name` the
   active view is exported. `--output_path` defaults to
   `<temp>\revit_export.png` (`:79-80`); `--dpi` defaults to `300` →
-  `dpi:"DPI_300"`; since PR #378 `dpi` is a schema string enum, so a
-  bad value refuses in the router pre-flight `Parameter 'dpi' must be
-  one of: 72, 150, 300, 600.` before units and the view gate
-  (source-read 2026-12-22; the old in-handler "anything else is 300"
-  branch at `:98-105` now covers only the absent value;
-  `--resolution` defaults to 2000, `:89`). The typed client
+  `dpi:"DPI_300"`; `dpi` is a schema string enum, so a bad value refuses
+  in the router pre-flight `Parameter 'dpi' must be one of: 72, 150,
+  300, 600.` before units and the view gate. The value mappings live in
+  `ImageExportFormats` (Handlers/Views), shared by both export
+  handlers: every declared value has an arm, the absent value defaults
+  at the read (`?? "300"` / `?? "png"`), and an undeclared value throws
+  `ParameterReader.NotOneOf` with the SAME sentence the router uses —
+  so the API-visible refusal is unchanged while the old silent-default
+  arms are gone (live 2026-12-22 on the merged build: raw
+  `file_type:"jpg"` and `dpi:"900"` answer the one-of sentences, and
+  `shadow_file_type` names its own key; the jpg/tga/tif spellings the
+  schema never declared are refused too). All five declared file types
+  export with real files (png, bmp, jpeg, tiff, targa; live
+  2026-12-22). `--resolution` defaults to 2000, `:89`). The typed client
   has NO `--view_id` parameter: `export_view --view_id 312` is a client
   exit 1 `Error: unknown parameter '--view_id' for 'export_view'` (live
   2026-12-15) — export a specific view by id via `set_active_view` first,
