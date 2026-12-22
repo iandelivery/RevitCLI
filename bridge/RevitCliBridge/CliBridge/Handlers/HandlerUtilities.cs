@@ -53,45 +53,29 @@ namespace RevitCliBridge.Handlers
             t.SetFailureHandlingOptions(options);
         }
 
-        public static double? GetDoubleOrNull(Dictionary<string, object>? parameters, string key)
-        {
-            if (parameters is null)
-                return null;
+        /// <summary>
+        /// Reads a double parameter; null only when absent, a
+        /// <see cref="ParameterTypeException"/> naming the key when present
+        /// but not a number. <see cref="ParameterReader"/> holds the rule.
+        /// </summary>
+        public static double? GetDoubleOrNull(Dictionary<string, object>? parameters, string key) =>
+            ParameterReader.GetDoubleOrNull(parameters, key);
 
-            if (parameters.TryGetValue(key, out var val) && val is not null)
-            {
-                try { return Convert.ToDouble(val); }
-                catch { return null; }
-            }
-            return null;
-        }
+        /// <summary>
+        /// Reads an integer parameter; null only when absent, a
+        /// <see cref="ParameterTypeException"/> naming the key when present
+        /// but not an integer.
+        /// </summary>
+        public static int? GetIntOrNull(Dictionary<string, object>? parameters, string key) =>
+            ParameterReader.GetIntOrNull(parameters, key);
 
-        public static int? GetIntOrNull(Dictionary<string, object>? parameters, string key)
-        {
-            if (parameters is null)
-                return null;
-
-            if (parameters.TryGetValue(key, out var val) && val is not null)
-            {
-                try { return Convert.ToInt32(val); }
-                catch { return null; }
-            }
-            return null;
-        }
-
-        public static bool? GetBoolOrNull(Dictionary<string, object>? parameters, string key)
-        {
-            if (parameters is null)
-                return null;
-
-            if (parameters.TryGetValue(key, out var val) && val is not null)
-            {
-                if (val is bool b) return b;
-                try { return Convert.ToBoolean(val); }
-                catch { return null; }
-            }
-            return null;
-        }
+        /// <summary>
+        /// Reads a boolean parameter; null only when absent, a
+        /// <see cref="ParameterTypeException"/> naming the key when present
+        /// but not a boolean.
+        /// </summary>
+        public static bool? GetBoolOrNull(Dictionary<string, object>? parameters, string key) =>
+            ParameterReader.GetBoolOrNull(parameters, key);
 
         public static string? GetStringOrNull(Dictionary<string, object>? parameters, string key)
         {

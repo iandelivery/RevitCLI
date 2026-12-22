@@ -13,7 +13,7 @@ namespace RevitCliBridge.Tests
         {
             Assert.Null(ParameterReader.GetIntOrNull(null, "level_id"));
             Assert.Null(ParameterReader.GetIntOrNull(new Dictionary<string, object>(), "level_id"));
-            Assert.Null(ParameterReader.GetIntOrNull(new Dictionary<string, object> { ["level_id"] = null }, "level_id"));
+            Assert.Null(ParameterReader.GetIntOrNull(new Dictionary<string, object> { ["level_id"] = null! }, "level_id"));
         }
 
         [Theory]
@@ -44,7 +44,7 @@ namespace RevitCliBridge.Tests
         public void GetDoubleOrNull_ReturnsNullWhenAbsent_ThrowsTheNamedErrorWhenUnconvertible()
         {
             Assert.Null(ParameterReader.GetDoubleOrNull(null, "height"));
-            Assert.Null(ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = null }, "height"));
+            Assert.Null(ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = null! }, "height"));
             Assert.Equal(2.5, ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = "2.5" }, "height"));
             Assert.Equal(2800.0, ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = 2800 }, "height"));
 
@@ -60,7 +60,7 @@ namespace RevitCliBridge.Tests
         public void GetBoolOrNull_ReturnsNullWhenAbsent_ThrowsTheNamedErrorWhenUnconvertible()
         {
             Assert.Null(ParameterReader.GetBoolOrNull(null, "save"));
-            Assert.Null(ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = null }, "save"));
+            Assert.Null(ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = null! }, "save"));
             Assert.True(ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = "true" }, "save"));
             Assert.False(ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = 0 }, "save"));
 
