@@ -84,8 +84,9 @@ namespace RevitCliBridge.ArchTests
             Assert.Empty(Undeclared(clean));
         }
 
-        private sealed class HandlerReads
+        internal sealed class HandlerReads
         {
+            public string Type = string.Empty;
             public string Command = string.Empty;
             public HashSet<string> Declared = new(StringComparer.Ordinal);
             public HashSet<string> Read = new(StringComparer.Ordinal);
@@ -93,7 +94,7 @@ namespace RevitCliBridge.ArchTests
             public bool SchemaUnreadable;
         }
 
-        private sealed class SweepResult
+        internal sealed class SweepResult
         {
             public List<HandlerReads> Handlers = new();
             public HashSet<(string Method, string Key)> Sites = new();
@@ -128,10 +129,10 @@ namespace RevitCliBridge.ArchTests
             public List<TypeDefinition> Hierarchy = new();
         }
 
-        private static AssemblyDefinition Load() =>
+        internal static AssemblyDefinition Load() =>
             AssemblyDefinition.ReadAssembly(Path.Combine(AppContext.BaseDirectory, "RevitCliBridge.dll"));
 
-        private static SweepResult Sweep(AssemblyDefinition assembly)
+        internal static SweepResult Sweep(AssemblyDefinition assembly)
         {
             var analysis = new Analysis { AssemblyName = assembly.Name.Name };
             var handlers = AllTypes(assembly.MainModule.Types)
@@ -158,6 +159,7 @@ namespace RevitCliBridge.ArchTests
         {
             var reads = new HandlerReads();
             analysis.Hierarchy = Hierarchy(handler, analysis);
+            reads.Type = handler.FullName;
             reads.Command = CommandName(analysis.Hierarchy, handler);
 
             analysis.Current = new HandlerReads();
