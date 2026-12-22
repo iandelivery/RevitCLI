@@ -80,6 +80,19 @@
   submitted while a decision was pending answered the pre-queue 409
   (client exit 4) without reaching the gate. `doc_close --all true
   --save true` still answers with NO decision (`IsDestructive` false).
+  The `doc_close --all` QUESTION is built per call since the
+  named-documents change: the handler lists every non-active,
+  non-linked document it will close and the gate asks, with one
+  modified second document open, `Command 'doc_close' will close 1
+  other open document: 'maint-second' (modified; its unsaved changes
+  will be discarded). Allow it?` — modified documents carry the
+  discarded-changes note, unmodified ones are named without it, and
+  with no other document open the question stays about the active
+  document. Live 2026-12-22 on the merged build (two documents, the
+  second modified by a create_wall): the question named exactly that
+  document; the decision left unanswered expired at the ttl with the
+  task `not_started`, and `doc_close --all --save true` closed the
+  second document without a gate.
   `doc_save_as --overwrite false` onto an existing path exits 4
   `File already exists: exists.rvt. Use --overwrite to replace.`
   with the BASENAME only (`DocSaveAsHandler.cs:52-53`). The 2026-12-11
@@ -124,11 +137,14 @@
   document (RevitLinkInstance id or exact name, see `get_links`).
   `param_value` is required for every
   operator except `empty` (exit 4 "Missing 'param_value' parameter."),
-  and an unknown operator is NOT rejected — it silently behaves as eq
-  (live 2026-12-03: `greater_than` with `Base Offset` 0 returned the same
-  31 walls as `eq`; live 2026-12-06: `greater_than` with `Structural` 0
-  returned the same 45 as `eq`; an earlier "matches nothing" note misread
-  a count-0 result).
+  and an unknown operator is refused: `param_operator` is a schema enum,
+  so the typed client exits 1 before sending and a raw request answers
+  the router pre-flight `Parameter 'param_operator' must be one of: eq,
+  neq, contains, gt, lt, empty, notempty.` (live 2026-12-22, merged
+  build CB4D7E1D). The old silent-eq behavior — `greater_than` with
+  `Base Offset` 0 returned the same 31 walls as `eq` (2026-12-03) — is
+  gone; the handler's fallback arm throws the same sentence if the
+  validator is ever bypassed.
 - Mutate — `create_wall` (`start_x/start_y/end_x/end_y/level_id`, optional
   `height`, unit-converted and applied to `WALL_USER_HEIGHT_PARAM` inside
   the transaction). Omitted `height` → the wall type height (4000 in the
@@ -165,7 +181,12 @@
   success/rolled_back bodies; live 2026-12-22). A pair Revit refuses
   inside its own short-curve tolerance still throws from
   `Line.CreateBound` and is answered by the typed catch at `:61-70` with
-  Revit's message, no stack.
+  Revit's message, no stack. A `level_id` that names no level is
+  resolved before the transaction and refused with a plain error that
+  names the parameter and the id: `Parameter 'level_id' names no level
+  in this document: 999999. Read get_levels for the ids.`
+  (live 2026-12-22 on the merged build: typed `--level-id 999999` and
+  raw `level_id 123456789` both answer it; no `error_details`).
 - `create_walls --walls '[{start_x,start_y,end_x,end_y,level_id,height?},…]'`
   (batch in ONE transaction; `height` optional per entry, same rule as
   `create_wall` — live 2026-12-08: entry `height 2000` → `max_z 2000`,

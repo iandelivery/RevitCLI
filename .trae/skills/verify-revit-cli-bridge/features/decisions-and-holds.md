@@ -221,4 +221,12 @@ revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
   names the ACTIVE document; `decide … allow_once` runs the handler,
   `decline` fails the task `not_started` / `declined_by_human` and
   journals `refused`. The typed client exits 1 before sending and never
-  raises that decision.
+  raises that decision. `doc_close --all` is the one destructive
+  command whose QUESTION is built per call: the handler lists the
+  non-active, non-linked documents it will close and the gate asks,
+  with one modified second document open, `Command 'doc_close' will
+  close 1 other open document: 'maint-second' (modified; its unsaved
+  changes will be discarded). Allow it?` — modified documents carry the
+  discarded-changes note (live 2026-12-22 on the merged build; the
+  decision left unanswered expired at the ttl with the task
+  `not_started`).
