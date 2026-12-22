@@ -19,7 +19,7 @@ namespace RevitCliBridge.Handlers.Views
         public override CommandParamSchema[] Parameters => new[]
         {
             new CommandParamSchema { Name = "view_id", Type = "int", Required = true, Description = "Element ID of the view to duplicate" },
-            new CommandParamSchema { Name = "mode", Type = "string", Required = false, Description = "Duplicate option", EnumValues = new[] { "duplicate", "with_detailing", "as_dependent" }, Default = "duplicate" },
+            new CommandParamSchema { Name = "mode", Type = "string", Required = false, Description = "Duplicate option", EnumValues = ParameterEnums.DuplicateMode, Default = "duplicate" },
             new CommandParamSchema { Name = "name", Type = "string", Required = false, Description = "Name for the duplicated view" },
             new CommandParamSchema { Name = "template_id", Type = "int", Required = false, Description = "View template element ID to apply to the duplicate" },
             new CommandParamSchema { Name = "activate", Type = "bool", Required = false, Description = "Set the duplicated view as the active view", Default = false }
@@ -45,12 +45,7 @@ namespace RevitCliBridge.Handlers.Views
             var source = sourceView!;
 
             string? modeStr = HandlerUtilities.GetStringOrNull(parameters, "mode") ?? "duplicate";
-            var option = modeStr switch
-            {
-                "with_detailing" => ViewDuplicateOption.WithDetailing,
-                "as_dependent" => ViewDuplicateOption.AsDependent,
-                _ => ViewDuplicateOption.Duplicate
-            };
+            var option = ParseMode(modeStr);
 
             if (!source.CanViewBeDuplicated(option))
                 return CommandResponse.Error(cmd.TaskId,
@@ -131,5 +126,13 @@ namespace RevitCliBridge.Handlers.Views
 
             return CommandResponse.SuccessWithResolvedFailures(cmd.TaskId, result, $"View duplicated as '{duplicatedName}'.", resolvedFailures).ToJson();
         }
+
+        private static ViewDuplicateOption ParseMode(string mode) => mode switch
+        {
+            "duplicate" => ViewDuplicateOption.Duplicate,
+            "with_detailing" => ViewDuplicateOption.WithDetailing,
+            "as_dependent" => ViewDuplicateOption.AsDependent,
+            _ => throw ParameterReader.NotOneOf("mode", ParameterEnums.DuplicateMode)
+        };
     }
 }

@@ -4,6 +4,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
 using RevitCliBridge.Handlers.Parameters;
+using RevitCliBridge.HandlerSupport;
 using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Annotation
@@ -37,8 +38,8 @@ namespace RevitCliBridge.Handlers.Annotation
             new CommandParamSchema { Name = "width", Type = "double", Required = false, UnitKind = UnitKinds.Length, Description = "Paper width (request length unit, default mm); wraps the text. Omit for one unwrapped line" },
             new CommandParamSchema { Name = "type_id", Type = "int", Required = false, Description = "TextNoteType element ID (defaults to the document default text type)" },
             new CommandParamSchema { Name = "rotation", Type = "double", Required = false, UnitKind = UnitKinds.Angle, Description = "Rotation counter-clockwise (request angle unit, default deg)", Default = 0 },
-            new CommandParamSchema { Name = "horizontal_alignment", Type = "string", Required = false, EnumValues = new[] { "left", "center", "right" }, Description = "Horizontal text alignment (default left)" },
-            new CommandParamSchema { Name = "vertical_alignment", Type = "string", Required = false, EnumValues = new[] { "top", "middle", "bottom" }, Description = "Vertical text alignment (default top)" },
+            new CommandParamSchema { Name = "horizontal_alignment", Type = "string", Required = false, EnumValues = ParameterEnums.HorizontalAlignment, Description = "Horizontal text alignment (default left)" },
+            new CommandParamSchema { Name = "vertical_alignment", Type = "string", Required = false, EnumValues = ParameterEnums.VerticalAlignment, Description = "Vertical text alignment (default top)" },
             new CommandParamSchema { Name = "leader", Type = "string", Required = false, EnumValues = new[] { "none", "straight", "arc" }, Description = "Leader shape (default none)" },
             new CommandParamSchema { Name = "leader_side", Type = "string", Required = false, EnumValues = new[] { "left", "right" }, Description = "Side the leader attaches to (default right)" },
             new CommandParamSchema { Name = "leader_end_x", Type = "double", Required = false, UnitKind = UnitKinds.Length, Description = "Leader end X, required when leader is not none (request length unit, default mm)" },
@@ -165,9 +166,11 @@ namespace RevitCliBridge.Handlers.Annotation
         {
             switch (value?.ToLowerInvariant())
             {
+                case null:
+                case "left": return HorizontalTextAlignment.Left;
                 case "center": return HorizontalTextAlignment.Center;
                 case "right": return HorizontalTextAlignment.Right;
-                default: return HorizontalTextAlignment.Left;
+                default: throw ParameterReader.NotOneOf("horizontal_alignment", ParameterEnums.HorizontalAlignment);
             }
         }
 
@@ -175,9 +178,11 @@ namespace RevitCliBridge.Handlers.Annotation
         {
             switch (value?.ToLowerInvariant())
             {
+                case null:
+                case "top": return VerticalTextAlignment.Top;
                 case "middle": return VerticalTextAlignment.Middle;
                 case "bottom": return VerticalTextAlignment.Bottom;
-                default: return VerticalTextAlignment.Top;
+                default: throw ParameterReader.NotOneOf("vertical_alignment", ParameterEnums.VerticalAlignment);
             }
         }
 

@@ -45,6 +45,14 @@ namespace RevitCliBridge.HandlerSupport
             new(key, type, $"Parameter '{key}' must be {noun}. Got '{value}'.");
 
         /// <summary>
+        /// The named error for a string parameter outside its declared set,
+        /// in the validator's own sentence, for the last arm of a handler's
+        /// switch.
+        /// </summary>
+        public static ParameterTypeException NotOneOf(string key, IReadOnlyList<string> allowed) =>
+            new(key, typeof(string), $"Parameter '{key}' must be one of: {string.Join(", ", allowed)}.");
+
+        /// <summary>
         /// The sentence for an id parameter that names no element of the
         /// kind the handler needs, pointing at the command that lists them.
         /// </summary>

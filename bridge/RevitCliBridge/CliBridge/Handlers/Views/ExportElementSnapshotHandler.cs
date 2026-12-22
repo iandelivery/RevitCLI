@@ -35,8 +35,8 @@ namespace RevitCliBridge.Handlers.Views
             new CommandParamSchema { Name = "element_ids", Type = "int[]", Required = false, Description = "Element IDs to snapshot (defaults to the current selection)" },
             new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "View element ID (defaults to the active view)" },
             new CommandParamSchema { Name = "output_path", Type = "string", Required = false, Description = "Output file path (defaults to a timestamped file in the temp directory)" },
-            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = new[] { "png", "bmp", "jpeg", "tiff", "targa" }, Default = "png" },
-            new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = new[] { "72", "150", "300", "600" }, Default = "300" },
+            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = ParameterEnums.ImageFileType, Default = "png" },
+            new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = ParameterEnums.Dpi, Default = "300" },
             new CommandParamSchema { Name = "resolution", Type = "int", Required = false, Description = "Pixel resolution for fit-to-page mode", Default = 2000 },
             new CommandParamSchema { Name = "with_section_box", Type = "bool", Required = false, Description = "Tighten the section box around the elements on non-perspective 3D views", Default = true }
         };
@@ -95,14 +95,8 @@ namespace RevitCliBridge.Handlers.Views
                         "Parameter 'with_section_box' must be a boolean.").ToJson();
             }
 
-            var imageFileType = ParseImageFileType(fileTypeStr);
-            var dpi = dpiStr switch
-            {
-                "72" => ImageResolution.DPI_72,
-                "150" => ImageResolution.DPI_150,
-                "600" => ImageResolution.DPI_600,
-                _ => ImageResolution.DPI_300
-            };
+            var imageFileType = ImageExportFormats.ParseFileType(fileTypeStr, "file_type");
+            var dpi = ImageExportFormats.ParseDpi(dpiStr);
 
             string outputPath = HandlerUtilities.GetStringOrNull(parameters, "output_path")
                 ?? Path.Combine(Path.GetTempPath(), $"revit_snapshot_{DateTime.Now:yyyyMMdd_HHmmss}.{fileTypeStr.ToLowerInvariant()}");
@@ -329,18 +323,6 @@ namespace RevitCliBridge.Handlers.Views
             };
 
             return CommandResponse.Success(cmd.TaskId, result, "Element snapshot exported successfully.").ToJson();
-        }
-
-        private static ImageFileType ParseImageFileType(string value)
-        {
-            return value.ToLowerInvariant() switch
-            {
-                "bmp" => ImageFileType.BMP,
-                "jpeg" or "jpg" => ImageFileType.JPEGLossless,
-                "targa" or "tga" => ImageFileType.TARGA,
-                "tiff" or "tif" => ImageFileType.TIFF,
-                _ => ImageFileType.PNG
-            };
         }
     }
 }

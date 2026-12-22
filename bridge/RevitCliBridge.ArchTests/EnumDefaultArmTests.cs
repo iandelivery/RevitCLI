@@ -18,7 +18,8 @@ namespace RevitCliBridge.ArchTests
     /// </summary>
     public class EnumDefaultArmTests
     {
-        private const string Named = "RevitCliBridge.Abstractions.ParameterTypeException";
+        private const string Reader = "RevitCliBridge.HandlerSupport.ParameterReader";
+        private const string Factory = "NotOneOf";
 
         public static IEnumerable<object[]> Sites()
         {
@@ -46,10 +47,11 @@ namespace RevitCliBridge.ArchTests
             var missing = declared.Where(d => !arms.Contains(d)).ToList();
             Assert.True(missing.Count == 0, $"{typeName}.{methodName} has no arm for: {string.Join(", ", missing)}");
 
-            var throws = method.Body.Instructions.Any(i => i.OpCode == OpCodes.Newobj
-                && i.Operand is MethodReference ctor
-                && ctor.DeclaringType.FullName == Named
-                && ctor.Parameters.Count == 3);
+            var throws = method.Body.Instructions.Any(i => i.OpCode == OpCodes.Throw
+                && i.Previous is { } previous && previous.OpCode == OpCodes.Call
+                && previous.Operand is MethodReference factory
+                && factory.DeclaringType.FullName == Reader
+                && factory.Name == Factory);
             Assert.True(throws, $"{typeName}.{methodName} returns a default where it should throw the named error");
         }
     }

@@ -22,7 +22,7 @@ namespace RevitCliBridge.Handlers.Query
             new CommandParamSchema { Name = "category", Type = "string", Required = true, Description = "BuiltInCategory enum value (e.g. 'OST_Walls')" },
             new CommandParamSchema { Name = "param_name", Type = "string", Required = true, Description = "Parameter name to search on" },
             new CommandParamSchema { Name = "param_value", Type = "string", Required = false, Description = "Parameter value to compare (not required for 'empty' operator)" },
-            new CommandParamSchema { Name = "param_operator", Type = "string", Required = false, Description = "Comparison operator. Numeric parameters (Integer, Double, ElementId) compare numerically when param_value parses as a number; text parameters compare as case-insensitive text.", EnumValues = new[] { "eq", "neq", "contains", "gt", "lt", "empty", "notempty" }, Default = "eq" },
+            new CommandParamSchema { Name = "param_operator", Type = "string", Required = false, Description = "Comparison operator. Numeric parameters (Integer, Double, ElementId) compare numerically when param_value parses as a number; text parameters compare as case-insensitive text.", EnumValues = ParameterEnums.SearchOperator, Default = "eq" },
             new CommandParamSchema { Name = "link", Type = "string", Required = false, Description = "Linked document to query: RevitLinkInstance id or exact link name (see get_links). Default: the host document." }
         };
 
@@ -143,7 +143,7 @@ namespace RevitCliBridge.Handlers.Query
                     return !string.IsNullOrEmpty(textValue);
 
                 default:
-                    return ParamMatcher.EqualsTarget(textValue, numericValue, paramValue);
+                    throw ParameterReader.NotOneOf("param_operator", ParameterEnums.SearchOperator);
             }
         }
     }

@@ -95,5 +95,20 @@ namespace RevitCliBridge.Tests
         {
             Assert.Equal(expected, string.Join(" ", list));
         }
+
+        [Fact]
+        public void NotOneOf_NamesTheParameter_AndAnswersTheValidatorsOwnSentence()
+        {
+            var schema = new[] { new CommandParamSchema { Name = "dpi", Type = "string", EnumValues = ParameterEnums.Dpi } };
+            var validation = ParamValidator.Validate(schema, new Dictionary<string, object> { ["dpi"] = "900" });
+
+            var error = ParameterReader.NotOneOf("dpi", ParameterEnums.Dpi);
+
+            Assert.False(validation.Ok);
+            Assert.Equal("dpi", error.ParameterName);
+            Assert.Equal(typeof(string), error.TargetType);
+            Assert.Equal("Parameter 'dpi' must be one of: 72, 150, 300, 600.", error.Message);
+            Assert.Equal(validation.Error, error.Message);
+        }
     }
 }
