@@ -83,14 +83,17 @@ namespace RevitCliBridge.Hosting
         /// command through without a decision. A batch routes its
         /// sub-commands under synthetic task ids the registry does not
         /// know, so the decision is bound to the running root task, and a
-        /// grant given for it covers the whole batch.
+        /// grant given for it covers the whole batch. The question names
+        /// the documents the command will close when it closes any besides
+        /// the active one.
         /// </summary>
-        public (DecisionGate.Verdict Verdict, DecisionRecord? Record) AuthorizeDestructive(string taskId, string command, string? documentTitle, string? fingerprint)
+        public (DecisionGate.Verdict Verdict, DecisionRecord? Record) AuthorizeDestructive(string taskId, string command, string? documentTitle, string? fingerprint,
+            IReadOnlyList<DocumentToClose>? documentsToClose = null)
         {
             var root = TaskRegistry.GetTask(taskId) is null ? TaskRegistry.ActiveTaskId() ?? taskId : taskId;
             var ttl = TimeSpan.FromSeconds(CliBridgeConfigLoader.Config.DecisionTtlSeconds);
             var language = UiLanguage.Index(UiLanguage.Current);
-            var question = DecisionGate.Question(command, documentTitle);
+            var question = DecisionGate.Question(command, documentTitle, documentsToClose);
             var (verdict, record) = DecisionGate.Authorize(Registry, root, fingerprint, question, ttl, language,
                 id => DecisionWait.Run(Registry, id, ttl),
                 () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(root)),

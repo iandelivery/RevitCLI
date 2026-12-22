@@ -14,6 +14,22 @@ using RevitCliBridge.Units;
 namespace RevitCliBridge
 {
     /// <summary>
+    /// The documents a destructive command will close besides the active
+    /// one, read by the router's destructive gate without a reference to
+    /// the Handlers module. <see cref="Handlers.Documents.DocCloseHandler"/>
+    /// implements it.
+    /// </summary>
+    internal interface IClosesDocuments
+    {
+        /// <summary>
+        /// The non-active, non-linked documents this request closes when a
+        /// person allows it, each with whether closing it discards unsaved
+        /// changes. Read before the decision is raised.
+        /// </summary>
+        IReadOnlyList<DocumentToClose> DocumentsToClose(UIApplication app, QueuedCommand command);
+    }
+
+    /// <summary>
     /// Routes CLI commands to specific command handler implementations.
     /// Auto-discovers all IBridgeCommand implementations from the executing assembly.
     /// Uses lazy initialization instead of a static constructor to avoid
@@ -300,11 +316,13 @@ namespace RevitCliBridge
         /// raises a destructive decision unless a live grant covers the
         /// task and the document, waits for the answer, and the handler
         /// runs only when the answer allowed it and the document active
-        /// after the wait is still the one the decision named. That
-        /// document is read from the host again, because Revit stays
-        /// usable while a person is waited for. Every refusal carries
-        /// outcome not_started and an error code. Sets
-        /// <paramref name="handlerRan"/> when the handler ran.
+        /// after the wait is still the one the decision named. The
+        /// question names the active document, and every document a
+        /// command that closes others will close. The active document is
+        /// read from the host again, because Revit stays usable while a
+        /// person is waited for. Every refusal carries outcome not_started
+        /// and an error code. Sets <paramref name="handlerRan"/> when the
+        /// handler ran.
         /// </summary>
         private static string AuthorizeDestructive(UIApplication app, QueuedCommand queuedCommand, IBridgeCommand handler,
             Autodesk.Revit.DB.Document? active, ref bool handlerRan)
@@ -330,7 +348,8 @@ namespace RevitCliBridge
                     $"Command '{command}' is destructive and the decision service is not running, so nobody could allow it.",
                     "decision_service_down");
 
-            var (verdict, record) = decisions.AuthorizeDestructive(queuedCommand.TaskId, command, active?.Title, activeFingerprint);
+            var documentsToClose = (handler as IClosesDocuments)?.DocumentsToClose(app, queuedCommand);
+            var (verdict, record) = decisions.AuthorizeDestructive(queuedCommand.TaskId, command, active?.Title, activeFingerprint, documentsToClose);
             if (verdict != DecisionGate.Verdict.Allowed)
                 return DecisionGate.Refusal(queuedCommand.TaskId, command, verdict, record).ToJson();
             var current = app.ActiveUIDocument?.Document;

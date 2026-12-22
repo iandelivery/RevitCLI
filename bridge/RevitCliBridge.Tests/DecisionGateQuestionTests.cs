@@ -1,5 +1,6 @@
 using System;
 using RevitCliBridge.Decisions;
+using RevitCliBridge.Models;
 using Xunit;
 
 namespace RevitCliBridge.Tests
