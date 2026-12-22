@@ -1,3 +1,4 @@
+using System;
 using RevitCliBridge.Models;
 using Xunit;
 
@@ -229,21 +230,22 @@ namespace RevitCliBridge.Tests
         [Theory]
         [InlineData(0)]
         [InlineData(-1)]
-        public void ValidateHangThreshold_NonPositiveValue_FallsBackToOneMinute(int value)
+        public void RefuseBelowMinimum_NonPositiveHangThreshold_ThrowsWithTheNamedError(int value)
         {
             var config = new CliBridgeConfig { HangThresholdSeconds = value };
 
-            CliBridgeConfigLoader.ValidateHangThreshold(config);
+            var error = Assert.Throws<ArgumentException>(() => CliBridgeConfigLoader.RefuseBelowMinimum(config));
 
-            Assert.Equal(60, config.HangThresholdSeconds);
+            Assert.Contains("'hang_threshold_seconds'", error.Message);
+            Assert.Equal("hang_threshold_seconds", error.ParamName);
         }
 
         [Fact]
-        public void ValidateHangThreshold_KeepsAPositiveValueOfOne()
+        public void RefuseBelowMinimum_KeepsAPositiveHangThresholdOfOne()
         {
             var config = new CliBridgeConfig { HangThresholdSeconds = 1 };
 
-            CliBridgeConfigLoader.ValidateHangThreshold(config);
+            CliBridgeConfigLoader.RefuseBelowMinimum(config);
 
             Assert.Equal(1, config.HangThresholdSeconds);
         }
