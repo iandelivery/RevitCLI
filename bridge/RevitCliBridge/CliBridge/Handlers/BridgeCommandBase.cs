@@ -89,7 +89,7 @@ namespace RevitCliBridge.Handlers
             {
                 return Execute(app, cmd);
             }
-            catch (Exception ex) when (ex.GetType().Name == "ArgumentsInconsistentException")
+            catch (Autodesk.Revit.Exceptions.ArgumentsInconsistentException ex)
             {
                 return CommandResponse.Error(cmd.TaskId, ex.Message).ToJson();
             }

@@ -14,8 +14,9 @@ namespace RevitCliBridge.HandlerSupport
     {
         /// <summary>
         /// The error response for two coincident points, or null when they
-        /// differ. The coordinates are the values the handler received, so
-        /// the message names what the request carried.
+        /// differ. The coordinates are the converted values the handler
+        /// holds (internal feet), so the message names the points the
+        /// factory actually refused.
         /// </summary>
         public static CommandResponse? CoincidentError(string taskId, double ax, double ay, double bx, double by)
         {

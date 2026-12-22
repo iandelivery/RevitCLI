@@ -153,7 +153,7 @@ namespace RevitCliBridge.Handlers.Annotation
                         lines.Add(Line.CreateBound(xyz[i], xyz[i + 1]));
                     lines.Add(Line.CreateBound(xyz[xyz.Count - 1], xyz[0]));
                 }
-                catch (Exception ex) when (ex.GetType().Name == "ArgumentsInconsistentException")
+                catch (Autodesk.Revit.Exceptions.ArgumentsInconsistentException ex)
                 {
                     return $"Loop {loopIndex}: Revit refused the loop's geometry: {ex.Message}";
                 }

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
@@ -63,7 +62,7 @@ namespace RevitCliBridge.Handlers.Creation
                 {
                     line = Line.CreateBound(start, end);
                 }
-                catch (Exception ex) when (ex.GetType().Name == "ArgumentsInconsistentException")
+                catch (Autodesk.Revit.Exceptions.ArgumentsInconsistentException ex)
                 {
                     return CommandResponse.Error(cmd.TaskId,
                         GeometryPointGuard.CoincidentError(cmd.TaskId, p.StartX, p.StartY, p.EndX, p.EndY)?.Message

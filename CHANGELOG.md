@@ -174,6 +174,10 @@ releases before v1.12.0 live on the
 - `create_dimensions` refuses an `element_ids` list that names one grid
   twice, and a dimension line whose ends coincide, with a plain error
   instead of a stack in `error_details`. (#249)
+- `create_wall`, `create_grid`, `create_walls` and `create_filled_region`
+  refuse coincident points with a plain error that names them, and the
+  handler base answers Revit's `ArgumentsInconsistentException` the same
+  way, so no stack lands in `error_details`. (#356)
 
 ### Typed parameters
 

@@ -18,7 +18,7 @@ namespace RevitCliBridge.ArchTests
     public class GeometryCreateBoundaryTests
     {
         private const string Base = "RevitCliBridge.Handlers.BridgeCommandBase";
-        private const string Inconsistent = "Autodesk.Revit.DB.ArgumentsInconsistentException";
+        private const string Inconsistent = "Autodesk.Revit.Exceptions.ArgumentsInconsistentException";
 
         private static readonly (string Declaring, string Method)[] Factories =
         {
@@ -44,9 +44,9 @@ namespace RevitCliBridge.ArchTests
                 "a geometry factory that throws escapes to the router catch, which attaches error_details.");
         }
 
-        // The 2019 API keeps the exception internal, so the base catches by
-        // type name in a filter; versions with a public type can catch it
-        // directly. Both shapes count.
+        // The exception is public in every Revit API this bridge compiles
+        // against, so the typed catch is the shape that matches today; the
+        // filter branch stays for any future SDK that needs it.
         private static bool IsInconsistentCatch(ExceptionHandler handler)
         {
             if (handler.CatchType?.FullName == Inconsistent)
