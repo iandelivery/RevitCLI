@@ -101,7 +101,13 @@
   unresponsive" (`main.go:186-187`, live 2026-12-19). Codes 5-7 are
   defined in `nextaction/nextaction.go:11-20` and surfaced by `decide`,
   `wait --human`, `task answer` and `next` — never by the SSE execute
-  path, which still exits only 0-4. `--expect-document <title or path>`
+  path, which still exits only 0-4. The hint's exit-6 wording predates
+  PR #378: since then 6 is only the pending-timeout resend (and
+  `skip_or_wait` for a still-pending step), while a step the bridge
+  REFUSED (`status failed` + `outcome not_started`) plans `fix_input` at
+  exit 4 on `next`/`run resume` (`nextaction.go:127-128,149-150`; live
+  2026-12-22) — the help string itself was not updated (product
+  observation, recorded). `--expect-document <title or path>`
   is a global value flag like `--units` — a missing value exits 1 with
   "Error: --expect-document requires a value (a document title or full
   path)" (`main.go:100`) and a blank one with "...requires a non-empty
@@ -110,15 +116,20 @@
   command (including `ping`) into exit 4 with a `document_mismatch` body
   (live 2026-12-12: `--expect-document no-such-doc ping` → 4,
   `--expect-document model document_info` → 0). The other client-side
-  exit 1 of the dynamic path is the typed-value gate (PR #361, issue
-  #248): an `int`/`double`/`bool` flag whose value does not convert
-  prints `Error: --<flag> must be an integer|a number|a boolean` plus a
+  exit 1 of the dynamic path is the typed-value validator (PR #361,
+  issue #248; grammar replaced by PR #382): an `int`/`double`/`bool`
+  flag whose text fails the bridge grammar prints ONE line `Error:
+  Parameter '<name>' must be an integer.` / `must be a number.` / `must
+  be a boolean.` (or `must be one of: …` for an enum) plus a
   `Usage: <command> ...` line with NO `revit-cli` prefix, after the
   schema GET and before any `/api/execute` (`dynamic.go:96-102`; live
-  2026-12-20 on the mock: `create_wall ... --level_id abc` → `Error:
-  --level_id must be an integer`, `--height abc` → `Error: --height must
-  be a number`, both exit 1 with no execute request in the mock log).
-  Array flags are not gated — features/dynamic-commands.md.
+  2026-12-22 on a real bridge: `create_wall ... --height abc` → `Error:
+  Parameter 'height' must be a number.`, `get_views --is_template t` →
+  `Error: Parameter 'is_template' must be a boolean.`, exit 1, no task on
+  the bridge). Array flags ARE gated element by element since PR #382:
+  `zoom_to_fit --element_ids 12345,abc` → `Error: Parameter
+  'element_ids[1]' must be an integer.`, exit 1, nothing sent —
+  features/dynamic-commands.md.
 
 ## How to get to it (user POV)
 

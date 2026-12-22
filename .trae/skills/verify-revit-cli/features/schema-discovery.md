@@ -7,7 +7,15 @@
   Bridge down with no cache → exit 1 "Cannot fetch command schema from
   bridge." (no URL in the text; the URL form is catalog/llms only).
   Per-command defs carry `eligible_view_types` (schema-declared view
-  gates) and the field survives the disk-cache round-trip.
+  gates) and the field survives the disk-cache round-trip. Since PR #382
+  the Go struct also carries `minimum`/`maximum` per parameter
+  (`models/schema.go:53-54`, omitempty) through the same round-trip and
+  the Go-marshalled offline `schema <n>` fallback (`commands.go:90`), but
+  no handler declares bounds today (0 hits under the bridge's `Handlers`),
+  so a live schema and the cached file show neither key, and `--help`
+  renders no bounds (`dynamic.go:235-245`; live 2026-12-22:
+  `schema create_wall` → only `unit_kind` lines, the cache file has 0
+  `minimum`/`maximum` matches).
 - `catalog` — lightweight `GET /api/catalog` (name/category/summary),
   grouped by category; never cached; exit 1 when the bridge is down.
 - `schema <name>` — per-command `GET /api/commands/{name}` first (a raw
@@ -124,7 +132,11 @@ Run "did-you-mean" @("--url","http://127.0.0.1:$PORT","creat_wall")  # exit 1 + 
 - The u6 write probe is a second caller of the discovery package:
   `makeSend`'s `isWrite` calls `FetchCommand(cmd)` on every execute
   (`main.go:377-380`, called at `:316`) to decide what the journal
-  records. Request counts are unchanged on the dynamic path
+  records. Since PR #367 `next` is a third: `builtin/next.go:250-251`
+  builds its own `SchemaFetcher` and calls `FetchCommand(task.Command)`
+  when a task carries no receipt — one more possible
+  `GET /api/commands/{cmd}` the request-count gotcha has to allow
+  (source-read 2026-12-22). Request counts are unchanged on the dynamic path
   (dispatch populates the per-process cache before the probe reads it),
   but on the BUILTIN path an execute can add one
   `GET /api/commands/{cmd}` when `isWrite` is the first in-process

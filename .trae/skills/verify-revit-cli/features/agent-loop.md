@@ -18,10 +18,20 @@
   (`builtin/run.go:45`; `resume` plans exits, `continue` resends steps
   through the send func at `run.go:204`). An invocation the CLIENT
   refuses before `send` journals NOTHING: an unconvertible typed flag
-  under `--run probe9` exits 1 at the type gate, sends no probe and no
+  under `--run probe9` exits 1 at the validator (`Error: Parameter
+  'height' must be a number.` + `Usage:`, since PR #382; the `Error:
+  --height must be a number` form until then), sends no probe and no
   POST, and leaves no `probe9.jsonl`, so a later `run resume probe9`
   exits 1 `Error: no journal for run probe9 at <data
-  dir>\runs\probe9.jsonl` (`run.go:112-113`; live 2026-12-20).
+  dir>\runs\probe9.jsonl` (`run.go:112-113`; live 2026-12-20, re-proven
+  live 2026-12-22 with no `r1.jsonl`). A step the BRIDGE refuses does
+  journal: `raw -j` with `height:"abc"` → exit 4 `invalid_parameter`,
+  the outcome line `status:"failed"`, `outcome:"not_started"`,
+  `exit_code:4` and NO `error_code` field (`Step` has none,
+  `journal.go:26-50`), and `run resume` plans it `open` → `fix_input`,
+  exit 4, never a resend (`journal.go:320-328`; live 2026-12-22).
+  `refused` is the bridge's failure-journal outcome that `revit-cli
+  failures` lists, never a value in `runs\*.jsonl`.
 - `--fingerprint <key>` — derives the `X-Request-Id` from the key, the
   command, its parameters and its top-level request fields
   (`fingerprint.Derive`, `fingerprint.go:24`), so a re-run replays the
@@ -48,7 +58,11 @@
   `GET /api/task/{id}` for the bridge's outcome (`hintFacts`,
   `main.go:344-355`).
 - Exit codes **5** waiting for a human, **6** not started (resend with
-  a new request id), **7** host unresponsive — defined in
+  a new request id — only a `status:timeout` + `outcome:not_started`
+  step since PR #378, `nextaction.go:127-128`; a still-pending step also
+  exits 6 as `skip_or_wait`, `:125-126`; a REFUSED step — `status:failed`
+  + `outcome:not_started` — plans `fix_input` at exit **4** instead,
+  `:149-150`, live 2026-12-22), **7** host unresponsive — defined in
   `nextaction.go:11-20`, surfaced by `decide`/`wait`/`task answer`/`next`
   and run-resume planning; the SSE execute path itself only ever exits
   0-4 (`sseclient.go:23-29`).
@@ -107,7 +121,11 @@ Run "run-journal" @("--run","probe9","run","journal","probe9") # exit 0; prints 
 Run "run-journal-probe1" @("--url","http://127.0.0.1:$PORT","run","journal","probe1")
 # exit 0; `run journal <id>` prints that run's lines as a JSON array (no `run journal list` sub-command exists); live 2026-12-20: two entries, step 1, one request_id, the second with task_id/status/exit_code
 Run "run-typed-bad" (@("--url","http://127.0.0.1:$PORT","--run","probe9") + $wall + @("--height","abc"))
-# exit 1 "Error: --height must be a number" + "Usage: create_wall ..." — refused BEFORE send: no probe, no POST, no journal line (live 2026-12-20)
+# exit 1 "Error: Parameter 'height' must be a number." + "Usage: create_wall ..." — refused BEFORE send: no probe, no POST, no journal line ("Error: --height must be a number" live 2026-12-20; wire form live 2026-12-22)
+Run "run-raw-refused" @("--url","http://127.0.0.1:$PORT","--run","r1","raw","-j",'{"command":"create_wall","parameters":{"start_x":0,"start_y":0,"end_x":5000,"end_y":0,"level_id":311,"height":"abc"}}')
+# real bridge: exit 4, error_code invalid_parameter, next_action fix_input; runs\r1.jsonl = sent line + outcome line (status failed, outcome not_started, exit_code 4, no error_code) (live 2026-12-22)
+Run "run-resume-refused" @("--url","http://127.0.0.1:$PORT","run","resume","r1")
+# exit 4, next_action {"do":"fix_input","run":"revit-cli failures"}, next_step disposition "open" — no resend_request_id (live 2026-12-22); `failures --command create_wall` lists it as outcome refused
 Run "run-resume-missing" @("--url","http://127.0.0.1:$PORT","run","resume","probe9")
 # exit 1 `Error: no journal for run probe9 at <data dir>\runs\probe9.jsonl` (live 2026-12-20; the runs dir held only probe1.jsonl)
 Run "next" @("--url","http://127.0.0.1:$PORT","next")

@@ -7,23 +7,29 @@
   the schema: `--start-x` ↔ `start_x` (dash/underscore), `-l` short flags,
   coercion for `int`/`double`/`bool` (an unconvertible value is a
   client-side exit 1, unsent — see Typed values below) and comma-split
-  `int[]`-style arrays (never gated);
-  schema defaults apply (injected as the raw schema value in REQUEST
-  units, no conversion — the mock's `height: 3000` lands as `3000` in the
-  payload). **Object-typed params (e.g. `views`, `moves`) stay raw
+  `int[]`-style arrays (each element typed-gated since PR #382 — see
+  below);
+  schema defaults apply (set as the raw schema value in REQUEST units,
+  `dynamic.go:211-212`, then type-normalized by the validator like any
+  other value since PR #382 — the mock's `height: 3000` lands as the
+  number `3000` in the payload; a default that fails its own grammar is a
+  client exit 1). **Object-typed params (e.g. `views`, `moves`) stay raw
   strings — nested JSON objects are NOT parsed client-side; pass them via
   `raw -j` when the schema demands an object. Flat arrays coerce client-side:
   `int[]`/`string[]`/`double[]`/`bool[]` params comma-split (`delete_elements
   -ids 12345,12346` arrives as `[12345, 12346]`; live 2026-12-15,
-  `dynamic.go:326-364`). A bool param binds a VALUE-LESS flag to true
-  (`dynamic.go:209-210`), and a comma-list segment that fails coercion
-  is skipped with a warning (`coerce` at `dynamic.go:309-368`, the int
-  warning at `:333`; both source-read
-  2026-12-17). Arrays are NOT typed-gated: `unconvertedParams` inspects
-  only `int`/`double`/`bool` (`dynamic.go:228-239`), so `delete_elements
-  --element_ids abc` prints `Warning: cannot parse "abc" as int,
-  skipping`, is SENT with `"element_ids": null` in the echo and exits 0
-  (live 2026-12-20 on the mock).** Name
+  `dynamic.go:307-345`). A bool param binds a VALUE-LESS flag to true
+  (`dynamic.go:209-210`). Since PR #382 a comma-list segment that fails
+  coercion is KEPT as a string (`coerce` at `dynamic.go:290-348`, on the
+  validator's own grammars) and the validator refuses the WHOLE array by
+  index: `zoom_to_fit --element_ids 12345,abc` → `Error: Parameter
+  'element_ids[1]' must be an integer.` + `Usage:`, exit 1, nothing sent
+  — the `Warning: cannot parse "abc" as int, skipping` line and the
+  `"element_ids": null` payload are gone (live 2026-12-22 on a real
+  bridge; the 2026-12-20 mock run printed the warning and exited 0).
+  `bool[]` is the exception: it has no validator case on either side, so a
+  bad `bool[]` element is still SENT as a string (source-read; product gap
+  recorded).** Name
   rewriting (alias / domain path / underscore reversal) happens only on
   the bridge: as a typed command name, `wall_create` is "Unknown command"
   client-side (no handler declares it as a schema alias — the full-schema
@@ -34,31 +40,49 @@
 - Required validation — every missing required flag → per-param
   `Error: --X is required` on stderr, exit 1; the schema GET has already
   happened, only `POST /api/execute` is skipped.
-- Typed values (PR #361, issue #248) — a present `int`/`double`/`bool`
-  flag whose value `coerce` cannot parse stays the raw string
-  (`dynamic.go:311-325`), `unconvertedParams` collects it
-  (`dynamic.go:228-239`), and `Handle` prints one `Error: --<flag> must
-  be an integer|a number|a boolean` line per parameter (the noun from
-  the `typeNoun` table, `dynamic.go:219-223`) plus `Usage: <command>
+- Typed values (PR #361, issue #248; grammar replaced by PR #382, C3) —
+  a present `int`/`double`/`bool` flag whose text fails the bridge's
+  grammar stays the raw string (`coerce`, `dynamic.go:290-306`), and
+  `ValidateParameters` (`validate.go:39-60`, called from `Handle` at
+  `dynamic.go:96-102`) walks the schema in order, first failing rule wins,
+  and prints ONE line `Error: Parameter '<name>' must be an integer.` /
+  `must be a number.` / `must be a boolean.` (the bridge's wire sentence,
+  trailing period, `validate.go:77,86,95`) plus `Usage: <command>
   ...` — NO `revit-cli` prefix, the same form as the required-flag line,
   unlike the unknown-parameter and dry-run-support lines — exit 1, after
   the schema GET and the required check, before the dry-run check and
-  execute (`dynamic.go:96-102`). Live 2026-12-20 on the mock: `create_wall
-  ... --level_id abc` → `Error: --level_id must be an integer`,
-  `--height abc` → `Error: --height must be a number`, each followed by
+  execute; nothing is sent and no run-journal line is written. The
+  per-parameter `Error: --<flag> must be …` loop and `typeNoun` are gone
+  (they answered that form until PR #382). The grammars are the shared
+  case file's (`contracts/param-validation.json`, 70 cases run by the Go
+  test): `t`/`T`, `1_000`, `0x1p4`, `" 3 "` and an exponent on an int are
+  refused; `3.0` for an int is accepted and SENT as `3`, `1`/`0` for a bool
+  as `true`/`false`; an enum normalizes to its canonical spelling and a
+  miss answers `must be one of: a, b.`. Live 2026-12-22 on a real bridge:
+  `create_wall ... --level_id abc` → `Error: Parameter 'level_id' must be
+  an integer.`, `--height abc` → `Error: Parameter 'height' must be a
+  number.`, `get_views --is_template t` → `Error: Parameter 'is_template'
+  must be a boolean.`, `get_views --limit 1_000` → `Error: Parameter
+  'limit' must be an integer.`, each followed by
   `Usage: create_wall --start_x <double> --start_y <double> --end_x
   <double> --end_y <double> --level_id <int> [--height <double>]
-  [--dry-run]`, exit 1, no execute request in the mock log. Array flags
-  are not gated (see above). The bridge's twin of this gate, reached only
-  by `raw` payloads, is exit 4 `Parameter '<name>' must be an integer.`
-  and carries no `units` echo (issue #362).
+  [--dry-run]` (or the command's own), exit 1, no task on the bridge.
+  `create_wall ... --level_id 311.0 --dry-run` → exit 0 with
+  `data.level_id: 311` as a JSON number and `dry_run:true`. The
+  `minimum`/`maximum` sentences (`must be at least N.` / `must be at most
+  N.`, `validate.go:328-336`) exist in the validator and the cached
+  schema carries the fields (`models/schema.go:53-54`), but no handler
+  declares bounds today, so only the unit tests reach them. The bridge's
+  twin of this gate, reached only by `raw` payloads, is exit 4
+  `Parameter '<name>' must be an integer.` with the canonical `units`
+  echo and journal outcome `refused` (PRs #377/#378 closed issue #362).
 - `--dry-run` — only on schemas with `supports_dry_run`; hoisted to a
   top-level `dry_run:true`; on non-supporting commands → `Error: command
   '<name>' does not support --dry-run` + `Usage:` line, exit 1, after the
   schema GET, before execute, and only after the required AND typed-value
   checks pass (`dynamic.go:96-102` runs before the dry-run check at
-  `:104-111`; live 2026-12-20: `create_wall ... --level_id abc --dry-run`
-  answers `Error: --level_id must be an integer` — `--dry-run` does not
+  `:104-111`; live 2026-12-22: `create_wall ... --height abc --dry-run`
+  answers `Error: Parameter 'height' must be a number.` — `--dry-run` does not
   bypass the gate).
   **`--dry-run` written before the command name is a usage error** (fixed
   PR #122): `Error: --dry-run must come after the command name`, exit 1,
@@ -153,6 +177,17 @@ Run "wall" @("--url","http://127.0.0.1:$PORT","create_wall",
 Run "wall-dry" (...,"--dry-run")      # echo dry_run:true, NO element_id
 Run "wall-missing" @(...,"create_wall","-l","3001")   # exit 1, Error: --start_x is required (schema GET logged, no execute)
 Run "wall-neg" (...,"--end-x","-5",...)               # -5 parsed as value (known past regression)
+# C3 probes (PR #382), live 2026-12-22 on a real bridge (disposable Revit 2019); each was first run on the
+# pre-#382 client b697b31 to prove it discriminates: trunk sent --is_template t as true (exit 0), printed
+# `Warning: cannot parse "abc" as int, skipping` and sent the array (exit 4 "No valid elements found."),
+# and answered `Error: --height must be a number`
+Run "l3-1-typed-int"  @("--pid","<PID>","create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level_id","311","--height","abc")   # exit 1 "Error: Parameter 'height' must be a number." + Usage, nothing sent
+Run "l3-1-typed-bool" @("--pid","<PID>","get_views","--is_template","t","--limit","1")   # exit 1 "Error: Parameter 'is_template' must be a boolean." (same for T and 2)
+Run "l3-1-typed-grammar" @("--pid","<PID>","get_views","--limit","1_000")                 # exit 1 "Error: Parameter 'limit' must be an integer." (same for 0x10 and " 3 ")
+Run "l3-1-array-index" @("--pid","<PID>","zoom_to_fit","--element_ids","12345,abc")       # exit 1 "Error: Parameter 'element_ids[1]' must be an integer.", no Warning line, nothing sent
+Run "l3-2-canonical"  @("--pid","<PID>","--units","length=mm","create_wall","--start-x","0","--start-y","40000","--end-x","5000","--end-y","40000","--level_id","311.0","--dry-run")   # exit 0, data.dry_run true and data.level_id 311 as a JSON number
+Run "l3-2-dry-after-refusal" @("--pid","<PID>","create_wall",...,"--height","abc","--dry-run")   # same exit 1 as l3-1-typed-int: the validator precedes the dry-run gate
+Run "l3-1-task-count" @("--pid","<PID>","task")   # none of the refused commands above appears in the list
 
 # leading --dry-run (fixed PR #122, live 2026-11-26):
 $n0 = (Get-Content "$EV\bridge.log").Count

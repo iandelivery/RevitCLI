@@ -422,6 +422,25 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > viewport seven (place/page/overlaps/bounds/move/offset dx-dy/remove),
 > get_views templates-only (9), the delete decision decline + kill
 > switch + allow journeys, and the refusal/failed journal split.
+> Maintained again 2026-12-22 against main `05637b3` (PR #383, C4, and
+> the merged PR #382 on the client side): coincident points on
+> `create_wall`, `create_grid`, `create_walls` and `create_filled_region`
+> answer a plain named error in internal feet before any `error_details`
+> can form (`create_wall`/`create_grid` before the transaction, so a
+> dry-run refusal carries no `dry_run` mark and no receipt;
+> `create_walls` inside its batch transaction with a `Wall N:` prefix and
+> a `rolled_back` receipt); the handler base catches
+> `Autodesk.Revit.Exceptions.ArgumentsInconsistentException` the same way;
+> `create_grid` joined document-commands.md as a mapped feature (it had
+> no entry); `create_detail_lines` has no coincidence guard (product gap,
+> recorded). Client side (the `verify-revit-cli` map, same pass): the typed
+> refusal text is the bridge sentence `Error: Parameter '<name>' must be
+> …` with exit 1, bad array elements refuse the array by index instead of
+> being skipped, `bool[]` is NOT gated on either side (product gap,
+> recorded), `minimum`/`maximum` exist in the schema struct but no
+> handler declares them, and a refused run step plans `fix_input` at exit
+> 4. Evidence: `dist/verify-bridge-evidence/c8-20261222/` (bridge and
+> client transcripts, P8 wall time trunk vs main 0.999).
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
