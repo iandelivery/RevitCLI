@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
+using Xunit;
+
+namespace RevitCliBridge.Tests
+{
+    public sealed class ParameterReaderTests
+    {
+        [Fact]
+        public void GetIntOrNull_ReturnsNullWhenAbsent_OrNull()
+        {
+            Assert.Null(ParameterReader.GetIntOrNull(null, "level_id"));
+            Assert.Null(ParameterReader.GetIntOrNull(new Dictionary<string, object>(), "level_id"));
+            Assert.Null(ParameterReader.GetIntOrNull(new Dictionary<string, object> { ["level_id"] = null }, "level_id"));
+        }
+
+        [Theory]
+        [InlineData(311, 311)]
+        [InlineData(311L, 311)]
+        [InlineData(311.0, 311)]
+        [InlineData("311", 311)]
+        public void GetIntOrNull_ReadsEveryShapeTheValidatorAccepts(object raw, int expected)
+        {
+            Assert.Equal(expected, ParameterReader.GetIntOrNull(new Dictionary<string, object> { ["level_id"] = raw }, "level_id"));
+        }
+
+        [Theory]
+        [InlineData("abc")]
+        [InlineData(3.5)]
+        [InlineData(true)]
+        public void GetIntOrNull_APresentValueThatIsNotAnInteger_ThrowsTheNamedError(object raw)
+        {
+            var error = Assert.Throws<ParameterTypeException>(
+                () => ParameterReader.GetIntOrNull(new Dictionary<string, object> { ["wall_id"] = raw }, "wall_id"));
+
+            Assert.Equal("wall_id", error.ParameterName);
+            Assert.Equal(typeof(int), error.TargetType);
+            Assert.Equal($"Parameter 'wall_id' must be an integer. Got '{raw}'.", error.Message);
+        }
+
+        [Fact]
+        public void GetDoubleOrNull_ReturnsNullWhenAbsent_ThrowsTheNamedErrorWhenUnconvertible()
+        {
+            Assert.Null(ParameterReader.GetDoubleOrNull(null, "height"));
+            Assert.Null(ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = null }, "height"));
+            Assert.Equal(2.5, ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = "2.5" }, "height"));
+            Assert.Equal(2800.0, ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = 2800 }, "height"));
+
+            var error = Assert.Throws<ParameterTypeException>(
+                () => ParameterReader.GetDoubleOrNull(new Dictionary<string, object> { ["height"] = "tall" }, "height"));
+
+            Assert.Equal("height", error.ParameterName);
+            Assert.Equal(typeof(double), error.TargetType);
+            Assert.Equal("Parameter 'height' must be a number. Got 'tall'.", error.Message);
+        }
+
+        [Fact]
+        public void GetBoolOrNull_ReturnsNullWhenAbsent_ThrowsTheNamedErrorWhenUnconvertible()
+        {
+            Assert.Null(ParameterReader.GetBoolOrNull(null, "save"));
+            Assert.Null(ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = null }, "save"));
+            Assert.True(ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = "true" }, "save"));
+            Assert.False(ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = 0 }, "save"));
+
+            var error = Assert.Throws<ParameterTypeException>(
+                () => ParameterReader.GetBoolOrNull(new Dictionary<string, object> { ["save"] = "yes" }, "save"));
+
+            Assert.Equal("save", error.ParameterName);
+            Assert.Equal(typeof(bool), error.TargetType);
+            Assert.Equal("Parameter 'save' must be a boolean. Got 'yes'.", error.Message);
+        }
+    }
+}
