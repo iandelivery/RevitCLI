@@ -5,6 +5,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Handlers;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using RevitCliBridge.Units;
 using RevitCliBridge.Tasks;
 
@@ -96,9 +97,25 @@ namespace RevitCliBridge.Handlers.Creation
                     var start = new XYZ(entry.StartX, entry.StartY, 0);
                     var end = new XYZ(entry.EndX, entry.EndY, 0);
 
+                    if (GeometryPointGuard.CoincidentError(cmd.TaskId, entry.StartX, entry.StartY, entry.EndX, entry.EndY) is { } coincident)
+                        return CommandResponse.Error(cmd.TaskId, $"Wall {i + 1}: {coincident.Message}").ToJson();
+
+                    Line line;
+                    try
+                    {
+                        line = Line.CreateBound(start, end);
+                    }
+                    catch (Autodesk.Revit.Exceptions.ArgumentsInconsistentException ex)
+                    {
+                        return CommandResponse.Error(cmd.TaskId,
+                            $"Wall {i + 1}: "
+                            + (GeometryPointGuard.CoincidentError(cmd.TaskId, entry.StartX, entry.StartY, entry.EndX, entry.EndY)?.Message
+                                ?? ex.Message)).ToJson();
+                    }
+
                     var wall = Wall.Create(
                         doc,
-                        Line.CreateBound(start, end),
+                        line,
                         ElementIdCompat.FromValue(entry.LevelId),
                         false);
 

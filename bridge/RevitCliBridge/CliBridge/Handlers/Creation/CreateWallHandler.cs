@@ -3,6 +3,7 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Creation
@@ -46,6 +47,9 @@ namespace RevitCliBridge.Handlers.Creation
             var p = TryBind<CreateWallParams>(cmd, out var error);
             if (p is null) return error!;
 
+            if (GeometryPointGuard.CoincidentError(cmd.TaskId, p.StartX, p.StartY, p.EndX, p.EndY) is { } coincident)
+                return coincident.ToJson();
+
             using (var t = new DryRunTransaction(doc, "CLI Create Wall", cmd.DryRun))
             {
                 t.ConfigureFailureHandling();
@@ -53,9 +57,21 @@ namespace RevitCliBridge.Handlers.Creation
                 var start = new XYZ(p.StartX, p.StartY, 0);
                 var end = new XYZ(p.EndX, p.EndY, 0);
 
+                Line line;
+                try
+                {
+                    line = Line.CreateBound(start, end);
+                }
+                catch (Autodesk.Revit.Exceptions.ArgumentsInconsistentException ex)
+                {
+                    return CommandResponse.Error(cmd.TaskId,
+                        GeometryPointGuard.CoincidentError(cmd.TaskId, p.StartX, p.StartY, p.EndX, p.EndY)?.Message
+                        ?? ex.Message).ToJson();
+                }
+
                 var wall = Wall.Create(
                     doc,
-                    Line.CreateBound(start, end),
+                    line,
                     ElementIdCompat.FromValue(p.LevelId),
                     false);
 

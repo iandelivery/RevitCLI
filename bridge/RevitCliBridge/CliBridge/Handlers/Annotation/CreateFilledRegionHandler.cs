@@ -5,6 +5,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using RevitCliBridge.Units;
 
 namespace RevitCliBridge.Handlers.Annotation
@@ -138,10 +139,24 @@ namespace RevitCliBridge.Handlers.Annotation
                 if (xyz.Count < 3)
                     return $"Each loop needs at least three points. Loop {loopIndex} has {xyz.Count}.";
 
+                for (int i = 0; i < xyz.Count; i++)
+                {
+                    int j = (i + 1) % xyz.Count;
+                    if (xyz[i].X == xyz[j].X && xyz[i].Y == xyz[j].Y && xyz[i].Z == xyz[j].Z)
+                        return GeometryPointGuard.LoopCoincidentText(loopIndex, i, j, xyz[i].X, xyz[i].Y);
+                }
+
                 var lines = new List<Curve>();
-                for (int i = 0; i < xyz.Count - 1; i++)
-                    lines.Add(Line.CreateBound(xyz[i], xyz[i + 1]));
-                lines.Add(Line.CreateBound(xyz[xyz.Count - 1], xyz[0]));
+                try
+                {
+                    for (int i = 0; i < xyz.Count - 1; i++)
+                        lines.Add(Line.CreateBound(xyz[i], xyz[i + 1]));
+                    lines.Add(Line.CreateBound(xyz[xyz.Count - 1], xyz[0]));
+                }
+                catch (Autodesk.Revit.Exceptions.ArgumentsInconsistentException ex)
+                {
+                    return $"Loop {loopIndex}: Revit refused the loop's geometry: {ex.Message}";
+                }
 
                 loops.Add(CurveLoop.Create(lines));
                 loopIndex++;
