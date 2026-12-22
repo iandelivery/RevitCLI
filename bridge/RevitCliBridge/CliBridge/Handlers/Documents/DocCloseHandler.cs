@@ -1,20 +1,39 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace RevitCliBridge.Handlers.Documents
 {
-    public class DocCloseHandler : DocumentCommandBase, IDestructiveCommand
+    public class DocCloseHandler : DocumentCommandBase, IDestructiveCommand, IClosesDocuments
     {
         public override string CommandName => "doc_close";
         public override string Description => "Closes documents (cannot close the active document via API)";
         public override string Category => "Document";
 
-        public bool IsDestructive(QueuedCommand command) =>
-            HandlerUtilities.GetBoolOrNull(command.Parameters as Dictionary<string, object>, "save") != true;
+        public bool IsDestructive(QueuedCommand command) => !Saves(command);
+
+        public IReadOnlyList<DocumentToClose> DocumentsToClose(UIApplication app, QueuedCommand command)
+        {
+            if (HandlerUtilities.GetBoolOrNull(command.Parameters as Dictionary<string, object>, "all") != true)
+                return Array.Empty<DocumentToClose>();
+
+            bool discardsChanges = !Saves(command);
+            var activeDoc = app.ActiveUIDocument?.Document;
+            return app.Application.Documents
+                .Cast<Document>()
+                .Where(doc => WillClose(doc, activeDoc))
+                .Select(doc => new DocumentToClose(doc.Title, discardsChanges && doc.IsModified))
+                .ToList();
+        }
+
+        private static bool Saves(QueuedCommand command) =>
+            HandlerUtilities.GetBoolOrNull(command.Parameters as Dictionary<string, object>, "save") == true;
+
+        private static bool WillClose(Document doc, Document? activeDoc) => !doc.Equals(activeDoc) && !doc.IsLinked;
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -58,10 +77,7 @@ namespace RevitCliBridge.Handlers.Documents
 
             foreach (var doc in allDocs)
             {
-                if (doc.Equals(activeDoc))
-                    continue;
-
-                if (doc.IsLinked)
+                if (!WillClose(doc, activeDoc))
                     continue;
 
                 try

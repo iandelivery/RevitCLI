@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Models;
 
 namespace RevitCliBridge.Decisions
 {
@@ -78,6 +80,24 @@ namespace RevitCliBridge.Decisions
             documentTitle is null
                 ? $"Command '{command}' can destroy or overwrite work. Allow it?"
                 : $"Command '{command}' can destroy or overwrite work in '{documentTitle}'. Allow it?";
+
+        /// <summary>
+        /// The question a destructive command asks when it closes documents
+        /// besides the active one: every one of them named, each marked
+        /// whose unsaved changes that discards. The two-argument question
+        /// when the list is empty.
+        /// </summary>
+        public static string Question(string command, string? documentTitle, IReadOnlyList<DocumentToClose>? documentsToClose)
+        {
+            if (documentsToClose is null || documentsToClose.Count == 0) return Question(command, documentTitle);
+            string count = documentsToClose.Count == 1
+                ? "1 other open document"
+                : $"{documentsToClose.Count} other open documents";
+            string names = string.Join(", ", documentsToClose.Select(document => document.ChangesDiscarded
+                ? $"'{document.Title}' (modified; its unsaved changes will be discarded)"
+                : $"'{document.Title}'"));
+            return $"Command '{command}' will close {count}: {names}. Allow it?";
+        }
 
         /// <summary>
         /// The question a held dialog asks: its message, or its id when the

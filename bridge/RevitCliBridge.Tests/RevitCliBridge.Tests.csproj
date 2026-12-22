@@ -79,6 +79,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionNotifier.cs" Link="Linked\DecisionNotifier.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Decisions\DecisionGate.cs" Link="Linked\DecisionGate.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Models\DocumentFingerprint.cs" Link="Linked\DocumentFingerprint.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Models\DocumentToClose.cs" Link="Linked\DocumentToClose.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\DocSyncOptions.cs" Link="Linked\DocSyncOptions.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\LinkSelectorParser.cs" Link="Linked\LinkSelectorParser.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParamConverter.cs" Link="Linked\ParamConverter.cs" />
