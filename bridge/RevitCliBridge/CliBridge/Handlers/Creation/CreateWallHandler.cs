@@ -50,6 +50,10 @@ namespace RevitCliBridge.Handlers.Creation
             if (GeometryPointGuard.CoincidentError(cmd.TaskId, p.StartX, p.StartY, p.EndX, p.EndY) is { } coincident)
                 return coincident.ToJson();
 
+            if (doc.GetElement(ElementIdCompat.FromValue(p.LevelId)) is not Level)
+                return CommandResponse.Error(cmd.TaskId,
+                    ParameterReader.UnknownId("level_id", p.LevelId, "level", "get_levels")).ToJson();
+
             using (var t = new DryRunTransaction(doc, "CLI Create Wall", cmd.DryRun))
             {
                 t.ConfigureFailureHandling();

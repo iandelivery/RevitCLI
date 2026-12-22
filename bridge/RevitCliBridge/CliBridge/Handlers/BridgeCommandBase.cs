@@ -93,6 +93,10 @@ namespace RevitCliBridge.Handlers
             {
                 return CommandResponse.Error(cmd.TaskId, ex.Message).ToJson();
             }
+            catch (ParameterTypeException ex)
+            {
+                return CommandResponse.Error(cmd.TaskId, ex.Message).ToJson();
+            }
         }
 
         /// <summary>

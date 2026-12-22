@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using System.Linq;
 
 namespace RevitCliBridge.Handlers.Views
@@ -18,13 +19,13 @@ namespace RevitCliBridge.Handlers.Views
         {
             new CommandParamSchema { Name = "view_name", Type = "string", Required = false, Description = "Name of the view to export (defaults to the active view)" },
             new CommandParamSchema { Name = "output_path", Type = "string", Required = false, Description = "Output file path (defaults to temp directory)" },
-            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = new[] { "png", "bmp", "jpeg", "tiff", "targa" }, Default = "png" },
+            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = ParameterEnums.ImageFileType, Default = "png" },
             new CommandParamSchema
             {
                 Name = "shadow_file_type", Type = "string", Required = false, Description = "Image format for views that show shadows",
-                EnumValues = new[] { "png", "bmp", "jpeg", "tiff", "targa" }, Default = "png"
+                EnumValues = ParameterEnums.ImageFileType, Default = "png"
             },
-            new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = new[] { "72", "150", "300", "600" }, Default = "300" },
+            new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = ParameterEnums.Dpi, Default = "300" },
             new CommandParamSchema { Name = "fit_direction", Type = "string", Required = false, Description = "Fit direction", EnumValues = new[] { "horizontal", "vertical" }, Default = "horizontal" },
             new CommandParamSchema { Name = "zoom_type", Type = "string", Required = false, Description = "Zoom type", EnumValues = new[] { "fit", "zoom" }, Default = "fit" },
             new CommandParamSchema { Name = "resolution", Type = "int", Required = false, Description = "Pixel resolution for fit-to-page mode" },
@@ -95,17 +96,9 @@ namespace RevitCliBridge.Handlers.Views
             ZoomFitType zoomType = zoomTypeStr.Equals("zoom", StringComparison.OrdinalIgnoreCase)
                 ? ZoomFitType.Zoom : ZoomFitType.FitToPage;
 
-            ImageResolution dpi = dpiStr switch
-            {
-                "72" => ImageResolution.DPI_72,
-                "150" => ImageResolution.DPI_150,
-                "300" => ImageResolution.DPI_300,
-                "600" => ImageResolution.DPI_600,
-                _ => ImageResolution.DPI_300
-            };
-
-            ImageFileType fileType = ParseImageFileType(fileTypeStr);
-            ImageFileType shadowFileType = ParseImageFileType(shadowFileTypeStr);
+            ImageResolution dpi = ImageExportFormats.ParseDpi(dpiStr);
+            ImageFileType fileType = ImageExportFormats.ParseFileType(fileTypeStr, "file_type");
+            ImageFileType shadowFileType = ImageExportFormats.ParseFileType(shadowFileTypeStr, "shadow_file_type");
 
             ExportRange exportRange = exportRangeStr.Equals("visible_region", StringComparison.OrdinalIgnoreCase)
                 ? ExportRange.VisibleRegionOfCurrentView
@@ -188,18 +181,6 @@ namespace RevitCliBridge.Handlers.Views
         private static List<string> Candidates(List<Autodesk.Revit.DB.View> views)
         {
             return views.Select(v => $"{ElementIdCompat.ValueOf(v.Id)} {v.Name} ({v.ViewType})").ToList();
-        }
-
-        private ImageFileType ParseImageFileType(string value)
-        {
-            return value.ToLower() switch
-            {
-                "bmp" => ImageFileType.BMP,
-                "jpeg" or "jpg" => ImageFileType.JPEGLossless,
-                "targa" or "tga" => ImageFileType.TARGA,
-                "tiff" or "tif" => ImageFileType.TIFF,
-                _ => ImageFileType.PNG
-            };
         }
     }
 }

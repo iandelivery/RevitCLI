@@ -232,6 +232,39 @@ namespace RevitCliBridge.Abstractions
         private static ParamValidation Pass(object? value) =>
             new ParamValidation { Ok = true, Value = value };
 
+        /// <summary>
+        /// The integer grammar of <see cref="Validate"/> for a value the
+        /// validator did not judge, such as a key inside an object parameter.
+        /// </summary>
+        public static bool TryParseInt(object? value, out int result)
+        {
+            var parsed = ParseInt(value!);
+            result = parsed.Number is { } number ? (int)number : 0;
+            return parsed.Ok;
+        }
+
+        /// <summary>
+        /// The double grammar of <see cref="Validate"/> for a value the
+        /// validator did not judge.
+        /// </summary>
+        public static bool TryParseDouble(object? value, out double result)
+        {
+            var parsed = ParseDouble(value!);
+            result = parsed.Number ?? 0;
+            return parsed.Ok;
+        }
+
+        /// <summary>
+        /// The boolean grammar of <see cref="Validate"/> for a value the
+        /// validator did not judge.
+        /// </summary>
+        public static bool TryParseBool(object? value, out bool result)
+        {
+            var parsed = ParseBool(value!);
+            result = parsed.Bool ?? false;
+            return parsed.Ok;
+        }
+
         private static (bool Ok, double? Number, bool? Bool) ParseInt(object value)
         {
             switch (value)

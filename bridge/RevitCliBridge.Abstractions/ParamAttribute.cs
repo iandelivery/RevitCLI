@@ -53,6 +53,9 @@ namespace RevitCliBridge.Abstractions
 
     /// <summary>
     /// Raised when a parameter value cannot be converted to the target type.
+    /// The three-argument string form carries the sentence the handler
+    /// answers, in the validator's grammar, for a value the validator's
+    /// own grammar rejects.
     /// </summary>
     public class ParameterTypeException : Exception
     {
@@ -61,6 +64,13 @@ namespace RevitCliBridge.Abstractions
 
         public ParameterTypeException(string parameterName, Type targetType, Exception inner)
             : base($"Parameter '{parameterName}' could not be converted to {targetType.Name}: {inner.Message}", inner)
+        {
+            ParameterName = parameterName;
+            TargetType = targetType;
+        }
+
+        public ParameterTypeException(string parameterName, Type targetType, string message)
+            : base(message)
         {
             ParameterName = parameterName;
             TargetType = targetType;
