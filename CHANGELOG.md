@@ -193,6 +193,28 @@ releases before v1.12.0 live on the
   refuse coincident points with a plain error that names them, and the
   handler base answers Revit's `ArgumentsInconsistentException` the same
   way, so no stack lands in `error_details`.
+- **An export verifies the file it wrote.** `export_view`,
+  `export_element_snapshot`, `batch_export` and `doc_save_as` check the
+  reported path exists and is non-empty before they report success; a
+  missing or empty file answers `Revit reported success but no file was
+  written at '<path>'.` instead of success with a zero size.
+  `file_type` is derived from the output path's extension when the
+  caller omits it (`.jpg` and `.jpeg` both mean jpeg, `.tif` and
+  `.tiff` mean tiff), an extension with no mapping refuses with the
+  declared set named, and `shadow_file_type` follows the derived type.
+
+### Configuration
+
+- **The integer settings carry minimums.** `port`,
+  `default_timeout_seconds`, `max_command_queue_size`,
+  `task_retention_seconds`, `hang_threshold_seconds`,
+  `decision_ttl_seconds` and `dialog_wait_seconds` each refuse a value
+  below their minimum with a named error: the first load fails naming
+  the key, the minimum and the value, and a reload keeps the last good
+  file. `dialog_wait_seconds` may be 0, which holds nothing; the other
+  six are 1 or greater. The two byte budgets keep their fallback at
+  load, and a negative `dialog_wait_seconds` no longer silently
+  disables the dialog hold.
 
 ### Typed parameters
 
