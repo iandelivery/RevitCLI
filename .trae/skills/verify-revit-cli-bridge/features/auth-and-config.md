@@ -193,19 +193,29 @@
   with a WARN line
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
   `max_page_size_bytes` or `max_request_body_size_bytes` of 0 or less
-  falls back to 4194304 or 10485760, a `warning_policy` that is
+  falls back to 4194304 or 10485760, and a `warning_policy` that is
   neither `suppress` nor `rollback` (case-insensitive) resolves to
   `rollback` (PR #303; live 2026-12-15: `rollbak` logged
   `key=warning_policy value=rollbak fallback=rollback` and the session
-  behaved as rollback), and a `hang_threshold_seconds` or
-  `decision_ttl_seconds` of 0 or less falls back to its default
-  (60 / 300). A null, empty or whitespace `warning_policy` is
+  behaved as rollback). A null, empty or whitespace `warning_policy` is
   the default, `suppress`, set silently (the 2026-12-14 build resolved a
   misspelling to `suppress`).
+  Seven integer settings carry a minimum and are REFUSED, not
+  replaced: `port`, `default_timeout_seconds`, `max_command_queue_size`,
+  `task_retention_seconds`, `hang_threshold_seconds` and
+  `decision_ttl_seconds` at 1 or greater, `dialog_wait_seconds` at 0 or
+  greater (0 legally holds nothing). A value below the minimum throws
+  `ArgumentException` naming the key, the minimum and the value: the
+  first load fails with it, and a reload answers
+  `config_reload_failed generation=N reason=parse_failed error="Setting
+  'dialog_wait_seconds' must be 0 or greater. Got '-1'."` while the
+  last good file stays live (live 2026-12-22 on build 98B5930F; the
+  hang-threshold and decision-ttl fallback validators are deleted).
   Every other key is deserialized as written. Source-read:
   `max_command_queue_size` of 0 or less always answers 429.
-  The only refusal is a wrong JSON type or invalid
-  JSON: the exception escapes Initialize and `BridgeApp.cs:81-85` shows
+  The refusals are a wrong JSON type, invalid
+  JSON, or an integer setting below its minimum: the exception escapes
+  Initialize and `BridgeApp.cs:81-85` shows
   "Failed to start: " with no listener.
 - Paging budget. `max_page_size_bytes` (long, 4194304) is in no shipped
   template. The repo copy

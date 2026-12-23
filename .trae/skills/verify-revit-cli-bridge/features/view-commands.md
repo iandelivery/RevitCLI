@@ -418,7 +418,9 @@ Run "ev-miss"   ($U + @("export_view","--view_name","nope"))                    
 Run "ev-sched"  ($U + @("export_view","--view_name","Planting Schedule"))        # exit 4 "Failed to export view: The current view cannot be exported as an image ..."; the active view still survives
 Run "ev-dry"    ($U + @("export_view","--view_name","Level 1","--dry-run"))     # CLIENT exit 1 "command 'export_view' does not support --dry-run"
 Run "ev-range"  ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72","--export_range","visible_region","--shadow_file_type","png"))   # exit 0, file_size 54726, "export_range":"VisibleRegionOfCurrentView", "shadow_file_type":"PNG" — both flags ARE declared (live 2026-12-20)
-Run "ev-jpg"    ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\x.jpg"))   # exit 0 "View exported successfully." but file_size 0, file_type PNG, and <SCRATCH>\x.png (99268 bytes) is written instead of x.jpg — product gap, issue #357 (live 2026-12-20)
+Run "ev-jpg"    ($U + @("export_view","--output_path","<SCRATCH>\\x.jpg"))   # no file_type: derived jpeg, exit 0, a real JPEG at x.jpg (FF D8 FF; live 2026-12-22)
+Run "ev-gif"    ($U + @("export_view","--output_path","<SCRATCH>\\x.gif"))   # exit 4 "Parameter 'output_path' ('…x.gif') names an extension the bridge cannot map to a file type. …" (live 2026-12-22)
+Run "ev-mismatch" ($U + @("export_view","--output_path","<SCRATCH>\\m.jpg","--file_type","png"))   # exit 4 "Revit reported success but no file was written at 'm.jpg'." — the written check (live 2026-12-22)
 Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
 Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312"))              # "... cannot hide itself ..."
 Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
@@ -557,14 +559,20 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   `finally`; live 2026-12-10 on main `187bca7` the by-name export exits
   0 and the previous view is back afterwards. A 4 with that text is now
   a REGRESSION.
-- Product gap, recorded and not fixed (issue #357): the output path's
-  extension is ignored when it differs from `file_type`. Live
-  2026-12-20: `export_view --view_name "Level 1" --output_path
-  <SCRATCH>\x.jpg` (default `file_type` png) exits 0 with
-  `file_size: 0`, `file_type: "PNG"`, and a 99268-byte `x.png` lands
-  next to the requested `x.jpg` — the result's `file_size` is not the
-  written file's size either. Pass a path whose extension matches
-  `file_type`, or read the written file before trusting `file_size`.
+- The extension gap is FIXED (the plan's C7): `file_type` is derived
+  from the output path's extension when the caller omits it, an
+  extension with no mapping answers `Parameter 'output_path' ('…')
+  names an extension the bridge cannot map to a file type. Use png,
+  bmp, jpeg, tiff or targa.`, and every export now checks the reported
+  path: a missing or empty file answers `Revit reported success but no
+  file was written at '<path>'.` instead of success with a zero size.
+  Live 2026-12-22 on the merged build: a `.jpg` path with no
+  `file_type` wrote a real JPEG (FF D8 FF, 1217379 bytes) at the path,
+  and `file_type png` with a `.jpg` path answered the missing-file
+  error. The schema row no longer publishes a default for `file_type` —
+  an omitted value stays absent so the derivation can run. The export
+  handlers share the mapper (`ImageExportFormats`) and the check
+  (`OutputFile`, HandlerSupport).
 - Bare `toggle_section_box` on a view whose section box is ALREADY active
   answers `Section box enabled.` with `active:true` again (live
   2026-12-08, 3 consecutive drives, and live 2026-12-13: two bare
