@@ -29,7 +29,7 @@ namespace RevitCliBridge.Models
     {
         internal SettingDefinition(string key, string categoryKey, SettingKind kind, SettingScope scope,
             string defaultValue, Func<CliBridgeConfig, string> read, Action<CliBridgeConfig, string> write,
-            string[]? options = null)
+            string[]? options = null, long? minimum = null)
         {
             Key = key;
             CategoryKey = categoryKey;
@@ -39,6 +39,7 @@ namespace RevitCliBridge.Models
             Read = read;
             Write = write;
             Options = options;
+            Minimum = minimum;
         }
 
         public string Key { get; }
@@ -47,6 +48,7 @@ namespace RevitCliBridge.Models
         public SettingScope Scope { get; }
         public string DefaultValue { get; }
         public string[]? Options { get; }
+        public long? Minimum { get; }
         public Func<CliBridgeConfig, string> Read { get; }
         public Action<CliBridgeConfig, string> Write { get; }
 
@@ -74,25 +76,25 @@ namespace RevitCliBridge.Models
         {
             new SettingDefinition("default_timeout_seconds", "category.commands", SettingKind.Int, SettingScope.Live, "180",
                 c => c.TimeoutSeconds.ToString(CultureInfo.InvariantCulture),
-                (c, v) => c.TimeoutSeconds = int.Parse(v, CultureInfo.InvariantCulture)),
+                (c, v) => c.TimeoutSeconds = int.Parse(v, CultureInfo.InvariantCulture), minimum: 1),
             new SettingDefinition("max_command_queue_size", "category.commands", SettingKind.Int, SettingScope.Live, "100",
                 c => c.MaxCommandQueueSize.ToString(CultureInfo.InvariantCulture),
-                (c, v) => c.MaxCommandQueueSize = int.Parse(v, CultureInfo.InvariantCulture)),
+                (c, v) => c.MaxCommandQueueSize = int.Parse(v, CultureInfo.InvariantCulture), minimum: 1),
             new SettingDefinition("task_retention_seconds", "category.commands", SettingKind.Int, SettingScope.Live, "900",
                 c => c.TaskRetentionSeconds.ToString(CultureInfo.InvariantCulture),
-                (c, v) => c.TaskRetentionSeconds = int.Parse(v, CultureInfo.InvariantCulture)),
+                (c, v) => c.TaskRetentionSeconds = int.Parse(v, CultureInfo.InvariantCulture), minimum: 1),
             new SettingDefinition("hang_threshold_seconds", "category.commands", SettingKind.Int, SettingScope.Live,
                 CliBridgeConfig.DefaultHangThresholdSeconds.ToString(CultureInfo.InvariantCulture),
                 c => c.HangThresholdSeconds.ToString(CultureInfo.InvariantCulture),
-                (c, v) => c.HangThresholdSeconds = int.Parse(v, CultureInfo.InvariantCulture)),
+                (c, v) => c.HangThresholdSeconds = int.Parse(v, CultureInfo.InvariantCulture), minimum: 1),
             new SettingDefinition("dialog_wait_seconds", "category.commands", SettingKind.Int, SettingScope.Live,
                 CliBridgeConfig.DefaultDialogWaitSeconds.ToString(CultureInfo.InvariantCulture),
                 c => c.DialogWaitSeconds.ToString(CultureInfo.InvariantCulture),
-                (c, v) => c.DialogWaitSeconds = int.Parse(v, CultureInfo.InvariantCulture)),
+                (c, v) => c.DialogWaitSeconds = int.Parse(v, CultureInfo.InvariantCulture), minimum: 0),
             new SettingDefinition("decision_ttl_seconds", "category.commands", SettingKind.Int, SettingScope.Live,
                 CliBridgeConfig.DefaultDecisionTtlSeconds.ToString(CultureInfo.InvariantCulture),
                 c => c.DecisionTtlSeconds.ToString(CultureInfo.InvariantCulture),
-                (c, v) => c.DecisionTtlSeconds = int.Parse(v, CultureInfo.InvariantCulture)),
+                (c, v) => c.DecisionTtlSeconds = int.Parse(v, CultureInfo.InvariantCulture), minimum: 1),
             new SettingDefinition("max_request_body_size_bytes", "category.limits", SettingKind.Long, SettingScope.Live,
                 CliBridgeConfig.DefaultMaxRequestBodySizeBytes.ToString(CultureInfo.InvariantCulture),
                 c => c.MaxRequestBodySizeBytes.ToString(CultureInfo.InvariantCulture),
@@ -114,7 +116,7 @@ namespace RevitCliBridge.Models
                 c => c.NotifyCommand ?? string.Empty, (c, v) => c.NotifyCommand = v.Length == 0 ? null : v),
             new SettingDefinition("port", "category.connection", SettingKind.Int, SettingScope.BridgeRestart, "5000",
                 c => c.Port.ToString(CultureInfo.InvariantCulture),
-                (c, v) => c.Port = int.Parse(v, CultureInfo.InvariantCulture)),
+                (c, v) => c.Port = int.Parse(v, CultureInfo.InvariantCulture), minimum: 1),
             new SettingDefinition("auto_port", "category.connection", SettingKind.Bool, SettingScope.BridgeRestart, "true",
                 c => c.AutoPort.ToString().ToLowerInvariant(), (c, v) => c.AutoPort = bool.Parse(v)),
             new SettingDefinition("trusted_publishers", "category.plugins", SettingKind.StringList, SettingScope.BridgeRestart, "",

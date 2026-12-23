@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -177,8 +178,16 @@ namespace RevitCliBridge.Handlers.Batch
                             ZoomType = ZoomFitType.FitToPage
                         };
                         doc.ExportImage(imgOptions);
-                        successCount++;
-                        results.Add(new { view_id = ElementIdCompat.ValueOf(vid), output_path = filePath, success = true });
+                        if (!OutputFile.IsWritten(filePath))
+                        {
+                            failCount++;
+                            results.Add(new { view_id = ElementIdCompat.ValueOf(vid), output_path = filePath, success = false, error = OutputFile.MissingError(filePath) });
+                        }
+                        else
+                        {
+                            successCount++;
+                            results.Add(new { view_id = ElementIdCompat.ValueOf(vid), output_path = filePath, success = true });
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -260,8 +269,16 @@ namespace RevitCliBridge.Handlers.Batch
                     };
 
                     doc.ExportImage(imgOptions);
-                    successCount++;
-                    results.Add(new { view_id = ElementIdCompat.ValueOf(vid), output_path = filePath, success = true });
+                    if (!OutputFile.IsWritten(filePath))
+                    {
+                        failCount++;
+                        results.Add(new { view_id = ElementIdCompat.ValueOf(vid), output_path = filePath, success = false, error = OutputFile.MissingError(filePath) });
+                    }
+                    else
+                    {
+                        successCount++;
+                        results.Add(new { view_id = ElementIdCompat.ValueOf(vid), output_path = filePath, success = true });
+                    }
                 }
                 catch (Exception ex)
                 {

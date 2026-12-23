@@ -1,6 +1,7 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -40,7 +41,7 @@ namespace RevitCliBridge.Handlers.Documents
             if (doc.IsModifiable)
                 return CommandResponse.Error(cmd.TaskId, "Cannot save while there are uncommitted transactions.").ToJson();
 
-            string? path = HandlerUtilities.GetStringOrNull(parameters, "path");
+            string path = HandlerUtilities.GetStringOrNull(parameters, "path") ?? string.Empty;
             if (string.IsNullOrEmpty(path))
                 return CommandResponse.Error(cmd.TaskId, "Missing 'path' parameter.").ToJson();
 
@@ -69,6 +70,9 @@ namespace RevitCliBridge.Handlers.Documents
                 }
 
                 doc.SaveAs(path, saveAsOptions);
+
+                if (!OutputFile.IsWritten(path))
+                    return CommandResponse.Error(cmd.TaskId, OutputFile.MissingError(path)).ToJson();
 
                 var data = new
                 {

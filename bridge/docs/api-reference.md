@@ -703,14 +703,16 @@ noticed the rollback itself and answered an error keeps its own response.
 |------|------|---------|------|
 | `schema_version` | `string?` | `"1"` | Schema version for migrations |
 | `enabled` | `bool` | `true` | Auto-start on Revit launch |
-| `port` | `int` | `5000` | Fallback TCP port |
+| `port` | `int` | `5000` | Fallback TCP port. Minimum 1; a lower value refuses the load with a named error |
 | `auto_port` | `bool` | `true` | Allocate port by Revit version |
-| `default_timeout_seconds` | `int` | `180` | Command timeout in seconds. A timed-out command reports `status: "timeout"` and keeps running until it returns |
-| `hang_threshold_seconds` | `int` | `60` | Seconds of main-window silence behind a running task before `ui_state` reads `unresponsive`. Advisory only: no task is changed. A value of 0 or less falls back to the default at load |
-| `dialog_wait_seconds` | `int` | `15` | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`. A request's `dialog_wait_seconds` overrides it per command |
-| `decision_ttl_seconds` | `int` | `300` | How long a raised decision waits for an answer when its caller names none; a destructive command parks on a person for this long before it fails `not_started`. A value of 0 or less falls back to the default at load |
+| `default_timeout_seconds` | `int` | `180` | Command timeout in seconds. A timed-out command reports `status: "timeout"` and keeps running until it returns. Minimum 1 |
+| `hang_threshold_seconds` | `int` | `60` | Seconds of main-window silence behind a running task before `ui_state` reads `unresponsive`. Advisory only: no task is changed. Minimum 1; a lower value refuses the load with a named error |
+| `dialog_wait_seconds` | `int` | `15` | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`. A request's `dialog_wait_seconds` overrides it per command. Minimum 0 (0 holds nothing); a lower value refuses the load with a named error |
+| `decision_ttl_seconds` | `int` | `300` | How long a raised decision waits for an answer when its caller names none; a destructive command parks on a person for this long before it fails `not_started`. Minimum 1; a lower value refuses the load with a named error |
+| `task_retention_seconds` | `int` | `900` | How long a finished task's payload stays queryable; failed and timed-out tasks are kept for an hour regardless, and the task 404 response explains the window. Minimum 1; a lower value refuses the load with a named error |
 | `notify_command` | `string?` | `null` | A command run once for every raised decision with the record on stdin and `REVIT_CLI_DECISION_ID` in its environment; killed after 10 s, never retried. Empty turns it off |
-| `max_command_queue_size` | `int` | `100` | Max pending commands |
+| `max_command_queue_size` | `int` | `100` | Max pending commands. Minimum 1; a lower value refuses the load with a named error |
+| `max_request_body_size_bytes` | `long` | `10485760` | Max weight of one request body; a heavier body answers 413. A value of 0 or less falls back to the default at load |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
 | `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` at load |
@@ -720,14 +722,19 @@ noticed the rollback itself and answered an error keeps its own response.
 | `trusted_publishers` | `string[]?` | `[]` | Trusted cert subject CNs; empty = accept any valid signature |
 
 `CliBridgeConfigLoader.Config` uses double-check locking. The bridge loader
-normalizes four keys. A `max_page_size_bytes`, `max_request_body_size_bytes`
-or `hang_threshold_seconds` of 0 or less falls back to its default, and a
-`warning_policy` that is neither `suppress` nor `rollback` falls back to
-`rollback` (a null or empty value is the default, `suppress`); each logs
-`config_value_invalid` with the key and the replaced
-value. Every other key is
+normalizes three keys. A `max_page_size_bytes` or
+`max_request_body_size_bytes` of 0 or less falls back to its default, and
+a `warning_policy` that is neither `suppress` nor `rollback` falls back
+to `rollback` (a null or empty value is the default, `suppress`); each
+logs `config_value_invalid` with the key and the replaced
+value. The seven integer settings (`port`, `default_timeout_seconds`,
+`hang_threshold_seconds`, `dialog_wait_seconds`, `decision_ttl_seconds`,
+`task_retention_seconds`, `max_command_queue_size`) each carry a minimum:
+a value below it refuses the load with a named
+`ArgumentException` — startup fails naming the key, the minimum and the
+value, and a reload keeps the last good file. Every other key is
 deserialized into the class and kept as written. Invalid JSON or a wrong JSON
-type is the only load failure. A key that the file omits keeps the default in
+type is the only other load failure. A key that the file omits keeps the default in
 the table or in `CliBridgeConfig`.
 
 The bridge watches the file and applies a change live, with a

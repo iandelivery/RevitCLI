@@ -273,6 +273,41 @@ namespace RevitCliBridge.Models
         /// </summary>
         public static ConfigSnapshotStore Snapshots => Store;
 
+        /// <summary>
+        /// The integer settings the loader refuses below their minimum.
+        /// The minimum of each row is mirrored on its
+        /// <see cref="SettingDefinition"/>.
+        /// </summary>
+        internal static readonly (string Key, long Minimum, Action<CliBridgeConfig, long> Set, Func<CliBridgeConfig, long> Read)[] Minimums =
+        {
+            ("default_timeout_seconds", 1, (c, v) => c.TimeoutSeconds = (int)v, c => c.TimeoutSeconds),
+            ("max_command_queue_size", 1, (c, v) => c.MaxCommandQueueSize = (int)v, c => c.MaxCommandQueueSize),
+            ("task_retention_seconds", 1, (c, v) => c.TaskRetentionSeconds = (int)v, c => c.TaskRetentionSeconds),
+            ("hang_threshold_seconds", 1, (c, v) => c.HangThresholdSeconds = (int)v, c => c.HangThresholdSeconds),
+            ("dialog_wait_seconds", 0, (c, v) => c.DialogWaitSeconds = (int)v, c => c.DialogWaitSeconds),
+            ("decision_ttl_seconds", 1, (c, v) => c.DecisionTtlSeconds = (int)v, c => c.DecisionTtlSeconds),
+            ("port", 1, (c, v) => c.Port = (int)v, c => c.Port),
+        };
+
+        /// <summary>
+        /// Throws <see cref="ArgumentException"/> naming the first setting
+        /// whose value sits below its minimum. The load and every reload
+        /// go through this, so a value below a minimum never goes live:
+        /// startup fails with the named error, and a reload keeps the
+        /// last good file.
+        /// </summary>
+        public static void RefuseBelowMinimum(CliBridgeConfig config)
+        {
+            foreach (var row in Minimums)
+            {
+                var value = row.Read(config);
+                if (value >= row.Minimum)
+                    continue;
+                var floor = row.Minimum == 0 ? "0 or greater" : $"{row.Minimum} or greater";
+                throw new ArgumentException($"Setting '{row.Key}' must be {floor}. Got '{value}'.", row.Key);
+            }
+        }
+
         public static CliBridgeConfig Config => (Store.Current ?? Bootstrap()).Config;
 
         private static ConfigSnapshot Bootstrap()
@@ -308,8 +343,7 @@ namespace RevitCliBridge.Models
                 ?? new CliBridgeConfig();
             ValidateSizeLimits(config);
             ValidateWarningPolicy(config);
-            ValidateHangThreshold(config);
-            ValidateDecisionTtl(config);
+            RefuseBelowMinimum(config);
             if (string.IsNullOrEmpty(config.ApiKey) && !string.IsNullOrEmpty(previousApiKey))
             {
                 CliLogger.Info("config_api_key_carried_over");
@@ -383,40 +417,6 @@ namespace RevitCliBridge.Models
                     ("value", config.MaxRequestBodySizeBytes),
                     ("fallback", CliBridgeConfig.DefaultMaxRequestBodySizeBytes));
                 config.MaxRequestBodySizeBytes = CliBridgeConfig.DefaultMaxRequestBodySizeBytes;
-            }
-        }
-
-        /// <summary>
-        /// Replaces a non-positive <see cref="CliBridgeConfig.HangThresholdSeconds"/>
-        /// with its default and logs a warning that names the key and the
-        /// replaced value.
-        /// </summary>
-        public static void ValidateHangThreshold(CliBridgeConfig config)
-        {
-            if (config.HangThresholdSeconds <= 0)
-            {
-                CliLogger.Warn("config_value_invalid",
-                    ("key", "hang_threshold_seconds"),
-                    ("value", config.HangThresholdSeconds),
-                    ("fallback", CliBridgeConfig.DefaultHangThresholdSeconds));
-                config.HangThresholdSeconds = CliBridgeConfig.DefaultHangThresholdSeconds;
-            }
-        }
-
-        /// <summary>
-        /// Replaces a non-positive <see cref="CliBridgeConfig.DecisionTtlSeconds"/>
-        /// with its default and logs a warning that names the key and the
-        /// replaced value.
-        /// </summary>
-        public static void ValidateDecisionTtl(CliBridgeConfig config)
-        {
-            if (config.DecisionTtlSeconds <= 0)
-            {
-                CliLogger.Warn("config_value_invalid",
-                    ("key", "decision_ttl_seconds"),
-                    ("value", config.DecisionTtlSeconds),
-                    ("fallback", CliBridgeConfig.DefaultDecisionTtlSeconds));
-                config.DecisionTtlSeconds = CliBridgeConfig.DefaultDecisionTtlSeconds;
             }
         }
 

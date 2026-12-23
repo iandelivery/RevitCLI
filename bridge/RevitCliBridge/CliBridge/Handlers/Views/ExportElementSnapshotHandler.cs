@@ -35,7 +35,7 @@ namespace RevitCliBridge.Handlers.Views
             new CommandParamSchema { Name = "element_ids", Type = "int[]", Required = false, Description = "Element IDs to snapshot (defaults to the current selection)" },
             new CommandParamSchema { Name = "view_id", Type = "int", Required = false, Description = "View element ID (defaults to the active view)" },
             new CommandParamSchema { Name = "output_path", Type = "string", Required = false, Description = "Output file path (defaults to a timestamped file in the temp directory)" },
-            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format", EnumValues = ParameterEnums.ImageFileType, Default = "png" },
+            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format; derived from the output path's extension when omitted", EnumValues = ParameterEnums.ImageFileType },
             new CommandParamSchema { Name = "dpi", Type = "string", Required = false, Description = "DPI resolution", EnumValues = ParameterEnums.Dpi, Default = "300" },
             new CommandParamSchema { Name = "resolution", Type = "int", Required = false, Description = "Pixel resolution for fit-to-page mode", Default = 2000 },
             new CommandParamSchema { Name = "with_section_box", Type = "bool", Required = false, Description = "Tighten the section box around the elements on non-perspective 3D views", Default = true }
@@ -83,7 +83,17 @@ namespace RevitCliBridge.Handlers.Views
                     () => $"View '{resolved!.Name}' ({resolved.ViewType}) cannot be exported as an image.").ToJson();
             targetView = resolved!;
 
-            string fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type") ?? "png";
+            string? outputPathParam = HandlerUtilities.GetStringOrNull(parameters, "output_path");
+            string? fileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "file_type");
+            if (fileTypeStr is null && outputPathParam is not null)
+            {
+                var derived = OutputFile.DeriveFileType(outputPathParam);
+                if (derived is null)
+                    return CommandResponse.Error(cmd.TaskId, OutputFile.NoMappingError(outputPathParam)).ToJson();
+                fileTypeStr = derived;
+            }
+            fileTypeStr ??= "png";
+
             string dpiStr = HandlerUtilities.GetStringOrNull(parameters, "dpi") ?? "300";
             int? resolution = HandlerUtilities.GetIntOrNull(parameters, "resolution") ?? 2000;
 
@@ -98,7 +108,7 @@ namespace RevitCliBridge.Handlers.Views
             var imageFileType = ImageExportFormats.ParseFileType(fileTypeStr, "file_type");
             var dpi = ImageExportFormats.ParseDpi(dpiStr);
 
-            string outputPath = HandlerUtilities.GetStringOrNull(parameters, "output_path")
+            string outputPath = outputPathParam
                 ?? Path.Combine(Path.GetTempPath(), $"revit_snapshot_{DateTime.Now:yyyyMMdd_HHmmss}.{fileTypeStr.ToLowerInvariant()}");
             string directory = Path.GetDirectoryName(outputPath) ?? Path.GetTempPath();
             if (!Directory.Exists(directory))
@@ -300,6 +310,9 @@ namespace RevitCliBridge.Handlers.Views
 
             if (exportError is not null)
                 return CommandResponse.Error(cmd.TaskId, exportError).ToJson();
+
+            if (!OutputFile.IsWritten(outputPath))
+                return CommandResponse.Error(cmd.TaskId, OutputFile.MissingError(outputPath)).ToJson();
 
             var fileInfo = new FileInfo(outputPath);
             var result = new

@@ -88,6 +88,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\GeometryPointGuard.cs" Link="Linked\GeometryPointGuard.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParameterReader.cs" Link="Linked\ParameterReader.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParameterEnums.cs" Link="Linked\ParameterEnums.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\OutputFile.cs" Link="Linked\OutputFile.cs" />
   </ItemGroup>
 
   <ItemGroup>
