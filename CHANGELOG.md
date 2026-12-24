@@ -156,6 +156,12 @@ releases before v1.12.0 live on the
   by name, and a modified document carries the note that its unsaved
   changes will be discarded, so a person never allows more than the
   question showed.
+- **`execute_raw` no longer raises the destructive question.** The
+  script runs what was sent; the operator who sends raw code already
+  owns the decision. The other destructive commands
+  (`delete_element`, `doc_save_as` with `overwrite`, `doc_close`
+  without `save`) keep the gate, and `--dry-run` still compiles without
+  executing.
 
 ### The agent contract in the client
 

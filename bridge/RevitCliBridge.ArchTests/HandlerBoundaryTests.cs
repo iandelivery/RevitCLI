@@ -80,6 +80,7 @@ namespace RevitCliBridge.ArchTests
             ["RevitCliBridge.Handlers.Mechanical.CreateUnionFittingHandler"] = "adds a new element; undo reverses it",
             ["RevitCliBridge.Handlers.Mechanical.ModifyDuctHandler"] = "changes one element; undo reverses it",
             ["RevitCliBridge.Handlers.General.UndoHandler"] = "reverses one step; Redo restores it",
+            ["RevitCliBridge.Handlers.Raw.ExecuteRawHandler"] = "runs arbitrary C# the operator chose to send; unattended raw execution is an operator decision, not a handler property",
             ["RevitCliBridge.Handlers.Electrical.CreateCableTrayHandler"] = "adds a new element; undo reverses it",
             ["RevitCliBridge.Handlers.Electrical.CreateCrossFittingHandler"] = "adds a new element; undo reverses it",
             ["RevitCliBridge.Handlers.Electrical.CreateElbowFittingHandler"] = "adds a new element; undo reverses it",
