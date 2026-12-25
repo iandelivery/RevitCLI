@@ -439,7 +439,7 @@ in one registry and journaled under
   "task_id": "abc-123",
   "run_id": null,
   "kind": "destructive",
-  "question": "Command 'delete_element' can destroy or overwrite work in 'Project1'. Allow it?",
+  "question": "Command 'doc_close' can destroy or overwrite work in 'Project1'. Allow it?",
   "options": [
     { "id": "allow_once", "label": "Allow once", "destructive": true },
     { "id": "allow_for_task", "label": "Allow for this task", "destructive": true },
@@ -479,8 +479,8 @@ options, and the hold's length is the time to live. A destructive command
 raises a `destructive` decision and parks its task on `waiting_for_user`
 for `decision_ttl_seconds` (300). A command is destructive when its
 handler carries `IDestructiveCommand` and says so for the request:
-`delete_element`, `execute_raw`, `doc_save_as` with `overwrite`,
-`doc_close` without `save`. A dry run never meets the gate, and a live
+`doc_save_as` with `overwrite`, `doc_close` without `save`. A dry run
+never meets the gate, and a live
 grant lets the command through without a decision. A batch routes every
 sub-command through the router, so a destructive sub-command asks inside
 the batch, under the batch's own task, and a grant given there covers

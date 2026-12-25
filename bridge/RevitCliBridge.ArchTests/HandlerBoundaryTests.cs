@@ -62,6 +62,7 @@ namespace RevitCliBridge.ArchTests
             ["RevitCliBridge.Handlers.Parameters.SetParameterHandler"] = "writes parameter values; undo reverses it",
             ["RevitCliBridge.Handlers.Modification.ClearTemporaryIsolateHandler"] = "changes elements in the model; undo reverses it",
             ["RevitCliBridge.Handlers.Modification.CopyElementHandler"] = "changes elements in the model; undo reverses it",
+            ["RevitCliBridge.Handlers.Modification.DeleteElementHandler"] = "deletes the element ids the request names; undo restores them",
             ["RevitCliBridge.Handlers.Modification.HideElementsHandler"] = "changes elements in the model; undo reverses it",
             ["RevitCliBridge.Handlers.Modification.IsolateElementsHandler"] = "changes elements in the model; undo reverses it",
             ["RevitCliBridge.Handlers.Modification.MirrorElementHandler"] = "changes elements in the model; undo reverses it",
