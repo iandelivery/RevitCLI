@@ -163,6 +163,10 @@ releases before v1.12.0 live on the
   the gate, and `--dry-run` still compiles without executing.
 - **`delete_element` no longer raises the destructive question.** The
   delete runs as sent; undo restores the deleted ids.
+- **`doc_sync` with `compact` or `relinquish` raises the destructive
+  question.** Compaction rewrites the central file in place and
+  relinquish hands all ownership back to the team, so a person decides
+  before either runs; a plain sync stays ungated.
 
 ### The agent contract in the client
 

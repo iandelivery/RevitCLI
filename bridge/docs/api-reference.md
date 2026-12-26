@@ -479,9 +479,9 @@ options, and the hold's length is the time to live. A destructive command
 raises a `destructive` decision and parks its task on `waiting_for_user`
 for `decision_ttl_seconds` (300). A command is destructive when its
 handler carries `IDestructiveCommand` and says so for the request:
-`doc_save_as` with `overwrite`, `doc_close` without `save`. A dry run
-never meets the gate, and a live
-grant lets the command through without a decision. A batch routes every
+`doc_save_as` with `overwrite`, `doc_close` without `save`, `doc_sync`
+with `compact` or `relinquish`. A dry run never meets the gate, and a
+live grant lets the command through without a decision. A batch routes every
 sub-command through the router, so a destructive sub-command asks inside
 the batch, under the batch's own task, and a grant given there covers
 the batch's other destructive sub-commands. The decision window

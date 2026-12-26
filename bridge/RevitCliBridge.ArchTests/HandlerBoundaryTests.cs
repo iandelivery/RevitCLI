@@ -91,7 +91,6 @@ namespace RevitCliBridge.ArchTests
             ["RevitCliBridge.Handlers.Electrical.ModifyCableTrayHandler"] = "changes one element; undo reverses it",
             ["RevitCliBridge.Handlers.Documents.DocOpenHandler"] = "opens a document; no model change",
             ["RevitCliBridge.Handlers.Documents.DocSaveHandler"] = "saves the active document to its own file; the save is the change",
-            ["RevitCliBridge.Handlers.Documents.DocSyncHandler"] = "synchronizes with the central model; Revit keeps the history and the local file",
             ["RevitCliBridge.Handlers.Creation.CreateDimensionsHandler"] = "adds a new element; undo reverses it",
             ["RevitCliBridge.Handlers.Creation.CreateDoorHandler"] = "adds a new element; undo reverses it",
             ["RevitCliBridge.Handlers.Creation.CreateFamilyInstanceHandler"] = "adds a new element; undo reverses it",
