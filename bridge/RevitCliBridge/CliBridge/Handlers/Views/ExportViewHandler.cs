@@ -19,7 +19,7 @@ namespace RevitCliBridge.Handlers.Views
         {
             new CommandParamSchema { Name = "view_name", Type = "string", Required = false, Description = "Name of the view to export (defaults to the active view)" },
             new CommandParamSchema { Name = "output_path", Type = "string", Required = false, Description = "Output file path (defaults to temp directory)" },
-            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format; derived from the output path's extension when omitted", EnumValues = ParameterEnums.ImageFileType },
+            new CommandParamSchema { Name = "file_type", Type = "string", Required = false, Description = "Image format; derived from the output path's extension when omitted, refused when it disagrees with that extension, written as .jpg for jpeg and .tif for tiff", EnumValues = ParameterEnums.ImageFileType },
             new CommandParamSchema
             {
                 Name = "shadow_file_type", Type = "string", Required = false, Description = "Image format for views that show shadows; follows file_type when omitted",
@@ -92,6 +92,9 @@ namespace RevitCliBridge.Handlers.Views
                     return CommandResponse.Error(cmd.TaskId, OutputFile.NoMappingError(outputPath)).ToJson();
                 fileTypeStr = derived;
             }
+            else if (OutputFile.TypeMismatchError(outputPath, fileTypeStr) is { } typeMismatch)
+                return CommandResponse.Error(cmd.TaskId, typeMismatch).ToJson();
+            outputPath = OutputFile.CanonicalPath(outputPath, fileTypeStr);
             string shadowFileTypeStr = HandlerUtilities.GetStringOrNull(parameters, "shadow_file_type") ?? fileTypeStr;
             string exportRangeStr = HandlerUtilities.GetStringOrNull(parameters, "export_range") ?? "current_view";
 

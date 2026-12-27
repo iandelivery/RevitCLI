@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 
@@ -52,14 +53,36 @@ namespace RevitCliBridge.HandlerSupport
         /// extension, so a disagreement leaves the requested path empty
         /// and a sibling file behind.
         /// </summary>
-        public static string? TypeMismatchError(string path, string fileType) => null;
+        public static string? TypeMismatchError(string path, string fileType)
+        {
+            var derived = DeriveFileType(path);
+            if (derived == fileType || string.IsNullOrEmpty(Path.GetExtension(path)))
+                return null;
+            var extensions = Map.Where(row => row.FileType == fileType).Select(row => row.Extension);
+            return $"Parameter 'output_path' must end in {string.Join(" or ", extensions)} for file_type {fileType}. Got '{path}'.";
+        }
+
+        private static readonly (string FileType, string Extension)[] RevitExtensions =
+        {
+            ("png", ".png"),
+            ("bmp", ".bmp"),
+            ("jpeg", ".jpg"),
+            ("tiff", ".tif"),
+            ("targa", ".tga"),
+        };
 
         /// <summary>
         /// The path Revit writes for the file type: the type's own
         /// extension replaces an alias such as .jpeg or .tiff and follows
         /// a path that has none. Other paths come back unchanged.
         /// </summary>
-        public static string CanonicalPath(string path, string fileType) => path;
+        public static string CanonicalPath(string path, string fileType)
+        {
+            var extension = RevitExtensions.First(row => row.FileType == fileType).Extension;
+            return path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+                ? path
+                : Path.ChangeExtension(path, extension);
+        }
 
         /// <summary>
         /// True only when the file exists and carries at least one byte —
