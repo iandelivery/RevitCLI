@@ -120,8 +120,6 @@ namespace RevitCliBridge.Handlers.Views
 
             var view3D = targetView as View3D;
             bool useSectionBox = withSectionBox && view3D is { IsPerspective: false };
-            BoundingBoxXYZ? oldBox = null;
-            bool wasActive = false;
             BoundingBoxXYZ? appliedBounds = null;
 
             if (targetView is ViewSheet)
@@ -144,109 +142,117 @@ namespace RevitCliBridge.Handlers.Views
 
             var previousActiveView = doc.ActiveView;
             bool switchedView = false;
+            string? isolationError = null;
             string? exportError = null;
-            var hiddenIds = new List<ElementId>();
 
             try
             {
-                bool bulkOk = false;
-                using (var t = new Transaction(doc, "CLI Element Snapshot - Isolate"))
-                {
-                    t.Start();
-                    t.ConfigureFailureHandling();
-
-                    try
-                    {
-                        if (others.Count > 0)
-                            targetView.HideElements(others);
-
-                        if (useSectionBox)
-                        {
-                            oldBox = view3D!.GetSectionBox();
-                            wasActive = view3D.IsSectionBoxActive;
-
-                            view3D.SetSectionBox(appliedBounds);
-                            view3D.IsSectionBoxActive = true;
-                        }
-
-                        t.Commit();
-                        bulkOk = true;
-                        hiddenIds.AddRange(others);
-                    }
-                    catch
-                    {
-                    }
-                }
-
-                if (!bulkOk)
-                {
-                    foreach (var id in others)
-                    {
-                        using (var t = new Transaction(doc, "CLI Element Snapshot - Isolate One"))
-                        {
-                            t.Start();
-                            t.ConfigureFailureHandling();
-                            try
-                            {
-                                targetView.HideElements(new[] { id });
-                                t.Commit();
-                                hiddenIds.Add(id);
-                            }
-                            catch { }
-                        }
-                    }
-
-                    if (hiddenIds.Count == 0 && others.Count > 0)
-                        return CommandResponse.Error(cmd.TaskId, "None of the other view elements could be hidden for isolation.").ToJson();
-
-                    if (useSectionBox)
-                    {
-                        using (var t = new Transaction(doc, "CLI Element Snapshot - Section Box"))
-                        {
-                            t.Start();
-                            t.ConfigureFailureHandling();
-
-                            oldBox = view3D!.GetSectionBox();
-                            wasActive = view3D.IsSectionBoxActive;
-
-                            view3D.SetSectionBox(appliedBounds);
-                            view3D.IsSectionBoxActive = true;
-
-                            t.Commit();
-                        }
-                    }
-                }
-
                 if (previousActiveView is null || !previousActiveView.Id.Equals(targetView.Id))
                 {
                     uiDoc.ActiveView = targetView;
                     switchedView = true;
                 }
 
-                using (var tExport = new Transaction(doc, "CLI Element Snapshot - Export"))
+                using (var group = new TransactionGroup(doc, "CLI Element Snapshot"))
                 {
-                    tExport.Start();
-                    tExport.ConfigureFailureHandling();
+                    group.Start();
 
-                    doc.Regenerate();
-
-                    var options = new ImageExportOptions
+                    try
                     {
-                        ExportRange = ExportRange.CurrentView,
-                        FilePath = outputPath,
-                        FitDirection = FitDirectionType.Horizontal,
-                        ImageResolution = dpi,
-                        HLRandWFViewsFileType = imageFileType,
-                        ShadowViewsFileType = imageFileType,
-                        ViewName = targetView.Name,
-                        ZoomType = ZoomFitType.FitToPage,
-                        Zoom = 100
-                    };
-                    options.PixelSize = resolution.Value;
+                        bool bulkOk = false;
+                        using (var t = new Transaction(doc, "CLI Element Snapshot - Isolate"))
+                        {
+                            t.Start();
+                            t.ConfigureFailureHandling();
 
-                    doc.ExportImage(options);
+                            try
+                            {
+                                if (others.Count > 0)
+                                    targetView.HideElements(others);
 
-                    tExport.Commit();
+                                if (useSectionBox)
+                                {
+                                    view3D!.SetSectionBox(appliedBounds);
+                                    view3D.IsSectionBoxActive = true;
+                                }
+
+                                t.Commit();
+                                bulkOk = true;
+                            }
+                            catch
+                            {
+                            }
+                        }
+
+                        if (!bulkOk)
+                        {
+                            int isolated = 0;
+                            foreach (var id in others)
+                            {
+                                using (var t = new Transaction(doc, "CLI Element Snapshot - Isolate One"))
+                                {
+                                    t.Start();
+                                    t.ConfigureFailureHandling();
+                                    try
+                                    {
+                                        targetView.HideElements(new[] { id });
+                                        t.Commit();
+                                        isolated++;
+                                    }
+                                    catch { }
+                                }
+                            }
+
+                            if (isolated == 0 && others.Count > 0)
+                                isolationError = "None of the other view elements could be hidden for isolation.";
+                            else if (useSectionBox)
+                            {
+                                using (var t = new Transaction(doc, "CLI Element Snapshot - Section Box"))
+                                {
+                                    t.Start();
+                                    t.ConfigureFailureHandling();
+
+                                    view3D!.SetSectionBox(appliedBounds);
+                                    view3D.IsSectionBoxActive = true;
+
+                                    t.Commit();
+                                }
+                            }
+                        }
+
+                        if (isolationError is null)
+                        {
+                            using (var tExport = new Transaction(doc, "CLI Element Snapshot - Export"))
+                            {
+                                tExport.Start();
+                                tExport.ConfigureFailureHandling();
+
+                                doc.Regenerate();
+
+                                var options = new ImageExportOptions
+                                {
+                                    ExportRange = ExportRange.CurrentView,
+                                    FilePath = outputPath,
+                                    FitDirection = FitDirectionType.Horizontal,
+                                    ImageResolution = dpi,
+                                    HLRandWFViewsFileType = imageFileType,
+                                    ShadowViewsFileType = imageFileType,
+                                    ViewName = targetView.Name,
+                                    ZoomType = ZoomFitType.FitToPage,
+                                    Zoom = 100
+                                };
+                                options.PixelSize = resolution.Value;
+
+                                doc.ExportImage(options);
+
+                                tExport.Commit();
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        group.RollBack();
+                    }
                 }
             }
             catch (Exception ex)
@@ -255,62 +261,12 @@ namespace RevitCliBridge.Handlers.Views
             }
             finally
             {
-                try
-                {
-                    if (hiddenIds.Count > 0)
-                    {
-                        bool restored = false;
-                        using (var t = new Transaction(doc, "CLI Element Snapshot - Restore"))
-                        {
-                            t.Start();
-                            t.ConfigureFailureHandling();
-                            try
-                            {
-                                targetView.UnhideElements(hiddenIds);
-                                t.Commit();
-                                restored = true;
-                            }
-                            catch { }
-                        }
-
-                        if (!restored)
-                        {
-                            foreach (var id in hiddenIds)
-                            {
-                                using (var t = new Transaction(doc, "CLI Element Snapshot - Restore One"))
-                                {
-                                    t.Start();
-                                    t.ConfigureFailureHandling();
-                                    try
-                                    {
-                                        targetView.UnhideElements(new[] { id });
-                                        t.Commit();
-                                    }
-                                    catch { }
-                                }
-                            }
-                        }
-                    }
-
-                    if (useSectionBox && oldBox is not null)
-                    {
-                        using (var t = new Transaction(doc, "CLI Element Snapshot - Restore Box"))
-                        {
-                            t.Start();
-                            t.ConfigureFailureHandling();
-
-                            view3D!.SetSectionBox(oldBox);
-                            view3D.IsSectionBoxActive = wasActive;
-
-                            t.Commit();
-                        }
-                    }
-                }
-                catch { }
-
                 if (switchedView && previousActiveView is not null)
                     uiDoc.ActiveView = previousActiveView;
             }
+
+            if (isolationError is not null)
+                return CommandResponse.Error(cmd.TaskId, isolationError).ToJson();
 
             if (exportError is not null)
                 return CommandResponse.Error(cmd.TaskId, exportError).ToJson();

@@ -212,6 +212,13 @@ releases before v1.12.0 live on the
   `file_type`, and the snapshot's default `.jpeg` name, wrote `.jpg` or
   `.tif` and answered exit 4. Both handlers now hand Revit the path it
   writes and report that path in `output_path`.
+- `export_element_snapshot` leaves nothing on the undo stack. It hid the
+  other elements of the view and restored them in committed transactions,
+  so one `undo` after a snapshot re-hid them for good, and the next
+  `create_spot_elevation` on one of them answered "not visible in view"
+  until the document was reopened. The hide, the section box and the
+  export now run inside one transaction group that is rolled back, so
+  `undo` reaches only the caller's own changes.
 
 ### Configuration
 
