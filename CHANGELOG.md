@@ -202,6 +202,16 @@ releases before v1.12.0 live on the
   caller omits it (`.jpg` and `.jpeg` both mean jpeg, `.tif` and
   `.tiff` mean tiff), an extension with no mapping refuses with the
   declared set named, and `shadow_file_type` follows the derived type.
+- `export_view` and `export_element_snapshot` refuse a `file_type`
+  that contradicts the `output_path` extension before Revit runs:
+  `Parameter 'output_path' must end in .png for file_type png. Got
+  '<path>'.` Revit wrote the image under the declared type's extension,
+  so the requested path stayed empty, a sibling file appeared, and the
+  written check could only report that no file was written. The same
+  rename stranded a correct call: a `.jpeg` or `.tiff` path with no
+  `file_type`, and the snapshot's default `.jpeg` name, wrote `.jpg` or
+  `.tif` and answered exit 4. Both handlers now hand Revit the path it
+  writes and report that path in `output_path`.
 - `export_element_snapshot` leaves nothing on the undo stack. It hid the
   other elements of the view and restored them in committed transactions,
   so one `undo` after a snapshot re-hid them for good, and the next

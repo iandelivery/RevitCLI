@@ -30,6 +30,51 @@ namespace RevitCliBridge.Tests
             Assert.Null(OutputFile.DeriveFileType(path));
         }
 
+        [Theory]
+        [InlineData("C:\\out\\view.png", "png")]
+        [InlineData("C:\\out\\view.jpeg", "jpeg")]
+        [InlineData("C:\\out\\VIEW.JPG", "jpeg")]
+        [InlineData("C:\\out\\x2noext", "png")]
+        public void TypeMismatchError_IsNullWhenTheDeclaredTypeAgreesOrThePathHasNoExtension(string path, string fileType)
+        {
+            Assert.Null(OutputFile.TypeMismatchError(path, fileType));
+        }
+
+        [Fact]
+        public void TypeMismatchError_NamesTheRequiredExtensionAndTheDeclaredType()
+        {
+            var message = OutputFile.TypeMismatchError("C:\\out\\a2.jpg", "png");
+            Assert.Contains("Parameter 'output_path' must end in .png for file_type png.", message);
+            Assert.Contains("a2.jpg", message);
+        }
+
+        [Fact]
+        public void TypeMismatchError_ListsEveryExtensionOfTheDeclaredType()
+        {
+            var message = OutputFile.TypeMismatchError("C:\\out\\a3.png", "jpeg");
+            Assert.Contains("must end in .jpg or .jpeg for file_type jpeg.", message);
+        }
+
+        [Fact]
+        public void TypeMismatchError_RefusesAnExtensionThatMapsToNoFileType()
+        {
+            var message = OutputFile.TypeMismatchError("C:\\out\\view.gif", "png");
+            Assert.Contains("must end in .png for file_type png.", message);
+            Assert.Contains("view.gif", message);
+        }
+
+        [Theory]
+        [InlineData("C:\\out\\a.jpeg", "jpeg", "C:\\out\\a.jpg")]
+        [InlineData("C:\\out\\a.tiff", "tiff", "C:\\out\\a.tif")]
+        [InlineData("C:\\out\\x2noext", "png", "C:\\out\\x2noext.png")]
+        [InlineData("C:\\out\\a.jpg", "jpeg", "C:\\out\\a.jpg")]
+        [InlineData("C:\\out\\A.JPG", "jpeg", "C:\\out\\A.JPG")]
+        [InlineData("C:\\out\\a.png", "png", "C:\\out\\a.png")]
+        public void CanonicalPath_NamesTheFileAsRevitWritesIt(string path, string fileType, string expected)
+        {
+            Assert.Equal(expected, OutputFile.CanonicalPath(path, fileType));
+        }
+
         [Fact]
         public void NoMappingError_NamesThePath_AndTheDeclaredSet()
         {
