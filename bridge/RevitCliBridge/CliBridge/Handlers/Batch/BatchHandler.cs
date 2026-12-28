@@ -6,6 +6,7 @@ using Autodesk.Revit.UI;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.HandlerSupport;
 using RevitCliBridge.Tasks;
 
 namespace RevitCliBridge.Handlers.Batch
@@ -127,19 +128,7 @@ namespace RevitCliBridge.Handlers.Batch
                     {
                         tg.RollBack();
 
-                        return CommandResponse.Error(cmd.TaskId,
-                            $"Operation {i} ('{op.Command}') failed. Transaction group '{name}' rolled back. " +
-                            $"All {i} previously committed operations have been undone.",
-                            JsonConvert.SerializeObject(new
-                            {
-                                name,
-                                rollback = true,
-                                failed_at_index = i,
-                                failed_command = op.Command,
-                                failed_message = message,
-                                rolled_back_count = i,
-                                results
-                            })).ToJson();
+                        return BatchEnvelope.RolledBack(cmd.TaskId, name, i, op.Command, resultToken, results).ToJson();
                     }
                 }
 
