@@ -173,12 +173,6 @@ namespace RevitCliBridge.Tasks
         public static bool SkipPending(TaskInfo? task, string errorJson) =>
             EndAsTimeout(task, errorJson, TaskOutcome.NotStarted);
 
-        /// <summary>
-        /// Ends the task as Timeout with the first outcome in
-        /// <paramref name="outcomes"/> the transition table admits under the
-        /// task lock, then stamps, caches and completes. Returns false when
-        /// the task is null or the table refuses every pair.
-        /// </summary>
         private static bool EndAsTimeout(TaskInfo? task, string errorJson, params TaskOutcome[] outcomes)
         {
             if (task is null) return false;

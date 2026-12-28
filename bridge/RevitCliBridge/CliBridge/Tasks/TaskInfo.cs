@@ -83,8 +83,8 @@ namespace RevitCliBridge.Tasks
         /// in <paramref name="outcomes"/> that
         /// <see cref="TaskStateMachine.CanTransition"/> admits from the
         /// status held under the lock, so a task that starts after the
-        /// caller decided to end it still ends. Returns the outcome
-        /// applied, or null when the table refuses every pair.
+        /// deadline fired still ends. Returns the outcome applied, or null
+        /// when the table refuses every pair.
         /// </summary>
         public TaskOutcome? TrySetTimeout(string eventName, object payload, params TaskOutcome[] outcomes)
         {
