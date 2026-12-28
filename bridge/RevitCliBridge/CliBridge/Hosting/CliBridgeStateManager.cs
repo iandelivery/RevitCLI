@@ -225,10 +225,10 @@ namespace RevitCliBridge.Hosting
                 _dialogGate = new DialogGate(DialogLadder.Active);
                 _dialogGate.HoldOpened = (taskId, dialogId, message, hold) =>
                 {
-                    TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(taskId));
                     _hostMonitor?.SetHold(true);
-                    _decisions?.Raise(DecisionKind.Dialog, taskId, null, DecisionGate.HoldQuestion(dialogId, message),
+                    var raised = _decisions?.Raise(DecisionKind.Dialog, taskId, null, DecisionGate.HoldQuestion(dialogId, message),
                         DecisionGate.HoldOptions, hold, FingerprintOfRunning(taskId), window: true, answered: _decisions.ApplyAnswer);
+                    TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(taskId), raised?.Record);
                 };
                 _dialogGate.HoldClosed = (taskId, code) =>
                 {

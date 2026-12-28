@@ -73,22 +73,27 @@ session left open is also written as `lost`.
 
 **SSE mode**: With `Accept: text/event-stream`, `POST /api/execute` answers
 200 and streams an `accepted` frame, `progress` frames, a `heartbeat`
-frame every 15 s, a `waiting` frame with `status: "waiting_for_user"` when
-the task parks on a person, and one terminal `completed` or `failed` frame.
+frame every 15 s, a `waiting` frame when the task parks on a person, and
+one terminal `completed` or `failed` frame.
 `accepted` is `{"task_id", "status": "pending", "command", "queue_position"}`,
 where `queue_position` is how many tasks are ahead: the running one plus
-every other pending one. Every `heartbeat` carries `active_task`, the
-`host` state of `GET /api/host` and the oldest pending `decision`, so a
-queued caller reads what it waits behind and whether a person is needed
-without another request. The terminal frame is
+every other pending one. `waiting` is
+`{"event": "waiting", "task_id", "status": "waiting_for_user", "decision"}`,
+where `decision` is the decision the task waits for in the summary form
+under [Decisions](#decisions--what-a-person-owes). Every `heartbeat`
+carries `active_task`, the `host` state of `GET /api/host` and the oldest
+pending `decision` as the same summary with its task and clock, so a
+parked or queued caller reads what it waits behind and whether a person
+is needed without another request. The terminal frame is
 `{"task_id", "status", "result"}`, with `status: "timeout"` when the task
 timed out. The bridge keeps the stream open after that frame. The Go client
-closes it at the first terminal frame. A request the bridge refuses before
-any task exists, an unwritable ledger arrival line included, never starts
-the stream: it answers 200 `application/json` with the error body and no
-frames. Once the stream has started, the task's own watcher is the only
-deadline on this path: a client that goes away ends the request, not the
-task, which keeps running under its budget and ends on its own.
+closes it at the first terminal frame, and writes each `waiting` decision
+to stdout as one JSON document before the result. A request the bridge
+refuses before any task exists, an unwritable ledger arrival line included,
+never starts the stream: it answers 200 `application/json` with the error
+body and no frames. Once the stream has started, the task's own watcher is
+the only deadline on this path: a client that goes away ends the request,
+not the task, which keeps running under its budget and ends on its own.
 
 ## Command Versioning
 
@@ -491,6 +496,33 @@ close is refused while the decision is pending, and the window closes by
 itself once the decision is answered or expires. While a task is parked,
 the closing guard refuses closing its document, so a hold cannot lose it.
 
+**Named on the wire while a person is waited for.** The parked task's
+`waiting` frame and the `decision` of every heartbeat and of a keyed
+`GET /api/health` carry the decision without its state and its token:
+
+```json
+{
+  "decision_id": "d_3f9c1d2e5b7a4c6d8e0f1a2b3c4d5e6f",
+  "kind": "destructive",
+  "question": "Command 'doc_close' will close 2 other open documents: 'Level 1.rvt' (modified; its unsaved changes will be discarded), 'Site.rvt'. Allow it?",
+  "options": [
+    { "id": "allow_once", "label": "Allow once", "destructive": true },
+    { "id": "allow_for_task", "label": "Allow for this task", "destructive": true },
+    { "id": "decline", "label": "Decline", "destructive": false }
+  ],
+  "created_at": "2026-12-28T10:00:00.0000000+08:00",
+  "expires_at": "2026-12-28T10:05:00.0000000+08:00",
+  "ttl_seconds": 300
+}
+```
+
+`ttl_seconds` is `expires_at` minus `created_at`, stated so no reader
+derives it. The heartbeat and the health read add `task_id`,
+`elapsed_seconds` and `remaining_seconds`: whole seconds on the bridge's
+clock, never below zero, because the bridge's clock decides the expiry.
+A decision that is answered or expires leaves the next heartbeat's
+`decision` null.
+
 **Answered.** `POST /api/decisions/{id}/decide`:
 
 ```json
@@ -578,8 +610,8 @@ a decision whose last journal line is `raised` or `token_burned` gets a
 `cancelled` line when the bridge starts again.
 
 A `GET /api/health` that presents the API key carries `pending_decisions`
-and the oldest pending `decision` (`decision_id`, `kind`, `task_id`,
-`expires_at`), and so does every heartbeat; the public answer carries neither
+and the oldest pending `decision` in the summary form above with its task
+and clock, and so does every heartbeat; the public answer carries neither
 the count nor the id. Every event is a `decision_raised`, `decision_decide`,
 `decision_applied` or `destructive_gate` log line.
 

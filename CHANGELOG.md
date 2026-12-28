@@ -187,6 +187,24 @@ releases before v1.12.0 live on the
   that releases the parked task, so a remote `revit-cli decide` left the
   window on screen, on top of Revit with a frozen countdown, for as long
   as the handler ran.
+- **The `waiting` event and every heartbeat name the decision.** The
+  `waiting` SSE event of a task that parks on a person carried only the
+  task id and its status, and the heartbeat's `decision` named the id,
+  the kind, the task and the expiry. Both now carry the decision's public
+  summary: `decision_id`, `kind`, `question`, `options`, `created_at`,
+  `expires_at` and `ttl_seconds`, and no token. The health read and every
+  heartbeat add `task_id`, `elapsed_seconds` and `remaining_seconds`,
+  whole seconds on the bridge's clock and never below zero. A dialog hold
+  and a destructive command both go through the same park.
+- **The blocking path prints the decision a person owes.** On the
+  `waiting` event the client writes one JSON document to stdout,
+  `{"event": "waiting", "task_id", "status": "waiting_for_user",
+  "decision": {...}}`, so stdout is a stream of documents in order: each
+  decision, then the result. A client that attached mid-park prints the
+  first heartbeat's decision the same way, once per decision id. While a
+  heartbeat carries a decision, stderr shows `waiting for a person: 240 s
+  left of 300 s`, overwritten each beat and ended by the first beat
+  without one.
 
 ### The agent contract in the client
 

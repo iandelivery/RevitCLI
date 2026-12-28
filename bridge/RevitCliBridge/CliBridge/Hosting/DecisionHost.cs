@@ -77,10 +77,11 @@ namespace RevitCliBridge.Hosting
 
         /// <summary>
         /// The gate of a destructive command, on the UI thread: raises the
-        /// decision, parks the task on a person, waits in a dispatcher
-        /// frame for the answer or the configured time to live, and resumes
-        /// the task. A grant that covers the task and the document lets the
-        /// command through without a decision. A batch routes its
+        /// decision, parks the task on a person with the decision on its
+        /// waiting event, waits in a dispatcher frame for the answer or the
+        /// configured time to live, and resumes the task. A grant that
+        /// covers the task and the document lets the command through
+        /// without a decision. A batch routes its
         /// sub-commands under synthetic task ids the registry does not
         /// know, so the decision is bound to the running root task, and a
         /// grant given for it covers the whole batch. The question names
@@ -96,11 +97,16 @@ namespace RevitCliBridge.Hosting
             var ttl = TimeSpan.FromSeconds(CliBridgeConfigLoader.Config.DecisionTtlSeconds);
             var language = UiLanguage.Index(UiLanguage.Current);
             var question = DecisionGate.Question(command, documentTitle, documentsToClose);
+            DecisionRecord? parked = null;
             var (verdict, record) = DecisionGate.Authorize(Registry, root, fingerprint, question, ttl, language,
                 id => DecisionWait.Run(Registry, id, ttl),
-                () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(root)),
+                () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(root), parked),
                 () => TaskRegistry.ResumeWaiting(root),
-                raised => Announce(raised, true, DecisionGate.GrantOf, ApplyAnswer));
+                raised =>
+                {
+                    parked = raised;
+                    Announce(raised, true, DecisionGate.GrantOf, ApplyAnswer);
+                });
             if (record is not null && _windows.TryGetValue(record.DecisionId, out var window)) window.ForceClose();
             CliLogger.Info("destructive_gate",
                 ("task_id", root), ("command", command), ("verdict", verdict.ToString().ToLowerInvariant()),

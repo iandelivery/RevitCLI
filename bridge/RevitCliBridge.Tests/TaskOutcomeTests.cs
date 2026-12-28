@@ -1,5 +1,9 @@
+using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RevitCliBridge.Decisions;
 using RevitCliBridge.Tasks;
 using Xunit;
 
@@ -15,16 +19,50 @@ namespace RevitCliBridge.Tests
             var task = NewTask();
             TaskStateMachine.SetRunning(task);
             string? last = null;
-            task.OnSseEvent += (name, _) => last = name;
+            string? json = null;
+            task.OnSseEvent += (name, data) => { last = name; json = data; };
 
-            Assert.True(TaskStateMachine.SetWaitingForUser(task));
+            Assert.True(TaskStateMachine.SetWaitingForUser(task, null));
 
             Assert.Equal(CliTaskStatus.WaitingForUser, task.Status);
             Assert.Null(task.Outcome);
             Assert.Equal("waiting", last);
+            Assert.Equal(JTokenType.Null, JObject.Parse(json!)["decision"]!.Type);
 
             Assert.True(TaskStateMachine.SetRunning(task));
             Assert.Equal(CliTaskStatus.Running, task.Status);
+        }
+
+        [Fact]
+        public void SetWaitingForUser_BroadcastsTheDecisionWithItsPublicFieldsAndNothingElse()
+        {
+            var task = NewTask();
+            TaskStateMachine.SetRunning(task);
+            var created = new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
+            var ttl = TimeSpan.FromSeconds(300);
+            var (record, _) = new DecisionRegistry(() => created).Raise(DecisionKind.Destructive, task.TaskId, null,
+                "Overwrite?", DecisionGate.DestructiveOptions(0), ttl, null);
+            string? json = null;
+            task.OnSseEvent += (name, data) => { if (name == "waiting") json = data; };
+
+            Assert.True(TaskStateMachine.SetWaitingForUser(task, record));
+
+            var payload = JObject.Parse(json!);
+            Assert.Equal("waiting", (string)payload["event"]!);
+            Assert.Equal("task-1", (string)payload["task_id"]!);
+            Assert.Equal("waiting_for_user", (string)payload["status"]!);
+            var decision = (JObject)payload["decision"]!;
+            Assert.Equal(new[] { "decision_id", "kind", "question", "options", "created_at", "expires_at", "ttl_seconds" },
+                decision.Properties().Select(property => property.Name));
+            Assert.Equal(record.DecisionId, (string)decision["decision_id"]!);
+            Assert.Equal("destructive", (string)decision["kind"]!);
+            Assert.Equal("Overwrite?", (string)decision["question"]!);
+            Assert.Equal(new[] { DecisionGate.AllowOnce, DecisionGate.AllowForTask, DecisionGate.Decline },
+                decision["options"]!.Select(option => (string)option["id"]!));
+            Assert.Equal(new[] { true, true, false }, decision["options"]!.Select(option => (bool)option["destructive"]!));
+            Assert.Equal(created, (DateTimeOffset)decision["created_at"]!);
+            Assert.Equal(created.Add(ttl), (DateTimeOffset)decision["expires_at"]!);
+            Assert.Equal(300, (int)decision["ttl_seconds"]!);
         }
 
         [Fact]
@@ -32,7 +70,7 @@ namespace RevitCliBridge.Tests
         {
             var task = NewTask();
             TaskStateMachine.SetRunning(task);
-            TaskStateMachine.SetWaitingForUser(task);
+            TaskStateMachine.SetWaitingForUser(task, null);
 
             TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
 
@@ -97,7 +135,7 @@ namespace RevitCliBridge.Tests
         {
             var task = NewTask();
             if (open != CliTaskStatus.Pending) TaskStateMachine.SetRunning(task);
-            if (open == CliTaskStatus.WaitingForUser) TaskStateMachine.SetWaitingForUser(task);
+            if (open == CliTaskStatus.WaitingForUser) TaskStateMachine.SetWaitingForUser(task, null);
             string? last = null;
             task.OnSseEvent += (name, _) => last = name;
 

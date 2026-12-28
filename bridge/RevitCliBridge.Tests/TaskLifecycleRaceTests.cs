@@ -187,7 +187,7 @@ namespace RevitCliBridge.Tests
         public void SetWaitingForUser_And_SetTimeout_FromTwoThreads_TheTaskWaitsOrTimesOut_NeverBoth()
         {
             var (torn, closestNs, samples) = Race(
-                t => { TaskStateMachine.SetRunning(t); TaskStateMachine.SetWaitingForUser(t); },
+                t => { TaskStateMachine.SetRunning(t); TaskStateMachine.SetWaitingForUser(t, null); },
                 t => TaskStateMachine.SetTimeout(t, TimeoutJson),
                 consistent: (task, wire) => task.Status switch
                 {

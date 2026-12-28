@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -249,5 +251,119 @@ func TestExecute_NamesTheCharset(t *testing.T) {
 
 	if got := <-contentTypes; got != "application/json; charset=utf-8" {
 		t.Fatalf("Content-Type = %q, want the utf-8 charset named", got)
+	}
+}
+
+const decisionSummary = `"decision_id":"d1","kind":"destructive","question":"Command 'delete_element' can destroy or overwrite work. Allow it?","options":[{"id":"allow_once","label":"Allow once","destructive":true},{"id":"decline","label":"Decline","destructive":false}],"created_at":"2026-12-28T10:00:00.0000000+08:00","expires_at":"2026-12-28T10:05:00.0000000+08:00","ttl_seconds":300`
+
+func sseStream(frames ...[2]string) string {
+	var stream strings.Builder
+	for _, frame := range frames {
+		fmt.Fprintf(&stream, "event: %s\ndata: %s\n\n", frame[0], frame[1])
+	}
+	return stream.String()
+}
+
+func heartbeat(elapsed, remaining int) [2]string {
+	return [2]string{"heartbeat", fmt.Sprintf(`{"active_task":"t1","pending_decisions":1,"decision":{%s,"task_id":"t1","elapsed_seconds":%d,"remaining_seconds":%d}}`, decisionSummary, elapsed, remaining)}
+}
+
+var completedFrame = [2]string{"completed", `{"task_id":"t1","status":"completed","result":{"status":"success","deleted":[1]}}`}
+
+func readStream(t *testing.T, stream string) (int, string, string) {
+	t.Helper()
+	c := NewSseClient("http://127.0.0.1:1")
+	var code int
+	var stdout, stderr string
+	stderr = captureStderr(t, func() {
+		stdout = captureStdout(t, func() {
+			code, _ = c.readSSEStream(context.Background(), "delete_element", strings.NewReader(stream))
+		})
+	})
+	return code, stdout, stderr
+}
+
+func documents(t *testing.T, stdout string) []map[string]interface{} {
+	t.Helper()
+	decoder := json.NewDecoder(strings.NewReader(stdout))
+	var docs []map[string]interface{}
+	for {
+		var doc map[string]interface{}
+		err := decoder.Decode(&doc)
+		if err == io.EOF {
+			return docs
+		}
+		if err != nil {
+			t.Fatalf("stdout is not a stream of JSON documents: %v\n%s", err, stdout)
+		}
+		docs = append(docs, doc)
+	}
+}
+
+func assertWaitingDocument(t *testing.T, doc map[string]interface{}) {
+	t.Helper()
+	if doc["event"] != "waiting" || doc["task_id"] != "t1" || doc["status"] != "waiting_for_user" {
+		t.Fatalf("first document is not the waiting document: %v", doc)
+	}
+	decision := doc["decision"].(map[string]interface{})
+	if decision["decision_id"] != "d1" || decision["ttl_seconds"] != float64(300) || decision["question"] != "Command 'delete_element' can destroy or overwrite work. Allow it?" {
+		t.Fatalf("decision summary = %v", decision)
+	}
+	options := decision["options"].([]interface{})
+	if len(options) != 2 || options[1].(map[string]interface{})["id"] != "decline" || options[1].(map[string]interface{})["destructive"] != false {
+		t.Fatalf("options = %v", options)
+	}
+}
+
+func TestReadSSEStream_WaitingThenCountdown_PrintsTwoDocumentsAndEndsTheLine(t *testing.T) {
+	stream := sseStream(
+		[2]string{"waiting", `{"event":"waiting","task_id":"t1","status":"waiting_for_user","decision":{` + decisionSummary + `}}`},
+		heartbeat(60, 240),
+		heartbeat(75, 225),
+		[2]string{"heartbeat", `{"active_task":"t1","pending_decisions":0,"decision":null}`},
+		completedFrame,
+	)
+
+	code, stdout, stderr := readStream(t, stream)
+
+	if code != ExitSuccess {
+		t.Fatalf("exit code = %d, want %d", code, ExitSuccess)
+	}
+	docs := documents(t, stdout)
+	if len(docs) != 2 {
+		t.Fatalf("stdout carries %d JSON documents, want 2:\n%s", len(docs), stdout)
+	}
+	assertWaitingDocument(t, docs[0])
+	if docs[1]["status"] != "success" || docs[1]["deleted"] == nil {
+		t.Fatalf("second document is not the result: %v", docs[1])
+	}
+	want := "\rwaiting for a person: 240 s left of 300 s\rwaiting for a person: 225 s left of 300 s\n"
+	if stderr != want {
+		t.Fatalf("stderr = %q, want %q", stderr, want)
+	}
+}
+
+func TestReadSSEStream_AttachedMidPark_PrintsTheHeartbeatDecisionOncePerDecision(t *testing.T) {
+	stream := sseStream(heartbeat(60, 240), heartbeat(75, 225), completedFrame)
+
+	code, stdout, stderr := readStream(t, stream)
+
+	if code != ExitSuccess {
+		t.Fatalf("exit code = %d, want %d", code, ExitSuccess)
+	}
+	docs := documents(t, stdout)
+	if len(docs) != 2 {
+		t.Fatalf("stdout carries %d JSON documents, want 2:\n%s", len(docs), stdout)
+	}
+	assertWaitingDocument(t, docs[0])
+	if decision := docs[0]["decision"].(map[string]interface{}); decision["remaining_seconds"] != float64(240) {
+		t.Fatalf("the mid-park document carries a later beat than the first: %v", decision)
+	}
+	if docs[1]["status"] != "success" {
+		t.Fatalf("second document is not the result: %v", docs[1])
+	}
+	want := "\rwaiting for a person: 240 s left of 300 s\rwaiting for a person: 225 s left of 300 s"
+	if stderr != want {
+		t.Fatalf("stderr = %q, want %q", stderr, want)
 	}
 }

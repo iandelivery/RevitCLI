@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Decisions;
@@ -99,6 +100,28 @@ namespace RevitCliBridge.Tests
             Assert.Equal("Overwrite?", payload["question"]);
             Assert.Equal(2, ((JArray)payload["options"]!).Count);
             Assert.DoesNotContain("secret-hash", DecisionHttp.PublicJson(Record()));
+        }
+
+        [Fact]
+        public void SummaryAt_CarriesTheSummary_TheTask_AndWholeSecondsElapsedAndLeft_NeverBelowZero()
+        {
+            var record = Record();
+            record.TaskId = "t1";
+
+            var midway = DecisionHttp.SummaryAt(record, record.CreatedAt.AddSeconds(60.9));
+            var early = DecisionHttp.SummaryAt(record, record.CreatedAt.AddSeconds(-30));
+            var late = DecisionHttp.SummaryAt(record, record.ExpiresAt.AddSeconds(30));
+
+            Assert.Equal(new[] { "decision_id", "kind", "question", "options", "created_at", "expires_at", "ttl_seconds", "task_id", "elapsed_seconds", "remaining_seconds" },
+                midway.Properties().Select(property => property.Name));
+            Assert.Equal("t1", (string)midway["task_id"]!);
+            Assert.Equal(300, (int)midway["ttl_seconds"]!);
+            Assert.Equal(60, (int)midway["elapsed_seconds"]!);
+            Assert.Equal(239, (int)midway["remaining_seconds"]!);
+            Assert.Equal(0, (int)early["elapsed_seconds"]!);
+            Assert.Equal(330, (int)early["remaining_seconds"]!);
+            Assert.Equal(330, (int)late["elapsed_seconds"]!);
+            Assert.Equal(0, (int)late["remaining_seconds"]!);
         }
 
         [Fact]

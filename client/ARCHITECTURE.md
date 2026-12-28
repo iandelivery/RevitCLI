@@ -138,9 +138,10 @@ type CliCommand interface {
 |-------|--------|
 | `accepted` | Capture `task_id` for fallback polling |
 | `progress` | Display progress bar (pct + message) |
+| `waiting` | Print the decision document to stdout as JSON, once per decision id |
 | `completed` | Print result, return exit code 0 |
 | `failed` | Print error, return exit code 1 |
-| `heartbeat` | Reset timeout (no-op) |
+| `heartbeat` | With a pending `decision`: print it to stdout once per decision id (mid-park attach) and the countdown to stderr; without one, end the countdown line |
 
 **SSE Spec Compliance**:
 - Comment lines (`:` prefix) are ignored

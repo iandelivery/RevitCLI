@@ -122,8 +122,12 @@ All command executions use Server-Sent Events for live progress updates:
 
 - `event: accepted` — task queued
 - `event: progress` — real-time progress percentage
+- `event: waiting` — the task parked on a person for a decision; the client prints one JSON document on stdout, `{"event": "waiting", "task_id", "status": "waiting_for_user", "decision": {...}}`, where `decision` carries `decision_id`, `kind`, `question`, `options` (`id`, `label`, `destructive`), `created_at`, `expires_at` and `ttl_seconds`
+- `event: heartbeat` — every 15 s; while it carries a pending `decision` (the same summary with `elapsed_seconds` and `remaining_seconds`), the client prints `waiting for a person: <remaining> s left of <ttl> s` on stderr, overwriting the line each beat, and ends it with a newline on the first beat without one. A client that attached mid-park prints the first heartbeat's decision to stdout in the `waiting` document's shape, once per decision id
 - `event: completed` — final result
 - `event: failed` — error result
+
+stdout is therefore a stream of JSON documents in order: zero or more `waiting` documents, then the result. Forward a `waiting` document's `decision` to the person and answer it with `revit-cli decide` from a second process; the blocking call continues when the bridge records the answer. Progress, `task_id` and the countdown stay on stderr, so `2>$null` keeps stdout parseable.
 
 Falls back to HTTP polling (`GET /api/task/{id}`, exposed as `revit-cli.exe task -ti <id> --wait <seconds>`) if SSE is unavailable. `--wait` holds the request on the HTTP thread until the task's next outcome or the wait ends, so one call replaces a poll loop.
 

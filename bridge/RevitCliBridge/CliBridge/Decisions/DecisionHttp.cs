@@ -115,8 +115,9 @@ namespace RevitCliBridge.Decisions
 
     /// <summary>
     /// The HTTP side of a decision, apart from the socket: the status and
-    /// the error code of every outcome, the record as the client reads it,
-    /// and the parsing of a decide body.
+    /// the error code of every outcome, the record as the client reads it
+    /// and as a stream names it while a person is waited for, and the
+    /// parsing of a decide body.
     /// </summary>
     public static class DecisionHttp
     {
@@ -181,6 +182,36 @@ namespace RevitCliBridge.Decisions
         /// The JSON of <see cref="PublicPayload"/>, compact.
         /// </summary>
         public static string PublicJson(DecisionRecord record) => PublicPayload(record).ToString(Formatting.None);
+
+        /// <summary>
+        /// The decision as a stream names it while a person is waited for:
+        /// the id, the kind, the question, the options, the two ends of its
+        /// time to live and that time in seconds. No state and no token.
+        /// </summary>
+        public static JObject Summary(DecisionRecord record) => new()
+        {
+            ["decision_id"] = record.DecisionId,
+            ["kind"] = record.Kind.ToWire(),
+            ["question"] = record.Question,
+            ["options"] = JArray.FromObject(record.Options),
+            ["created_at"] = record.CreatedAt.ToString("o"),
+            ["expires_at"] = record.ExpiresAt.ToString("o"),
+            ["ttl_seconds"] = (int)(record.ExpiresAt - record.CreatedAt).TotalSeconds
+        };
+
+        /// <summary>
+        /// <see cref="Summary"/> with the task and the whole seconds elapsed
+        /// and left at <paramref name="now"/>, neither below zero, so a
+        /// reader never derives the countdown from its own clock.
+        /// </summary>
+        public static JObject SummaryAt(DecisionRecord record, DateTimeOffset now)
+        {
+            var summary = Summary(record);
+            summary["task_id"] = record.TaskId;
+            summary["elapsed_seconds"] = Math.Max(0, (int)(now - record.CreatedAt).TotalSeconds);
+            summary["remaining_seconds"] = Math.Max(0, (int)(record.ExpiresAt - now).TotalSeconds);
+            return summary;
+        }
 
         /// <summary>
         /// Parses a decide body. A text that is not a JSON object or whose

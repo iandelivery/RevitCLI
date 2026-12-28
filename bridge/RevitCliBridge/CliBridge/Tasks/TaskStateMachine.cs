@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using RevitCliBridge.Abstractions;
+using RevitCliBridge.Decisions;
 
 namespace RevitCliBridge.Tasks
 {
@@ -71,16 +72,18 @@ namespace RevitCliBridge.Tasks
         }
 
         /// <summary>
-        /// Park a running or pending task on a person and broadcast a
-        /// "waiting" event with status waiting_for_user. The deadline never
-        /// ends a task in this status. Returns false when the task is null
-        /// or the transition was refused.
+        /// Park a running or pending task on a person for
+        /// <paramref name="decision"/> and broadcast a "waiting" event with
+        /// status waiting_for_user and the decision's public summary, or
+        /// null when the bridge raised none. The deadline never ends a task
+        /// in this status. Returns false when the task is null or the
+        /// transition was refused.
         /// </summary>
-        public static bool SetWaitingForUser(TaskInfo? task)
+        public static bool SetWaitingForUser(TaskInfo? task, DecisionRecord? decision)
         {
             if (task is null) return false;
             return task.TrySetStatus(CliTaskStatus.WaitingForUser, "waiting",
-                new { task_id = task.TaskId, status = "waiting_for_user" });
+                new { @event = "waiting", task_id = task.TaskId, status = "waiting_for_user", decision = decision is null ? null : DecisionHttp.Summary(decision) });
         }
 
         /// <summary>

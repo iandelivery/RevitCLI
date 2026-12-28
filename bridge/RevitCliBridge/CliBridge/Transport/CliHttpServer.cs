@@ -649,19 +649,13 @@ namespace RevitCliBridge.Transport
         /// <summary>
         /// The pending decision a keyed health read or a heartbeat payload
         /// names, or null when nobody is needed: the oldest pending
-        /// decision's id, kind, task and expiry.
+        /// decision's public summary with its task, and the seconds elapsed
+        /// and left on the bridge's clock.
         /// </summary>
         internal static object? DecisionSummary()
         {
-            var registry = LiveRegistry();
-            var first = registry?.FirstPending();
-            return first is null ? null : new
-            {
-                decision_id = first.DecisionId,
-                kind = first.Kind.ToWire(),
-                task_id = first.TaskId,
-                expires_at = first.ExpiresAt.ToString("o")
-            };
+            var first = LiveRegistry()?.FirstPending();
+            return first is null ? null : DecisionHttp.SummaryAt(first, DateTimeOffset.UtcNow);
         }
 
         /// <summary>
