@@ -79,6 +79,26 @@ namespace RevitCliBridge.Tasks
         }
 
         /// <summary>
+        /// Ends the task as Timeout under one lock with the first outcome
+        /// in <paramref name="outcomes"/> that
+        /// <see cref="TaskStateMachine.CanTransition"/> admits from the
+        /// status held under the lock, so a task that starts after the
+        /// deadline fired still ends. Returns the outcome applied, or null
+        /// when the table refuses every pair.
+        /// </summary>
+        public TaskOutcome? TrySetTimeout(string eventName, object payload, params TaskOutcome[] outcomes)
+        {
+            lock (_lock)
+            {
+                foreach (var outcome in outcomes)
+                {
+                    if (TrySetStatus(CliTaskStatus.Timeout, eventName, payload, outcome)) return outcome;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>
         /// The ledger this task's transitions are written to. Null for a
         /// task built outside the registry, which then records nothing.
         /// </summary>
@@ -218,6 +238,12 @@ namespace RevitCliBridge.Tasks
         [JsonIgnore]
         public TaskCompletionSource<bool> DeadlineCancel { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>
+        /// Runs when a deadline fires, before the task lock is taken. Tests
+        /// use it to start the task in that window.
+        /// </summary>
+        internal Action? BeforeTimeoutAttempt { get; set; }
 
         /// <summary>
         /// Arms the task-owned deadline for this task. When <paramref name="budget"/>

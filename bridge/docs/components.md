@@ -54,6 +54,14 @@ are ignored, so a timed-out task cannot flip back to completed.
 `CleanupOldTasks()` runs after each command loop; completed tasks are kept for
 `task_retention_seconds` (default 900), failed and timed-out tasks for one hour.
 
+**Timeout outcome**: the deadline ends a task with the pair the transition
+table admits for the status it finds under the task lock. A pending task ends
+`timeout` with `not_started` and releases its request id, so a resend runs as a
+new task. A running task ends `timeout` with `unknown` and keeps its request id,
+so a resend reads the late outcome. The Revit thread can start the task between
+the deadline firing and the attempt; the task still ends, as `unknown`. A task
+that waits for a user is never ended by a deadline.
+
 **Task lifecycle**: `pending → running → completed | failed | timeout`
 
 **TaskInfo** (all mutable fields `lock`-protected; `Tcs` is `[JsonIgnore]`):

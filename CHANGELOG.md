@@ -99,6 +99,12 @@ releases before v1.12.0 live on the
   between answered 200 and read `timeout` with outcome `unknown` while
   the command ran. The pending check and the transition are now one step
   under the lock, and such a request answers 409.
+- **A deadline that fires as a task starts is no longer dropped.** The
+  task's deadline watcher read the status outside the task lock and
+  picked one outcome from it, so a task the Revit thread started between
+  that read and the attempt refused the pair and kept running with no
+  deadline. The outcome is now chosen under the lock, and such a task
+  reads `timeout` with outcome `unknown`.
 - **A client disconnect no longer times out a running task.** The SSE
   execute handler ran a second budget tied to the client's token and read
   the token's cancellation, on any failed frame write, as the deadline:
