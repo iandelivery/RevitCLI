@@ -12,7 +12,10 @@ namespace RevitCliBridge.Host
     /// One PNG of a Revit window through PrintWindow, for an agent that
     /// needs to see the dialog it is asked about. The capture runs on a
     /// thread of its own with a time limit, because PrintWindow waits on
-    /// the UI thread, which may be the thread that is stuck.
+    /// the UI thread, which may be the thread that is stuck. One capture
+    /// is in flight at a time: a call that arrives while a capture is
+    /// pending waits for that capture, so retries never add a thread and
+    /// a window-sized bitmap to the stuck process.
     /// </summary>
     public sealed class DialogScreenshot
     {
@@ -27,6 +30,7 @@ namespace RevitCliBridge.Host
         private const uint PW_RENDERFULLCONTENT = 0x00000002;
 
         private readonly Func<long, byte[]?> _capture;
+        private Task<byte[]?>? _inFlight;
 
         /// <param name="capture">Reads one window as PNG bytes, or null when
         /// there is nothing to show. Runs on a thread of its own and may not
@@ -38,17 +42,33 @@ namespace RevitCliBridge.Host
 
         /// <summary>
         /// The PNG bytes, or null when the window is gone, has no size, or
-        /// did not render within <see cref="CaptureTimeoutMs"/> of this call.
+        /// did not render within <see cref="CaptureTimeoutMs"/> of this
+        /// call. A capture already in flight is waited for, not started
+        /// again.
         /// </summary>
         public async Task<byte[]?> CapturePngAsync(long hwnd)
         {
-            var flight = Start(hwnd);
+            var flight = Flight(hwnd);
             return await Task.WhenAny(flight, Task.Delay(CaptureTimeoutMs)) == flight ? await flight : null;
         }
 
-        private Task<byte[]?> Start(long hwnd)
+        private Task<byte[]?> Flight(long hwnd)
         {
-            var done = new TaskCompletionSource<byte[]?>();
+            while (true)
+            {
+                var seen = Volatile.Read(ref _inFlight);
+                if (seen is { IsCompleted: false }) return seen;
+                var fresh = new TaskCompletionSource<byte[]?>();
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _inFlight, fresh.Task, seen), seen))
+                {
+                    Start(fresh, hwnd);
+                    return fresh.Task;
+                }
+            }
+        }
+
+        private void Start(TaskCompletionSource<byte[]?> done, long hwnd)
+        {
             new Thread(() =>
             {
                 try
@@ -60,7 +80,6 @@ namespace RevitCliBridge.Host
                     done.SetException(ex);
                 }
             }) { IsBackground = true, Name = "RevitCliBridge.DialogShot" }.Start();
-            return done.Task;
         }
 
         private static byte[]? CaptureWindow(long hwnd)

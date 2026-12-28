@@ -30,7 +30,7 @@ namespace RevitCliBridge.Tests
             var held = new Held();
             var sut = new DialogScreenshot(held.Capture);
             using var start = new ManualResetEventSlim(false);
-            var atTheGate = new CountdownEvent(8);
+            using var atTheGate = new CountdownEvent(8);
 
             var callers = Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
             {
@@ -62,6 +62,16 @@ namespace RevitCliBridge.Tests
             Assert.Null(await second);
             Assert.Equal(1, Volatile.Read(ref held.Entered));
             held.Release.Set();
+        }
+
+        [Fact]
+        public async Task CapturePngAsync_AfterACaptureIsDone_TheNextCallCapturesAgain()
+        {
+            int calls = 0;
+            var sut = new DialogScreenshot(_ => new[] { (byte)Interlocked.Increment(ref calls) });
+
+            Assert.Equal(new byte[] { 1 }, await sut.CapturePngAsync(11));
+            Assert.Equal(new byte[] { 2 }, await sut.CapturePngAsync(11));
         }
 
         [Fact]
