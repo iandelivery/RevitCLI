@@ -174,6 +174,13 @@ releases before v1.12.0 live on the
   its exit code, and every dynamic command's non-zero exit prints one
   `next_action:` line. Exit codes 5 (waiting for a human), 6 (not
   started) and 7 (host unresponsive) join 0 to 4.
+- **`revit-cli decide` no longer exits 5 for a decision nobody waits
+  for.** A 409 whose body carries `error_code` `decision_conflict`,
+  `decision_expired` or `decision_cancelled` exits 1 and prints one
+  stderr line, `next_action: read_back | revit-cli task -ti <task_id>`,
+  so a harness that follows the exit code reads the task back instead
+  of running `wait --human`. The 403 of a rule without a grant keeps
+  exit 5.
 - **The run journal** under `--run <id>` records every step when it is
   sent and again when the bridge answers; `revit-cli run resume <id>`
   is read-only,
