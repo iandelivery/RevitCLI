@@ -16,12 +16,19 @@ namespace RevitCliBridge.HandlerSupport
         /// <paramref name="failedIndex"/>. <paramref name="failedResult"/> is
         /// the failing sub-operation's response and <paramref name="results"/>
         /// the per-operation results, serialized into the report the envelope
-        /// carries.
+        /// carries. A sub-operation the bridge refused before it ran answers
+        /// with outcome not_started and an error code. The envelope then
+        /// carries both and the refusal's message, so the caller can fix that
+        /// step's input without reading the task back. Any other failure keeps
+        /// the envelope without an outcome and an error code.
         /// </summary>
         public static CommandResponse RolledBack(string taskId, string name, int failedIndex,
             string failedCommand, JToken failedResult, object results)
         {
             string failedMessage = failedResult["message"]?.ToString() ?? "";
+            string? outcome = (string?)failedResult["outcome"];
+            string? errorCode = (string?)failedResult["error_code"];
+            bool refused = outcome == CommandResponse.OutcomeNotStarted && !string.IsNullOrEmpty(errorCode);
             string report = JsonConvert.SerializeObject(new
             {
                 name,
@@ -33,10 +40,21 @@ namespace RevitCliBridge.HandlerSupport
                 results
             });
 
-            return CommandResponse.Error(taskId,
-                $"Operation {failedIndex} ('{failedCommand}') failed. Transaction group '{name}' rolled back. " +
+            string failure = refused
+                ? $"Operation {failedIndex} ('{failedCommand}') was refused: {failedMessage}"
+                : $"Operation {failedIndex} ('{failedCommand}') failed.";
+            var envelope = CommandResponse.Error(taskId,
+                $"{failure} Transaction group '{name}' rolled back. " +
                 $"All {failedIndex} previously committed operations have been undone.",
                 report);
+
+            if (refused)
+            {
+                envelope.Outcome = outcome;
+                envelope.ErrorCode = errorCode;
+            }
+
+            return envelope;
         }
     }
 }
