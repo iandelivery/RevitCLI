@@ -136,8 +136,9 @@ namespace RevitCliBridge.Handlers.Views
 
             var targetIdSet = new HashSet<ElementId>(targetIds);
             var others = new FilteredElementCollector(doc, targetView.Id)
-                .ToElementIds()
-                .Where(id => !targetIdSet.Contains(id))
+                .ToElements()
+                .Where(element => !targetIdSet.Contains(element.Id) && element.CanBeHidden(targetView))
+                .Select(element => element.Id)
                 .ToList();
 
             var previousActiveView = doc.ActiveView;
