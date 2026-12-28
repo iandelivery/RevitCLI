@@ -86,8 +86,8 @@ namespace RevitCliBridge.Hosting
         /// grant given for it covers the whole batch. The question names
         /// the documents the command will close when it closes any besides
         /// the active one. The decision's window is closed here once the
-        /// wait ends, whatever the verdict, so it never stays on screen
-        /// behind the handler the caller runs next.
+        /// wait ends, whatever the verdict, so it is gone before the
+        /// caller runs the handler.
         /// </summary>
         public (DecisionGate.Verdict Verdict, DecisionRecord? Record) AuthorizeDestructive(string taskId, string command, string? documentTitle, string? fingerprint,
             IReadOnlyList<DocumentToClose>? documentsToClose = null)
