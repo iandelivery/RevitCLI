@@ -251,6 +251,14 @@ releases before v1.12.0 live on the
   until the document was reopened. The hide, the section box and the
   export now run inside one transaction group that is rolled back, so
   `undo` reaches only the caller's own changes.
+- `export_element_snapshot` isolates the view in one transaction. The bulk
+  hide threw when one element of the view could not be hidden, and the
+  fallback hid the other elements in one transaction each. The handler
+  now filters the hide set through `Element.CanBeHidden(view)` and skips
+  the hide when the set is empty. The response adds
+  `isolation_transactions`: 1 for the bulk hide, the number of per-element
+  commits when the fallback still runs, and 0 when the view has nothing
+  else to hide.
 - **`execute_raw` returns the script result as JSON.** The handler used to
   answer `result` and `output` with `ToString()`, so an anonymous object
   came back as `{ id = 123, name = demo }` and a list as its type name.
