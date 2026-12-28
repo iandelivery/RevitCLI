@@ -1135,7 +1135,7 @@ namespace RevitCliBridge.Transport
                 return;
             }
 
-            var png = DialogScreenshot.CapturePng(hwnd);
+            var png = await DialogScreenshot.Current.CapturePngAsync(hwnd);
             if (png is null)
             {
                 response.StatusCode = 504;

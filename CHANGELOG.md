@@ -133,6 +133,13 @@ releases before v1.12.0 live on the
   now log (`dialog_gate_failed`, `dialog_rules_unreadable`) and the dialog
   goes native; a hold that fails ends with code 0, so the host state does
   not stay `waiting_for_user` for a hold that is not open.
+- **`GET /api/host/dialog.png` keeps one capture in flight.** While the
+  UI thread is stuck, a request that arrives during a pending capture
+  waits for that capture for up to three seconds instead of starting
+  another thread and bitmap per retry, so a client that retries on 504
+  no longer grows the Revit process. The three second limit and the 504
+  text are unchanged. A capture that throws now reaches the request as
+  a 500 instead of escaping on its thread.
 
 ### Human decisions
 

@@ -4,35 +4,85 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace RevitCliBridge.Host
 {
     /// <summary>
     /// One PNG of a Revit window through PrintWindow, for an agent that
-    /// needs to see the dialog it is asked about. The capture runs on its
-    /// own thread with a time limit, because PrintWindow waits on the UI
-    /// thread, which may be the thread that is stuck.
+    /// needs to see the dialog it is asked about. The capture runs on a
+    /// thread of its own with a time limit, because PrintWindow waits on
+    /// the UI thread, which may be the thread that is stuck. One capture
+    /// is in flight at a time: a call that arrives while a capture is
+    /// pending waits for that capture, so retries never add a thread and
+    /// a window-sized bitmap to the stuck process.
     /// </summary>
-    public static class DialogScreenshot
+    public sealed class DialogScreenshot
     {
-        /// <summary>How long a capture may take before it is given up.</summary>
+        /// <summary>How long a caller waits for the capture before it is given up.</summary>
         public const int CaptureTimeoutMs = 3000;
+
+        /// <summary>
+        /// The one every request uses, capturing through PrintWindow.
+        /// </summary>
+        public static DialogScreenshot Current { get; } = new(CaptureWindow);
 
         private const uint PW_RENDERFULLCONTENT = 0x00000002;
 
-        /// <summary>
-        /// The PNG bytes, or null when the window is gone, has no size, or
-        /// did not render in time.
-        /// </summary>
-        public static byte[]? CapturePng(long hwnd)
+        private readonly Func<long, byte[]?> _capture;
+        private Task<byte[]?>? _inFlight;
+
+        /// <param name="capture">Reads one window as PNG bytes, or null when
+        /// there is nothing to show. Runs on a thread of its own and may not
+        /// return for as long as the UI thread is stuck.</param>
+        public DialogScreenshot(Func<long, byte[]?> capture)
         {
-            byte[]? png = null;
-            var thread = new Thread(() => png = Capture(hwnd)) { IsBackground = true, Name = "RevitCliBridge.DialogShot" };
-            thread.Start();
-            return thread.Join(CaptureTimeoutMs) ? png : null;
+            _capture = capture;
         }
 
-        private static byte[]? Capture(long hwnd)
+        /// <summary>
+        /// The PNG bytes, or null when the window is gone, has no size, or
+        /// did not render within <see cref="CaptureTimeoutMs"/> of this
+        /// call. A capture already in flight is waited for, not started
+        /// again.
+        /// </summary>
+        public async Task<byte[]?> CapturePngAsync(long hwnd)
+        {
+            var flight = Flight(hwnd);
+            return await Task.WhenAny(flight, Task.Delay(CaptureTimeoutMs)) == flight ? await flight : null;
+        }
+
+        private Task<byte[]?> Flight(long hwnd)
+        {
+            while (true)
+            {
+                var seen = Volatile.Read(ref _inFlight);
+                if (seen is { IsCompleted: false }) return seen;
+                var fresh = new TaskCompletionSource<byte[]?>();
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _inFlight, fresh.Task, seen), seen))
+                {
+                    Start(fresh, hwnd);
+                    return fresh.Task;
+                }
+            }
+        }
+
+        private void Start(TaskCompletionSource<byte[]?> done, long hwnd)
+        {
+            new Thread(() =>
+            {
+                try
+                {
+                    done.SetResult(_capture(hwnd));
+                }
+                catch (Exception ex)
+                {
+                    done.SetException(ex);
+                }
+            }) { IsBackground = true, Name = "RevitCliBridge.DialogShot" }.Start();
+        }
+
+        private static byte[]? CaptureWindow(long hwnd)
         {
             var handle = (IntPtr)hwnd;
             if (!IsWindow(handle) || !GetWindowRect(handle, out RECT rect)) return null;
