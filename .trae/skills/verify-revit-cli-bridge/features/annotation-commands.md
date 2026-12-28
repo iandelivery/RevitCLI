@@ -67,7 +67,7 @@ no active view), carries a `rejection` object next to `message` (issue
 eligible_view_types[]}`, enums as strings, exit code 4 for every kind,
 and since PR #333 a top-level `outcome:"not_started"` beside them —
 `HandlerUtilities.ViewRejected` builds every one
-(`HandlerUtilities.cs:230-249`, `Abstractions/CommandResponse.cs:118-126`,
+(`HandlerUtilities.cs:214-233`, `Abstractions/CommandResponse.cs:118-126`,
 the outcome stamp at `:125`; live
 2026-12-19 for `create_text_note --view_id 960621`: exit 4 `Text
 notes cannot be placed in view '{3D}' (ThreeD).` with
@@ -77,13 +77,13 @@ view_id:960621, view_type:"ThreeD"}`, the nine-name list above as
 2026-12-22 the refusal also carries `error_code:"view_rejected"` and
 journals `refused`).
 The resolver has only those two failures, `NotFound` and `NoActiveView`
-(`HandlerUtilities.cs:116-150`, the failures at 133 and 168 —
+(`HandlerUtilities.cs:100-129`, the failures at 117 and 152 —
 `TryResolveActiveView` holds the `NoActiveView` failure since the
 `TryResolveOptionalView` split; live-rechecked 2026-12-21).
 A template id is not a
 resolution failure. It resolves as a View and fails at the policy with
 kind `Product` and reason `Template` (`ViewEligibility.cs:134-135`,
-`HandlerUtilities.cs:240-245`).
+`HandlerUtilities.cs:224-229`).
 `kind` says what to do next. `Crash`: the API faults the process for
 this view (spot dimension on a perspective). `Throws`: the API throws
 (spot dimension on a sheet). `Product`: the API would accept the view;
@@ -120,7 +120,7 @@ there was not driven.
   `width 300 ft is outside the allowed range 0.001 to 7 ft for text type
   '2.5mm Arial'.`; with default units `--width 300` creates the note and
   echoes `width: 300`. The type's allowed range is compared in internal
-  feet and reported in the request unit (`CreateTextNoteHandler.cs:89-93`);
+  feet and reported in the request unit (`CreateTextNoteHandler.cs:88-94`);
   the 2.5 mm Arial minimum is ~0.3 mm, so `--width 1` succeeds in mm AND
   under `length=ft` (live 2026-12-06: x 10, y 5, width 1). `text` comes
   back with a trailing `\r`; `height` is 0 on Revit 2019.
@@ -158,14 +158,14 @@ there was not driven.
   1 `Error: Parameter 'loops[0]' must be a number.` + `Usage:` (live
   2026-12-22). Only `raw -j` reaches the bridge, where the router's
   `double[][][]` grammar refuses a string or flat `loops` first
-  (`CommandRouter.cs:228-235`, `ParamValidator.cs:191-200`): raw
+  (`CommandRouter.cs:244-251`, `ParamValidator.cs:191-200`): raw
   `"loops":[0,0,0]` → exit 4 `Parameter 'loops[0]' must be a number.`,
   `error_code:"invalid_parameter"`, journal `refused` (live 2026-12-22);
   the handler's `'loops' must be an array of loops.` answer at
   `CreateFilledRegionHandler.cs:109` is unreachable via the router.
   The remaining in-handler order holds: `loops` shape and `type_id`
   are parsed BEFORE the view gate
-  (`CreateFilledRegionHandler.cs:37-65`), so bad loops/type on a refused
+  (`CreateFilledRegionHandler.cs:38-66`), so bad loops/type on a refused
   view answer the type/loop error, not the view refusal (same pattern in
   `create_detail_lines`: the flat-array point count is checked before the view
   gate, the line style looked up after it —
@@ -190,7 +190,7 @@ there was not driven.
   point 0 coincide at ((0, 0)). …`). No `error_details` on any of them. A
   gap below Revit's short-curve tolerance (~0.78 mm) but above zero passes
   the guard and reaches `Line.CreateBound`, whose typed catch answers
-  `Loop N: Revit refused the loop's geometry: <Revit text>` (`:150-159`).
+  `Loop N: Revit refused the loop's geometry: <Revit text>` (`:149-159`).
   `create_detail_lines` has NO coincidence guard: identical points reach
   `Line.CreateBound` and the handler's own catch answers `Failed to create
   detail lines: Curve length is too small for Revit's tolerance (as
@@ -271,7 +271,7 @@ there was not driven.
   check with an explicit plan `view_id`). With no document open the
   command never reaches the handler — since PR #378 the router's
   `no_document` phase answers `No active document.` first
-  (`CommandRouter.cs:247-249`, `refused` journal; live 2026-12-22 via
+  (`CommandRouter.cs:263-265`, `refused` journal; live 2026-12-22 via
   `get_levels`; `tag_rooms` is a `DocumentCommandBase`, so the
   handler's `No active UI document.` branch at `TagRoomsHandler.cs`
   needs an open document with no active VIEW to be reachable), and
@@ -339,13 +339,13 @@ there was not driven.
   `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (the Execute catch, `CommandRouter.cs:155-167`, the throw at
+  committed.` (the Execute catch, `CommandRouter.cs:171-183`, the throw at
   `DryRunTransaction.cs:78-79`; source-read — no drive
   reproduced a non-Committed status). Since PR #336 every dry-run in
   this family also records a `WriteReceipt` on the task that ran it
   (`commit_status:"rolled_back"`, `dry_run:true`,
   `transaction_name:"[DRY-RUN] …"`, `DryRunTransaction.cs:82-84`,
-  attached at `CommandRouter.cs:174-176`); the response shape is
+  attached at `CommandRouter.cs:190-192`); the response shape is
   unchanged. document-commands.md has the receipt section.
 
 ## How to get to it (user POV)
@@ -477,11 +477,11 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 
 ## Gotchas
 
-- The destructive gate (`CommandRouter.cs:276-277`, `:309-348`) gates
+- The destructive gate (`CommandRouter.cs:292-293`, `:327-367`) gates
   none of these
   commands — its implementors are only `execute_raw`, `delete_element`,
   `doc_close` and `doc_save_as`. `ParamValidator.Validate`
-  (`CommandRouter.cs:228-235`) precedes the view gate, so a bad typed
+  (`CommandRouter.cs:244-251`) precedes the view gate, so a bad typed
   value answers the `invalid_parameter` refusal before any view policy
   runs (live 2026-12-22: `points[0]`, `element_id is required`, the
   view_id twin).
@@ -518,7 +518,7 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
   rollback_texts=…` (#299). Under `warning_policy=rollback` a warned
   write loses its success: exit 4 `Rolled back by warning_policy=rollback:
   N warning(s): <texts>` with top-level `outcome:"rolled_back"`
-  (`Abstractions/CommandResponse.cs:135-145`; live 2026-12-18); since
+  (stamped by the finalizer rebuild; live 2026-12-18); since
   PR #377 the rebuild keeps `data` and the units echo
   (`ResponseFinalizer.cs:121-137`; no data live 2026-12-18 — re-drive
   on the current build before quoting), the

@@ -102,9 +102,9 @@
   message "Command '<name>' is destructive and its document_fingerprint
   names another document than the active one. Read document_info again;
   a grant is bound to the document it was given for.", before a person
-  is asked (`CommandRouter.cs:322-325`, source-read 2026-12-22; the
+  is asked (`CommandRouter.cs:340-343`, source-read 2026-12-22; the
   `expected_document` title/path check is the separate key at
-  `:251-257`) — and while a decision is pending a
+  `:267-273`) — and while a decision is pending a
   non-read-only, non-dry-run execute answers 409 `RefusedWhileWaiting`
   (`CliHttpServer.cs:409-414`, the body built by `WaitingRefusal`
   `:639-647`; `SseExecuteHandler.cs:97-102`) with
@@ -145,7 +145,7 @@
   `send` at `:113`) — while raw
   `{"command":"get_views","parameters":{"limit":"abc"}}` is refused by
   the router pre-flight `ParamValidator.Validate` (PR #378 moved the
-  gate from `BridgeCommandBase.Handle` into `CommandRouter.cs:228-235`;
+  gate from `BridgeCommandBase.Handle` into `CommandRouter.cs:244-251`;
   same texts — `must be an integer.`, `must be a
   number.` or `must be a boolean.` by declared type, plus enum and
   `minimum`/`maximum` checks): sync status
@@ -172,13 +172,12 @@
 - Rollback outcome (PR #299) — under `warning_policy: "rollback"` a
   write Revit warned about answers `status:"error"` with
   `Rolled back by warning_policy=rollback: N warning(s): <texts>` and
-  `outcome:"rolled_back"` (`Abstractions/CommandResponse.cs:135-145`);
-  since PR #377 the finalizer rebuilds the success body IN PLACE
+  `outcome:"rolled_back"`; since PR #377 the finalizer rebuilds the success body IN PLACE
   (`ResponseFinalizer.cs:121-137`), so `data` and the `units` echo
   survive (the 2026-12-18 build dropped both), sync
   HTTP 500, client exit 4, booked as an error (auth-and-config.md). The
   refusals that stop a command before its handler ran — the read-only
-  block (`CommandRouter.cs:272-274`), a view policy rejection
+  block (`CommandRouter.cs:288-290`), a view policy rejection
   (`Abstractions/CommandResponse.cs:118-126`) and a document mismatch
   (`Abstractions/CommandResponse.cs:135-145`) — carry `outcome:"not_started"` (PR
   #333; live 2026-12-18: exit 4 each, the task rows read the same
@@ -208,7 +207,7 @@
   `read_only` (always present; true for the 31 marker commands — live
   2026-12-12: `schema ping` shows `"read_only": true`). `active_tasks`
   in `/api/metrics` always reads 0 (live 2026-12-13; source-read:
-  `MetricsCollector.cs:50-51` declares the counter and nothing
+  `MetricsCollector.cs:51-52` declares the counter and nothing
   increments it), a product gap.
 - Read-only routes — `GET /api/read-only` → `{read_only}` and
   `POST /api/read-only` `{"enabled":bool}` →

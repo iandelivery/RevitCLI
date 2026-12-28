@@ -22,9 +22,11 @@
   -1`, the same builder, exit 4 WITH the units echo). Since PR #361 a
   NON-INTEGER never reaches that check typed:
   `get_sheet_viewports --sheet_id 382617 --limit abc` exits 1 at the
-  client, `Error: --limit must be an integer` plus `Usage:
+  client, `Error: Parameter 'limit' must be an integer.` plus `Usage:
   get_sheet_viewports --sheet_id <int> [--limit <int>] [--offset
-  <int>]`, nothing sent (live 2026-12-20); the raw twin (`limit "abc"`
+  <int>]`, nothing sent (live 2026-12-20 for the exit-1 shape; the
+  message wording is the wire sentence since the typed-gate rework,
+  `validate.go:77`); the raw twin (`limit "abc"`
   in a `raw -j` body) is the bridge's exit 4 `Parameter 'limit' must be
   an integer.` — since PRs #377/#378 a router `invalid_parameter`
   refusal with `outcome:"not_started"` and the CANONICAL `units` echo
@@ -176,13 +178,15 @@
   live 2026-12-17), and a title block with a null bounding box exits 4
   (`:168-171`, source-read). A non-numeric raw `margin "abc"` is
   stopped before the handler — since PR #378 by the router's
-  `ParamValidator` (`CommandRouter.cs:228-235`): exit 4 `Parameter
+  `ParamValidator` (`CommandRouter.cs:244-251`): exit 4 `Parameter
   'margin' must be a number.` WITH the canonical `units` echo,
   `outcome:"not_started"`, journal `refused` (no units key live
   2026-12-20, issue #362 closed; live 2026-12-22 on
   `check_sheet_bounds`), and typed `--margin abc` never leaves the
   client (exit 1
-  `Error: --margin must be a number`, PR #361, source-read
+  `Error: Parameter 'margin' must be a number.`, PR #361 with the
+  wire-sentence wording since the typed-gate rework, `validate.go:86`;
+  source-read
   `dynamic.go:96-102`).
 - Move — `move_viewport --moves '[{viewport_id, x, y}]'` (nested array,
   unit_kind length, x/y required) → `{count,moved[{viewport_id,x,y}]}`.
@@ -259,16 +263,20 @@ objects.` `raw -j` remains the alternative. In a pwsh script, inline
 JSON with `\"` reaches the exe with literal backslashes (400); write the
 JSON to a file with `-f` formatting and pass `(Get-Content $file -Raw)`
 as ONE token. `--view_ids` is an `int[]` that the client coerces from a
-comma list (`client\internal\client\discovery\dynamic.go:326-336`), so
+comma list (`client\internal\client\discovery\dynamic.go:307-317`), so
 typed remove works too (live 2026-12-06):
-`remove_view_from_sheet --sheet_id 382617 --view_ids 8157`. A token
-that is not an int is DROPPED with a warning, not refused — the PR #361
-typed gate covers only int/double/bool (`dynamic.go:228-239`): live
-2026-12-20, `remove_view_from_sheet --sheet_id 382617 --view_ids
-312,abc` prints `Warning: cannot parse "abc" as int, skipping`, sends
-`[312]` and exits 0 with `Removed 0 views from sheet A102. The views
-stay in the project.` and `reason:"View 312 is not placed on sheet
-A102."`.
+`remove_view_from_sheet --sheet_id 382617 --view_ids 8157` — the ids
+are VIEW ids, not viewport ids (a viewport id like 382629 answers
+`removed_count 0` with `reason:"View 382629 is not placed on sheet
+A102."`; live 2026-12-28). A token
+that is not an int is REFUSED at the client since the typed-gate
+rework — the old drop-with-a-warning behavior is gone (`validate.go:119-122`;
+no `Warning:` string exists anywhere under client/, source-read
+2026-12-28): live 2026-12-28, `remove_view_from_sheet --sheet_id
+382617 --view_ids 382629,abc` exits 1 `Error: Parameter 'view_ids[1]'
+must be an integer.` plus Usage, NOTHING sent (the task list did not
+grow). The 2026-12-20 observation (`Warning: cannot parse "abc" as
+int, skipping`, exit 0) is stale.
 
 ```powershell
 Run "sheets" ($U + @("get_sheets"))          # rac sample: 6 sheets; A102 -> 382617, holds Level 1 (312) + Level 2

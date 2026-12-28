@@ -31,7 +31,7 @@
   the session only, with a WARN (`CliBridgeConfig.cs:469-485`, the WARN
   at `:482-484`). A reload that reads an empty `api_key` logs
   `config_api_key_carried_over` and keeps the session key
-  (`CliBridgeConfig.cs:313-317`). A wrong
+  (`CliBridgeConfig.cs:347-351`, the event at `:349`). A wrong
   key → 401 + `WWW-Authenticate: Bearer`; the
   client prints key-sync guidance (`configure setup`) and exits 2 on
   execute paths; `status` and `task` answer the 401 with exit 1, while
@@ -56,30 +56,35 @@
   session (resets on Revit restart). Refusal is a normal failed command
   (client exit 4, message "Raw execution is disabled. Set
   'allow_raw_execution: true' in cli_bridge_setting.json to enable.").
-  A NON-dry-run `execute_raw` is also DESTRUCTIVE: the handler
-  implements `IDestructiveCommand` and `IsDestructive` is always true
-  (`Handlers\Raw\ExecuteRawHandler.cs:19`, `:27`), so the router parks
-  it on a human decision before any handler code
-  (`CommandRouter.cs:276-277`, `:309-348`; decisions-and-holds.md). Live
-  2026-12-20: an unanswered decision ended the task `not_started` with
-  exit 4 "Command 'execute_raw' was not allowed in time: the decision
-  expired unanswered. Decision d_…." (`error_code decision_expired`);
-  after `allow_once` the handler ran and answered the raw-mode refusal
-  above (raw-mode was off; task `status failed`, `outcome unknown`,
-  units echo present). `--dry-run` skips the gate: exit 0,
-  `data.dry_run true`, message "[DRY-RUN] Code compiled without
-  errors. Nothing was executed." (live 2026-12-20).
+  A NON-dry-run `execute_raw` is NOT destructive any more: PR #394
+  (merged cf8741b, 2026-12-28) removed the handler's
+  `IDestructiveCommand` marker, so the class is `BridgeCommandBase`
+  only (`Handlers\Raw\ExecuteRawHandler.cs:20-26` at d5f156a) and the
+  router's gate (`CommandRouter.cs:292-293`) never sees it — a raw run
+  answers immediately, with no decision, no `waiting_for_user` and no
+  `destructive_gate` line (live 2026-12-28: `return 6*7;` answered
+  exit 0 in one round trip while `GET /api/decisions` stayed empty and
+  the log gained zero `destructive_gate` lines; the destructive
+  journeys now live on `delete_element`, `doc_close` and
+  `doc_save_as`, see decisions-and-holds.md). Historical, no longer
+  reproducible: on 2026-12-20 an unanswered raw decision ended the
+  task `not_started` with exit 4 "Command 'execute_raw' was not
+  allowed in time: the decision expired unanswered. Decision d_…."
+  (`error_code decision_expired`). `--dry-run` still compiles only:
+  exit 0, `data.dry_run true`, message "[DRY-RUN] Code compiled
+  without errors. Nothing was executed." (live 2026-12-20 and
+  2026-12-28).
 - Plugin trust — unsigned third-party DLLs in `CliBridgePlugins\` are
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
   restricts to known subjects when set.
 - Config keys — 20 keys at this head
-  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:55-226`;
+  (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:55-227`;
   PR #336 added no key (no ledger location or retention key); u5 added
   four: `hang_threshold_seconds` (`:98-99`, default 60),
   `dialog_wait_seconds` (`:108-109`, default 15),
   `decision_ttl_seconds` (`:117-118`, default 300) and `notify_command`
   (`:126-127`, default `""` — `DefaultNotifyCommand` at `:49`, applied
-  at `:241`); a `RollbackOnFailures` property stays
+  at `:242`); a `RollbackOnFailures` property stays
   `[JsonIgnore]`), with
   defaults: `schema_version` (string, null; declared at lines
   55-56, unread by handlers — the reload coordinator READS and DIFFS
@@ -134,7 +139,7 @@
   the file held broken JSON — and the failed attempt still consumes the
   generation number. Deleting the file falls back to the defaults. The
   legacy `timeout_seconds` key renames on load with a WARN
-  (`CliBridgeConfig.cs:338-348`, the WARN at `:344`; live `config_key_renamed key=timeout_seconds
+  (`CliBridgeConfig.cs:372-382`, the WARN at `:378`; live `config_key_renamed key=timeout_seconds
   use=default_timeout_seconds`). Live 2026-12-19, one session: the
   legacy `"timeout_seconds": 100` → `config_reloaded generation=3 …
   changed=-` (renamed with that WARN; 100 was already the live value —
@@ -186,10 +191,9 @@
   detached at `:90`), which feeds the write receipt's
   created/deleted/modified ids.
 - Config validation. Five keys are normalized at load
-  (`ValidateSizeLimits` `CliBridgeConfig.cs:368-387`,
-  `ValidateHangThreshold` `:394-404`, `ValidateDecisionTtl`
-  `:411-421`, `ValidateWarningPolicy` `:431-448`, all reached from
-  `LoadFromFile` `:305-319`; PRs #290 and #299 plus the u5 pair), each
+  (`ValidateSizeLimits` `CliBridgeConfig.cs:402-421` and
+  `ValidateWarningPolicy` `:431-448`, both reached from `LoadFromFile`
+  `:340-353`; PRs #290 and #299), each
   with a WARN line
   `config_value_invalid key=<key> value=<value> fallback=<default>`:
   `max_page_size_bytes` or `max_request_body_size_bytes` of 0 or less
@@ -210,7 +214,10 @@
   `config_reload_failed generation=N reason=parse_failed error="Setting
   'dialog_wait_seconds' must be 0 or greater. Got '-1'."` while the
   last good file stays live (live 2026-12-22 on build 98B5930F; the
-  hang-threshold and decision-ttl fallback validators are deleted).
+  hang-threshold and decision-ttl fallback validators are deleted —
+  `ValidateHangThreshold`/`ValidateDecisionTtl` no longer exist, the
+  minimums replaced them; the minimums live in
+  `CliBridgeConfig.cs:281-290` with `RefuseBelowMinimum` `:299-309`).
   Every other key is deserialized as written. Source-read:
   `max_command_queue_size` of 0 or less always answers 429.
   The refusals are a wrong JSON type, invalid
@@ -305,7 +312,7 @@
   after a decision wait: flip the lock on while a destructive decision
   is pending, allow, and the approved write is refused "the bridge
   entered read-only mode while the decision was pending"
-  (`CommandRouter.cs:341-344`; live 2026-12-22 on `delete_element`).
+  (`CommandRouter.cs:360-363`; live 2026-12-22 on `delete_element`).
   31 read handlers carry the
   marker (ping, document_info, doc_list, get_units, search_elements,
   check_sheet_bounds, check_viewport_overlaps, and the get_* list
@@ -334,8 +341,11 @@
   agent, not content-driven instruction (live 2026-12-12: enable →
   ping/get_levels exit 0, execute_raw exit 4 blocked, health
   read_only:true, batch exit 4 blocked; disable → execute_raw exit 0 —
-  a non-dry-run `execute_raw` is decision-gated since u5, so that exit
-  0 comes only after the decision is allowed (decisions-and-holds.md);
+  raw is ungated since PR #394, so that exit 0 is immediate (live
+  2026-12-28: with the lock on, `execute_raw` answered exit 4
+  `error_code read_only`, `outcome not_started` while `get_levels`
+  still exited 0; with the lock off it exited 0 with no decision
+  involved);
   live 2026-12-20 the lock cycle re-proved `read-only --enable` →
   `{"read_only": true, "message": "Read-only mode enabled. Write
   commands are now blocked."}` and `--disable` → `{"read_only": false,
@@ -472,13 +482,19 @@ try {
 # updated the bridge add-in."; `schema get_views` -> exit 1 "Cannot fetch command schema from bridge."
 
 Run "raw-on" ($U + @("execute_raw","--code","return 6*7;"))
-# exit 0, result "42" (always a string) — proves raw is enabled by default (needs a document open)
-# NON-DRY-RUN execute_raw IS DESTRUCTIVE (ExecuteRawHandler.cs:19, :27): the task parks on a
-# decision (CommandRouter.cs:276-277) and the exit 0 is read only AFTER `decide <id> allow_once`;
-# unanswered -> exit 4 "Command 'execute_raw' was not allowed in time: the decision expired unanswered. Decision d_…."
-# (live 2026-12-20); `execute_raw --dry-run --code ...` skips the gate -> exit 0, data.dry_run true,
-# "[DRY-RUN] Code compiled without errors. Nothing was executed." (live 2026-12-20)
-Run "stdin"  ('return 2+2;' | & $cli @($U + @("execute_raw","--stdin"))) | Out-Null   # result "4" (a string)
+# exit 0, data.result is the JSON NUMBER 42 (PR #405, merged d5f156a: the result is serialized
+# to JSON — strings stay strings, null stays null, numbers stay numbers, an ElementId is its
+# integer value, an Element is { id, name, category }, any other Revit object is
+# { "type": "<full name>" } and is never walked; live 2026-12-28: `return 6*7;` -> 42,
+# `return doc;` -> {"type":"Autodesk.Revit.DB.Document"}); needs a document open
+# execute_raw is NOT destructive any more (PR #394 merged cf8741b; ExecuteRawHandler is
+# BridgeCommandBase only): it answers IMMEDIATELY with no decision and no destructive_gate
+# line (live 2026-12-28: zero decisions raised, zero gate lines). Historical, gone: the task
+# used to park on a decision and read exit 0 only after `decide <id> allow_once`; unanswered
+# -> exit 4 "Command 'execute_raw' was not allowed in time: the decision expired unanswered. Decision d_…"
+# (live 2026-12-20); `execute_raw --dry-run --code ...` still compiles only -> exit 0, data.dry_run true,
+# "[DRY-RUN] Code compiled without errors. Nothing was executed." (live 2026-12-20 and 2026-12-28)
+Run "stdin"  ('return 2+2;' | & $cli @($U + @("execute_raw","--stdin"))) | Out-Null   # result 4 (a number)
 Run "mode-query" ($U + @("raw-mode"))                                 # {"allow_raw_execution":true}
 # raw-mode texts live 2026-12-13, re-proven live 2026-12-20 (bare `raw-mode` answers
 # {"allow_raw_execution": true} / {"allow_raw_execution": false}; --enable adds
@@ -487,9 +503,9 @@ Run "mode-query" ($U + @("raw-mode"))                                 # {"allow_
 Run "mode-off" ($U + @("raw-mode","--disable"))                    # {"allow_raw_execution": false, "message": "Raw execution disabled. execute_raw command is now blocked."}
 Run "mode-query-off" ($U + @("raw-mode"))                             # {"allow_raw_execution":false}
 Run "raw-refused" ($U + @("execute_raw","--code","return 6*7;"))   # exit 4 "Raw execution is disabled. Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable."
-#   (live 2026-12-20: reached only after allow_once — the task read status failed, outcome unknown, units echo present)
+#   (live 2026-12-28: the refusal is IMMEDIATE — no decision, no gate wait)
 Run "mode-on"  ($U + @("raw-mode","--enable"))                     # "Raw execution enabled. execute_raw command is now available."
-Run "raw-restored" ($U + @("execute_raw","--code","return 6*7;"))  # exit 0, result "42" after its decision is allowed; needs an open document (exit 4 without one)
+Run "raw-restored" ($U + @("execute_raw","--code","return 6*7;"))  # exit 0, data.result 42 (number) immediately; needs an open document (exit 4 without one)
 
 # read-only lock cycle (live 2026-12-12):
 Run "ro-on"      ($U + @("read-only","--enable"))                       # exit 0, "Read-only mode enabled..."
@@ -497,10 +513,10 @@ Run "ro-query"   ($U + @("read-only"))                                  # {"read
 Run "ro-ping"    ($U + @("ping"))                                       # exit 0 (marker)
 Run "ro-levels"  ($U + @("get_levels"))                                 # exit 0 (marker)
 Run "ro-raw"     ($U + @("execute_raw","--code","return doc.Title;"))   # exit 4 "...is blocked: the bridge is in read-only mode."
-Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; since PRs #377/#378 the body carries "outcome": "not_started", "error_code": "read_only" and the CANONICAL units echo, and the journal gains a "refused" record (no units key live 2026-12-13; live 2026-12-22; every blocked command, `CommandRouter.cs:272-274` then `:288-294`)
+Run "ro-wall"    ($U + @("create_wall","--start-x","0","--start-y","0","--end-x","5000","--end-y","0","--level-id","<LEVEL_ID>"))   # exit 4 "Command 'create_wall' is blocked: the bridge is in read-only mode."; since PRs #377/#378 the body carries "outcome": "not_started", "error_code": "read_only" and the CANONICAL units echo, and the journal gains a "refused" record (no units key live 2026-12-13; live 2026-12-22; every blocked command, `CommandRouter.cs:288-290` then `:304-310`)
 Run "ro-health"  — Invoke-RestMethod "$B/api/health"                    # read_only true
 Run "ro-off"     ($U + @("read-only","--disable"))                      # exit 0, "Read-only mode disabled..."
-Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again, after its decision is allowed
+Run "ro-raw2"    ($U + @("execute_raw","--code","return doc.Title;"))   # exit 0 again, immediately (raw is ungated since PR #394)
 & $cli @($U + @("read-only","--enable","--disable"))                    # exit 1, mutually exclusive (zero HTTP)
 # read-only over raw HTTP (live 2026-12-13): the body field is 'enabled', not 'read_only'
 '{"read_only":true}' | Set-Content "$env:TEMP\ro0.json" -NoNewline

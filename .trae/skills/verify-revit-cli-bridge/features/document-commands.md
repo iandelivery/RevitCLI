@@ -36,20 +36,20 @@
   `doc_close` bare → exit 4 "Cannot close the active document via API.
   Use 'doc_close --all' to close other documents, or close the active
   document manually in Revit."; `doc_close --all` closes only NON-active
-  documents (and skips linked ones — `DocCloseHandler.cs:64`; `--save`
+  documents (and skips linked ones — `DocCloseHandler.cs:36`; `--save`
   saves before closing) → `{closed_count,closed_documents[],failed_count,
   skipped_active:true}` ("No documents were closed." when the active one
   is the only one; `skipped_active` is `activeDoc is not null`,
-  `DocCloseHandler.cs:94`). With NO document open the command never
+  `DocCloseHandler.cs:110`). With NO document open the command never
   reaches the handler — since PR #378 the ROUTER's `no_document` phase
-  answers `No active document.` first (`CommandRouter.cs:247-249`,
+  answers `No active document.` first (`CommandRouter.cs:263-265`,
   before the read-only lock and BEFORE the destructive decision gate,
   so no decision is raised; the refusal carries `outcome:"not_started"`,
   the units echo and journal outcome `refused`; live 2026-12-22 via
   `get_levels`), so the handler's own branch is
   reachable only with a document open (live 2026-12-17: `closed_count
   0, skipped_active true`). Bool flags read by value since PR #207
-  (`DocCloseHandler.cs:34-35`): `doc_close --all false --save false`
+  (`DocCloseHandler.cs:53-54`): `doc_close --all false --save false`
   answers the SAME "Cannot close the active document via API." refusal
   as a bare `doc_close` (pre-#207 an explicit false was read as true and
   closed-and-saved the other documents; live 2026-12-11 with two
@@ -64,16 +64,16 @@
   (units-contract.md covers `get_units` there) or through a UI close
   (Gotchas).
 - Decision gate (u5) — `doc_close` is destructive unless `--save true`
-  (`DocCloseHandler.cs:10,16-17`: `IsDestructive` is `save != true`)
+  (`DocCloseHandler.cs:11,17`: `IsDestructive` is `save != true`)
   and `doc_save_as --overwrite true` is destructive
-  (`DocSaveAsHandler.cs:10,16-17`); the gate sits in
-  `CommandRouter.Execute` (`:189-192` → `AuthorizeDestructive`
-  `:254-289`) BEFORE any handler code. So bare `doc_close`,
+  (`DocSaveAsHandler.cs:11,17-18`); the gate sits in
+  `CommandRouter.Execute` (`:292-293` → `AuthorizeDestructive`
+  `:327-367`) BEFORE any handler code. So bare `doc_close`,
   `doc_close --all`, `--all false --save false` and the `--save false`
   journey now raise a decision and park the task FIRST; a decline or an
   expiry answers "was declined by a person." / "was not allowed in
   time…" with `outcome:"not_started"` and `error_code`
-  `declined_by_human` / `decision_expired` (`DecisionGate.cs:136-147`).
+  `declined_by_human` / `decision_expired` (`DecisionGate.cs:156-167`).
   Live 2026-12-19: `doc_save_as --overwrite true` submitted `--no-wait`
   and declined via the client `decide` command — the task read
   `failed`/`not_started` with `declined_by_human`; a bare `doc_close`
@@ -95,9 +95,15 @@
   second document without a gate.
   `doc_save_as --overwrite false` onto an existing path exits 4
   `File already exists: exists.rvt. Use --overwrite to replace.`
-  with the BASENAME only (`DocSaveAsHandler.cs:52-53`). The 2026-12-11
+  with the BASENAME only (`DocSaveAsHandler.cs:53-54`). The 2026-12-11
   drive showed the full path, before the sanitizer of issue #204
-  landed; live 2026-12-13 typed and through `raw -j`.
+  landed; live 2026-12-13 typed and through `raw -j`. Since PR #391
+  the schema declares three more keys the handler honours — `compact`,
+  `save_as_central` and `preview_view_id` (`DocSaveAsHandler.cs:24-26`)
+  — and the written-artifact check applies here too (`:74-75`): a
+  Revit success with no non-empty file answers `Revit reported success
+  but no file was written at '<path>'.` (live 2026-12-28: `schema
+  doc_save_as` lists all three keys).
 - Read — `get_levels` (id/name/elevation; `elevation` is RAW internal
   feet — no `ResponseFieldKinds` — so "Ceiling" reads 8.858 under a mm
   echo whatever `--units` says; since PR #231 the command is PAGED like
@@ -151,7 +157,7 @@
   rac sample, not 3000: the schema carries no default). The response
   echoes the height read back from the wall, in request units. A
   `height` of 0 or less is silently ignored and leaves the type height
-  (`CreateWallHandler.cs:78`; live 2026-12-06: `--height 0` echoes 4000).
+  (`CreateWallHandler.cs:82`; live 2026-12-06: `--height 0` echoes 4000).
   Since PR #293 a success whose commit resolved a Revit error carries
   `resolved_failures` and the suffix `Revit auto-resolved N error(s), see
   resolved_failures.`. Under `warning_policy=rollback` (PR #299) a wall
@@ -174,13 +180,13 @@
   handler's internal feet: `The two points coincide at ((3.28084,
   3.28084)). Give two different points.` for 1000 mm in each corner
   (`GeometryPointGuard.CoincidentError`, called after `TryBind` at
-  `CreateWallHandler.cs:50-51`, ahead of the `using` at `:53`); no
+  `CreateWallHandler.cs:50-51`, ahead of the `using` at `:57`); no
   `error_details`, no `outcome`, no `error_code`, the units echo present,
   and under `--dry-run` the same text with NO `dry_run` mark and no
   receipt on the task (`ResponseFinalizer.cs:154-155` stamps only
   success/rolled_back bodies; live 2026-12-22). A pair Revit refuses
   inside its own short-curve tolerance still throws from
-  `Line.CreateBound` and is answered by the typed catch at `:61-70` with
+  `Line.CreateBound` and is answered by the typed catch at `:65-74` with
   Revit's message, no stack. A `level_id` that names no level is
   resolved before the transaction and refused with a plain error that
   names the parameter and the id: `Parameter 'level_id' names no level
@@ -218,7 +224,7 @@
   "Z-C8"). Refusals, all plain pre-transaction errors (`:52-60`):
   `Missing required parameters: start_x, start_y, end_x, end_y.`, a blank
   `name` → `Missing required parameter: name.`, and the same coincident
-  text as `create_wall` (`:52-53` before the `using`; live 2026-12-22:
+  text as `create_wall` (`:59-60` before the `using`; live 2026-12-22:
   5000/5000 twice → `((16.404199, 16.404199))`). `grid.Name = name` at
   `:82` leaves a duplicate name to Revit (not driven). Under `--dry-run`
   only `data.dry_run:true` is stamped — the handler builds no
@@ -226,7 +232,7 @@
 - `undo` — posts Revit's Undo command; reports
   `{steps_requested, steps_posted}`. Revit accepts ONE queued undo per
   call (the loop stops when `CanPostCommand` turns false or the post
-  throws — `UndoHandler.cs:37-48`; source cannot say which fires), so
+  throws — `UndoHandler.cs:35-49`; source cannot say which fires), so
   `undo --count 2` posts 1 and says so in the message; repeat the
   command to undo more. Only `count` is read (`UndoHandler.cs:16`,
   `:28`): a raw `steps` key is ignored and the default count 1 posts —
@@ -256,7 +262,7 @@
   recorded its failures and the router reports them (`:71-76`). The
   router wraps the throw as exit 4 `Command '<cmd>' failed: Revit
   reports transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (the Execute catch, `CommandRouter.cs:155-167`;
+  committed.` (the Execute catch, `CommandRouter.cs:171-183`;
   source-read since PR #332 —
   no drive reproduced a non-Committed status). `Dispose()` rolls back
   only a started, open transaction and logs a throwing `RollBack()` as
@@ -375,7 +381,7 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   receipt must never claim a change that did not stick; `RecordChange`
   (`WriteReceiptCapture.cs:53-61`) is fed by `OnDocumentChanged`
   (`BridgeApp.cs:111-120`). `CommandRouter.Execute` copies the receipt to
-  the task when any commit was recorded (`CommandRouter.cs:174-176`).
+  the task when any commit was recorded (`CommandRouter.cs:190-192`).
 - It surfaces ONLY on the task payload — `revit-cli task -ti <id>`,
   `GET /api/task/{id}`, `?request_id=`, the dedup replay and the skip's
   200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:975`)
@@ -419,7 +425,7 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   echo and journals `refused`) —
   these paths are NOT sanitized (built directly, not via Error). No
   document open → the router's `no_document` phase answers FIRST
-  (`CommandRouter.cs:247-249` before the mismatch check at `:251-257`),
+  (`CommandRouter.cs:263-265` before the mismatch check at `:267-273`),
   so for every command in this file except `doc_open` the "…but no
   document is open." variant is unreachable (live 2026-12-22). Opt-in:
   absent/blank matches everything — under the default

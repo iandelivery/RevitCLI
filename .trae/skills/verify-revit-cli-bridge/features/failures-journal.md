@@ -7,7 +7,8 @@
   record per line to a DAY file under the data root's `failures\`
   folder: `yyyy-MM-dd.jsonl` (local date), UTF-8 without BOM, `seq`
   numbered from 1 within each file. The router journals from the ONE
-  epilogue after `ResponseFinalizer.Run` (`CommandRouter.cs:196`; the
+  epilogue after `ResponseFinalizer.Run` (`CommandRouter.cs:195-197`, the
+  `JournalFailure` call at `:212`; the
   rollback rebuild moved into the finalizer, `ApplyWarningPolicy` is
   gone) — so the
   record carries the final outcome;
@@ -22,8 +23,8 @@
   decision refusals — everything with `outcome:"not_started"` on the
   body and `handlerRan=false`) journals outcome `refused` and its
   record KEEPS the error text (`FailureOutcome.Refused` is wired as
-  `"refused"`; `JournalFailure` at `CommandRouter.cs:359-367` puts the
-  refusal message in `error` at `:398-401`) — live 2026-12-22:
+  `"refused"`; `JournalFailure` at `CommandRouter.cs:369` puts the
+  refusal message in `error` at `:417-419`) — live 2026-12-22:
   raw `no_such_cmd` and a raw `get_units` with `units length=yard`
   both listed as `"outcome": "refused"` with their texts, and a
   declined `delete_element` decision landed a `refused` record with
@@ -40,7 +41,8 @@
   the CANONICAL units echo and journals `refused` (issue #362 closed
   by PRs #377/#378). A clean dry
   run journals nothing too: the journal guard returns
-  unless the command threw, was rolled back, answered an error, or
+  unless the command threw, was rolled back, answered an error, was
+  refused, or
   captured a warning, a resolved failure or a rollback failure — so
   `dry_run` records exist only when the dry run captured something (live
   2026-12-19: `failures --outcome dry_run --json` → `count: 0` after
@@ -147,14 +149,14 @@ Run "fail-cm-19"   ($U + @("failures","--outcome","committed","--json"))   # cou
   class instead (live 2026-12-17).
 - A zero-document `doc_close` answers "No active
   document." — since PR #378 that answer is the ROUTER's `no_document`
-  phase (`CommandRouter.cs:247-249`, before the gate and before
+  phase (`CommandRouter.cs:264-265`, before the gate and before
   `Handle`), so it is journaled as `refused` with `outcome:"not_started"`
   (live 2026-12-22 via `get_levels` with no document open; the
   handler-side branch in `DocumentCommandBase` survives only for
   `doc_open`, which does not require a document). The base's own
   `--dry-run`-unsupported and units-prepare answers moved to pre-flight
-  the same way (`unsupported_dry_run` at `CommandRouter.cs:238-240`,
-  `invalid_units` after prepare at `:242`) — every refusal that returns
+  the same way (`unsupported_dry_run` at `CommandRouter.cs:254-256`,
+  `invalid_units` after prepare at `:258-260`) — every refusal that returns
   before `Handle` now journals `refused`, never nothing.
 - A `+` in a raw `since` value must be percent-encoded in curl
   (`since=2026-12-16T00:00:00%2B08:00`) or the server reads a space;

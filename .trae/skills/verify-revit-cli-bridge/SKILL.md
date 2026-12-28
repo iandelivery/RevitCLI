@@ -346,7 +346,9 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > client exit 1 and the bridge 400 is raw-only; only a malformed
 > fingerprint is a 400; `export_range`, `shadow_file_type` and
 > `view_name` are declared; `zoom_to_fit` ignores `view_id`;
-> `execute_raw` is destructive outside dry-run; `notify_command`
+> `execute_raw` is destructive outside dry-run (historical: PR #394
+> removed that marker on 2026-12-28, raw is ungated now);
+> `notify_command`
 > defaults to ""; the create_dimensions duplicate-id and same-point
 > texts; the client `failures` pre-validation; refreshed line refs. Not
 > re-driven: the spot-elevation happy path (every probe refused "not
@@ -441,6 +443,37 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > handler declares them, and a refused run step plans `fix_input` at exit
 > 4. Evidence: `dist/verify-bridge-evidence/c8-20261222/` (bridge and
 > client transcripts, P8 wall time trunk vs main 0.999).
+> Maintained 2026-12-28 against main `d5f156a` (PRs #394/#405 merged
+> after the last pass; all 10 features re-read from source at that head
+> and re-driven live on a disposable Revit 2019.3.1.0 whose deployed
+> DLL SHA256 matched the fresh main build, 1307 unit + 37 arch tests
+> green, 50+ drives, every feature covered): `execute_raw` left the
+> destructive gate in PR #394 — it answers immediately with zero
+> decisions and zero `destructive_gate` lines, so every raw-parks-on-a-
+> decision narrative, drive and gotcha in decisions-and-holds.md and
+> auth-and-config.md was rewritten around `delete_element` (the decline
+> journey re-proven live: `outcome:"not_started"`,
+> `error_code:"declined_by_human"`, journal `refused`, the target wall
+> preserved; the 409 `host_waiting_for_user` under a pending decision
+> re-proven on `create_wall`). `execute_raw` results are JSON since PR
+> #405: `return 6*7;` answers the NUMBER 42 (never the string "42"),
+> `return doc;` answers `{"type":"Autodesk.Revit.DB.Document"}` — the
+> raw expectations in auth-and-config.md were rewritten accordingly.
+> PR #399's up-front `file_type`/extension mismatch refusal and the
+> canonical `output_path` rewrite (`.jpeg`→`.jpg`) are in
+> view-commands.md with live values; PR #400's TransactionGroup
+> rollback paragraph replaced the stale committed-hide gotcha, with the
+> measured oracle trap that rac_basic's {3D} view 960621 SHIPS with
+> `IsSectionBoxActive == true` (delta, not absolute). The Go client's
+> typed array gate now refuses bad elements by index —
+> `remove_view_from_sheet --view_ids <id>,abc` exits 1 before sending
+> (sheet-viewports.md), and `doc_save_as`'s PR #391 keys
+> (`compact`, `save_local_before`… via `schema`) joined
+> document-commands.md. Line references that drifted with the contract
+> PRs were refreshed across all ten files. Product gap candidate
+> investigated and dismissed: after `export_element_snapshot` on {3D},
+> `IsSectionBoxActive` reads true — the pristine sample reads true
+> too, so the snapshot neither set nor kept it.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -502,8 +535,9 @@ any HTTP caller.
   `document_unconfirmed` (every handler without `IReadOnlyCommand` or
   `IDocumentEstablishingCommand`, only `doc_open` carries the latter) →
   the read-only lock → the DESTRUCTIVE decision gate — a handler
-  implementing `IDestructiveCommand` (`execute_raw`, `delete_element`,
-  `doc_close` unless `save=true`, `doc_save_as` with `--overwrite true`)
+  implementing `IDestructiveCommand` (`delete_element`,
+  `doc_close` unless `save=true`, `doc_save_as` with `--overwrite true`;
+  `execute_raw` left the gate in PR #394, 2026-12-28)
   runs only after a person allows it or a grant covers it; non-dry-run
   writes while a decision is pending are refused 409 pre-queue
   (`RefusedWhileWaiting`); after the wait the gate re-checks the active
@@ -753,9 +787,10 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    (committed under suppress, rolled_back under rollback) and an
    `--outcome` filter narrows to exactly one.
 10. `features/decisions-and-holds.md` — the u4/u5 human-in-the-loop
-   surface: the destructive decision gate (`execute_raw`,
-   `delete_element`, `doc_close` unless `--save true`, `doc_save_as
-   --overwrite true`), the decision window + `/api/decisions` + decide
+   surface: the destructive decision gate (`delete_element`,
+   `doc_close` unless `--save true`, `doc_save_as
+   --overwrite true` — `execute_raw` left the gate in PR #394), the
+   decision window + `/api/decisions` + decide
    token, dialog holds (deny list, `dialog_rules.json`, declared
    answers, `dialog_wait_seconds`), `POST /api/task/{id}/answer`, the
    `waiting` frame and resume, `RefusedWhileWaiting`, and the host
