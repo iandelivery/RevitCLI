@@ -157,7 +157,7 @@ func TestDecideHandler_SendsTheBodyAndMapsTheStatus(t *testing.T) {
 		{"unknown choice", 400, 1},
 		{"rejected token", 401, 2},
 		{"rule without a grant", 403, 5},
-		{"already decided", 409, 5},
+		{"409 without an error code", 409, 5},
 		{"unknown decision", 404, 1},
 		{"stopping", 503, 2},
 	}
@@ -190,6 +190,53 @@ func TestDecideHandler_SendsTheBodyAndMapsTheStatus(t *testing.T) {
 			}
 			if stderr != "" || !strings.Contains(stdout, `"outcome": "decided"`) {
 				t.Fatalf("stdout = %q, stderr = %q", stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestDecideHandler_SettledDecisionExitsUsageAndReadsTheTaskBack(t *testing.T) {
+	t.Setenv("REVIT_CLI_DATA_DIR", t.TempDir())
+	auth.SetCacheDir("")
+	t.Cleanup(func() { auth.SetCacheDir("") })
+	cases := []struct {
+		name     string
+		status   int
+		body     string
+		wantExit int
+		wantHint string
+	}{
+		{"already decided", 409, `{"outcome":"conflict","error_code":"decision_conflict","decision":{"decision_id":"d_1","task_id":"t_1","kind":"destructive","state":"decided","choice":"allow_once"}}`,
+			1, "next_action: read_back | revit-cli task -ti t_1"},
+		{"expired", 409, `{"outcome":"expired","error_code":"decision_expired","decision":{"decision_id":"d_1","task_id":"t_1","kind":"destructive","state":"expired"}}`,
+			1, "next_action: read_back | revit-cli task -ti t_1"},
+		{"cancelled", 409, `{"outcome":"cancelled","error_code":"decision_cancelled","decision":{"decision_id":"d_1","task_id":"t_1","kind":"dialog","state":"cancelled"}}`,
+			1, "next_action: read_back | revit-cli task -ti t_1"},
+		{"settled without a task", 409, `{"outcome":"conflict","error_code":"decision_conflict","decision":{"decision_id":"d_1","kind":"review","state":"decided","choice":"accept"}}`,
+			1, "next_action: read_back"},
+		{"rule without a grant", 403, `{"outcome":"destructive_needs_human","error_code":"destructive_needs_human","decision":{"decision_id":"d_1","task_id":"t_1","kind":"destructive","state":"pending"}}`,
+			5, ""},
+		{"burned token", 409, `{"outcome":"token_burned","error_code":"token_burned","decision":{"decision_id":"d_1","task_id":"t_1","kind":"destructive","state":"pending"}}`,
+			5, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := recordingServer(t, tc.status, tc.body, nil)
+			if err := auth.SetAPIKey(srv.URL, "api-key"); err != nil {
+				t.Fatal(err)
+			}
+			h := DecideHandler{BaseURL: srv.URL, Client: srv.Client()}
+
+			code, stdout, stderr := runCommand(t, h, []string{"d_1", "allow_once"})
+
+			if code != tc.wantExit {
+				t.Fatalf("exit code = %d, want %d", code, tc.wantExit)
+			}
+			if got := strings.TrimSuffix(stderr, "\n"); got != tc.wantHint {
+				t.Fatalf("stderr = %q, want the one line %q", stderr, tc.wantHint)
+			}
+			if !strings.Contains(stdout, `"error_code": "`) || !strings.Contains(stdout, `"decision_id": "d_1"`) {
+				t.Fatalf("stdout = %q, want the bridge's answer with its error_code and the record", stdout)
 			}
 		})
 	}
