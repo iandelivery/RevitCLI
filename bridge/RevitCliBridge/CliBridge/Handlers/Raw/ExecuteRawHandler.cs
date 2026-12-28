@@ -16,15 +16,13 @@ namespace RevitCliBridge.Handlers.Raw
     /// Enabled by default; toggled at runtime via the raw-mode command.
     /// Only accessible from localhost for security.
     /// </summary>
-    public class ExecuteRawHandler : BridgeCommandBase, IDestructiveCommand
+    public class ExecuteRawHandler : BridgeCommandBase
     {
         public override string CommandName => "execute_raw";
         public override string Description => "Execute raw C# code (requires server-side enablement)";
         public override string Category => "Raw";
         public override bool SupportsDryRun => true;
         public override string[] Aliases => new[] { "raw_exec", "eval" };
-
-        public bool IsDestructive(QueuedCommand command) => true;
 
         public override CommandParamSchema[] Parameters => new[]
         {
