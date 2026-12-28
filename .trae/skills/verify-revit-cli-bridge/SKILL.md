@@ -474,6 +474,24 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > investigated and dismissed: after `export_element_snapshot` on {3D},
 > `IsSectionBoxActive` reads true — the pristine sample reads true
 > too, so the snapshot neither set nor kept it.
+> Maintained again 2026-12-28 against main `0dae07e` (PR #407 merged:
+> the destructive gate was retuned — `delete_element` LEFT it, running
+> as sent with `undo` restoring the ids (live: a no-wait delete
+> answered a `task_id:` line at once, the task read `completed` /
+> `applied` with a `deleted` receipt, `pending_decisions` stayed 0,
+> and one `undo` brought the wall back), and `doc_sync` JOINED it for
+> `compact` or `relinquish` (live on the non-workshared scratch:
+> `doc_sync --compact true --no-wait` parked with decision
+> `d_5d962a58…` and `pending_decisions 1`; decline answered
+> `not_started` / `declined_by_human` with a `refused` journal record;
+> flipping read-only on and then allowing answered `not_started` /
+> `read_only`; a plain `doc_sync` ran ungated into the
+> "Document is not workshared" handler error with zero decisions; raw
+> `compact:"abc"` answered the pre-gate `invalid_parameter` with the
+> canonical units echo). The session's only two `destructive_gate`
+> lines were both `doc_sync`. decisions-and-holds, document-commands,
+> view-commands, annotation-commands, failures-journal and SKILL.md
+> were rewritten around the new membership.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -536,13 +554,15 @@ any HTTP caller.
   `IDocumentEstablishingCommand`, only `doc_open` carries the latter) →
   the read-only lock → the DESTRUCTIVE decision gate — a handler
   implementing `IDestructiveCommand` (`delete_element`,
-  `doc_close` unless `save=true`, `doc_save_as` with `--overwrite true`;
-  `execute_raw` left the gate in PR #394, 2026-12-28)
+  `doc_close` unless `save=true`, `doc_save_as` with `--overwrite true`,
+  `doc_sync` with `compact` or `relinquish`;
+  `execute_raw` left the gate in PR #394 and `delete_element` in
+  PR #407, both 2026-12-28)
   runs only after a person allows it or a grant covers it; non-dry-run
   writes while a decision is pending are refused 409 pre-queue
   (`RefusedWhileWaiting`); after the wait the gate re-checks the active
-  document and `read_only` once (live 2026-12-22: flipping read-only on
-  while a `delete_element` decision is pending, then allowing, refuses
+  document and `read_only` once (live 2026-12-28: flipping read-only on
+  while a `doc_sync --compact` decision is pending, then allowing, refuses
   the write "the bridge entered read-only mode while the decision was
   pending"); after the handler `warning_policy=rollback`
   can turn a success into exit 4 `Rolled back by warning_policy=rollback:
@@ -787,9 +807,10 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    (committed under suppress, rolled_back under rollback) and an
    `--outcome` filter narrows to exactly one.
 10. `features/decisions-and-holds.md` — the u4/u5 human-in-the-loop
-   surface: the destructive decision gate (`delete_element`,
-   `doc_close` unless `--save true`, `doc_save_as
-   --overwrite true` — `execute_raw` left the gate in PR #394), the
+   surface: the destructive decision gate (`doc_close` unless
+   `--save true`, `doc_save_as --overwrite true`, `doc_sync` with
+   `compact` or `relinquish` — `execute_raw` left the gate in PR #394
+   and `delete_element` in PR #407), the
    decision window + `/api/decisions` + decide
    token, dialog holds (deny list, `dialog_rules.json`, declared
    answers, `dialog_wait_seconds`), `POST /api/task/{id}/answer`, the

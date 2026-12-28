@@ -13,39 +13,46 @@
   (`Hosting\DecisionHost.cs:90-105` — `SetWaitingForUser` at `:99`, resume at
   `:100`), and only an allow verdict runs the handler (`:352-354`) —
   after the wait the router re-checks the active document (`:356-359`)
-  and `read_only` (`:360-363`; live 2026-12-22: read-only flipped on
-  during a pending `delete_element` decision, then allowed → the task
+  and `read_only` (`:360-363`; live 2026-12-28 on a pending `doc_sync
+  --compact` decision: read-only flipped on, then allowed → the task
   fails `not_started` / `read_only` "the bridge entered read-only mode
   while the decision was pending" and the journal gains a `refused`
-  record).
+  record; first proven live 2026-12-22 on `delete_element`).
   Refusals carry `outcome:"not_started"` with `error_code`
   `declined_by_human` / `decision_expired` (`DecisionGate.cs:156-167`)
   and now journal `refused` with their text (PR #378; live 2026-12-22:
   the declined decision's task record read `outcome:"not_started"`,
   `error_code:"declined_by_human"`; live 2026-12-28 the same journey on
-  `delete_element`: decline → task `outcome:"not_started"`,
+  `doc_sync --compact`: decline → task `outcome:"not_started"`,
   `error_code:"declined_by_human"`, a journal record with outcome
-  `refused`, and
-  the target wall STILL EXISTS — a decline preserves the model).
-  The implementors are exactly three since PR #394 (merged cf8741b,
-  2026-12-28): `delete_element` (always, `DeleteElementHandler.cs:16`),
-  `doc_close` (unless `save=true`, `DocCloseHandler.cs:17`) and
-  `doc_save_as --overwrite true` (`DocSaveAsHandler.cs:17-18`) —
-  `execute_raw` used to be the fourth but its `IDestructiveCommand`
-  marker was removed, so raw runs are never gated any more
-  (`ExecuteRawHandler.cs:20-26` at d5f156a is `BridgeCommandBase`
-  only). Every other command is never gated.
+  `refused`, and nothing ran — a decline preserves the model).
+  The implementors changed again in PR #407 (merged 0dae07e,
+  2026-12-28): `doc_close` (unless `save=true`, `DocCloseHandler.cs:17`),
+  `doc_save_as --overwrite true` (`DocSaveAsHandler.cs:17-18`) and
+  `doc_sync` with `compact` or `relinquish` true (`DocSyncHandler.cs:16-18`
+  — a plain sync stays ungated). `delete_element` LEFT the gate in the
+  same PR: deletes run as sent and `undo` restores the ids
+  (live 2026-12-28: `delete_element --element_id <W> --no-wait` answered
+  `task_id:` at once, the task read `completed` / `applied` with a
+  `deleted` receipt, `pending_decisions` stayed 0, and one `undo`
+  brought the wall back). `execute_raw` left in PR #394 — raw runs are
+  never gated. Every other command is never gated.
   Gate order: `ParamValidator.Validate` refuses an unconvertible
   parameter BEFORE the gate (`CommandRouter.cs:244-251` before
   `:292-293`) — PR #378 closed issue #363: a RAW destructive request
   with a bad value answers `invalid_parameter` / `not_started` and
-  raises NO decision (`/api/decisions` stays empty; live 2026-12-22).
+  raises NO decision (`/api/decisions` stays empty; live 2026-12-22 on
+  `delete_element`, re-proven live 2026-12-28 on the new gated command:
+  raw `doc_sync` with `compact:"abc"` → exit 4 `Parameter 'compact'
+  must be a boolean.` with the canonical units echo and zero
+  decisions).
   The typed client still exits 1
   before any request, so no decision is raised either
   (`client\internal\client\discovery\dynamic.go:96-102`, source-read);
   only a valid id does — live 2026-12-20: typed `delete_element` on id
   198694 (`--no-wait`) parked on the pending decision `d_ec97a1f8…`
-  with the same question, then declined.
+  with the same question, then declined (historical: delete_element
+  left the gate in PR #407).
   A `allow_for_task` answer grants task+document and covers later
   calls in the same task (a batch binds its synthetic sub-commands to
   the running root, `Hosting\DecisionHost.cs:92`).
@@ -101,11 +108,11 @@
   non-dry-run execute with **409** `outcome:"not_started"` and the
   "A person is needed for decision '<id>' ..." message while any
   decision is pending (live 2026-12-28: a typed `create_wall` under a
-  pending `delete_element` decision exited 4 with
-  `error_code:"host_waiting_for_user"`; the 2026-12-20 example used a
-  pending raw decision — raw can no longer BE the pending decision, but
-  a raw call under another command's decision still draws the same
-  409).
+  pending decision exited 4 with `error_code:"host_waiting_for_user"`
+  — the pending decision was `delete_element` on the morning build;
+  since PR #407 the same pending decision comes from
+  `doc_sync --compact`, and the 409 keys on ANY pending decision,
+  `CliHttpServer.cs:629-643`, source-read).
 - Host-state visibility — every SSE heartbeat carries
   `host` (`ui_state`, `active_task`, `queue_depth`, `dialog` with
   `source` event/probe, `dialog_id`, `text`, `in_command`,
@@ -155,25 +162,33 @@ journeys deterministic:
 # auto-answers the dialog: the stream goes accepted -> progress -> completed,
 # NO waiting frame ever (live pair 2026-12-19).
 
-# DESTRUCTIVE GATE (drive it on delete_element; raw left the gate in PR
-# #394 and can no longer park a task):
-revit-cli --pid <PID> create_wall ...        # scratch element W; exit 0
-revit-cli --pid <PID> delete_element --element-id <W> --no-wait
+# DESTRUCTIVE GATE (drive it on doc_sync --compact; raw left the gate in
+# PR #394, delete_element in PR #407 — neither can park a task any more):
+revit-cli --pid <PID> doc_sync --compact true --no-wait
 #   task accepted -> parks waiting_for_user with the decision
-#   "Command 'delete_element' can destroy or overwrite work in 'model'. Allow it?"
+#   "Command 'doc_sync' can destroy or overwrite work in 'model'. Allow it?"
 #   GET /api/decisions (Bearer) shows it pending; keyed /api/health pending_decisions 1
-revit-cli --pid <PID> create_wall ...        # 409 refused-while-waiting -> exit 4 (live 2026-12-28)
+#   (live 2026-12-28: decision d_5d962a58…, pending_decisions 1)
+revit-cli --pid <PID> create_wall ...        # 409 refused-while-waiting -> exit 4
 revit-cli --pid <PID> decide <decision_id> decline --note "verify pass"
 # exit 0; the task then reads failed/declined: "was declined by a person."
 #   with outcome "not_started", error_code declined_by_human; the journal
-#   gains a "refused" record; <W> STILL EXISTS (a decline preserves the model; live 2026-12-28)
+#   gains a "refused" record and nothing ran (live 2026-12-28: declined
+#   d_5d962a58… -> outcome not_started / declined_by_human, refused record,
+#   zero model change; on a non-workshared sample the handler would answer
+#   "Document is not workshared" AFTER an allow — the gate precedes it)
 revit-cli --pid <PID> next                   # names decide as the next action
 revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
 
-# allow_once (or a second delete answered allow) -> the delete RUNS,
-# the task completes outcome applied with a receipt; <W> is gone
-# (live 2026-12-28: second delete answered allow_once -> W2 exit 4 not found,
-# pending_decisions back to 0)
+# allow_once -> the sync RUNS (on a workshared document it synchronizes;
+# on a scratch rac copy the handler answers "Document is not workshared. …"
+# with the task failed; live 2026-12-28 the plain doc_sync answered that
+# immediately with NO decision — the gate fires only with compact/relinquish)
+
+# delete_element needs NO decision any more (PR #407): it answers at once
+# (live 2026-12-28: `delete_element --element_id <W> --no-wait` -> task_id line,
+# task completed/applied with a deleted receipt, pending_decisions 0) and
+# one `undo` restores the wall (steps_posted 1; live 2026-12-28).
 
 # Historical, no longer reproducible (raw left the gate, PR #394): the
 # 2026-12-20 journey drove these steps on execute_raw --no-wait (pending
@@ -212,16 +227,16 @@ revit-cli --pid <PID> task answer <ended task id> --button ok -> exit 5 "Task '<
 - `decision_ttl_seconds` and `notify_command` are live at raise time
   but absent from the reload diff line (`changed=-`) — do not read the
   diff as "did not reload" (live 2026-12-19).
-- `delete_element` (and `doc_close` without `save`, `doc_save_as
-  --overwrite`) are decision-gated — older recipes whose cleanup step
-  was a bare `delete_element` need a decision answer (or `--dry-run`,
-  which skips the gate). `execute_raw` is NOT gated any more: PR #394
-  (merged cf8741b, 2026-12-28) removed its destructive marker, so a raw
-  run answers immediately with zero decisions and zero `destructive_gate`
-  lines (live 2026-12-28 on raw alone; source-read: `RefusedWhileWaiting`
-  still 409s any non-read-only non-dry-run execute — raw included — while
-  another command's decision is pending; the old "every `raw -j` write is
-  decision-gated since u5" claim is dead).
+- `doc_close` (without `save`), `doc_save_as --overwrite` and
+  `doc_sync --compact`/`--relinquish` are decision-gated — older recipes
+  whose cleanup step was a bare `delete_element` or a raw write need NO
+  decision answer any more: `delete_element` left the gate in PR #407
+  (deletes run as sent, `undo` restores) and raw left it in PR #394
+  (`--dry-run` still skips the gate where a handler supports it).
+  Live 2026-12-28: `execute_raw`, `delete_element` and a plain
+  `doc_sync` all completed with zero decisions and zero
+  `destructive_gate` lines; only the two `doc_sync --compact` drives
+  wrote gate lines all session.
 - Gate order — a RAW destructive command with an unconvertible typed
   value is refused BEFORE any decision since PR #378 (issue #363
   closed): `ParamValidator.Validate` runs in the router pre-flight

@@ -479,8 +479,10 @@ Run "gone-1" ($U + @("get_element_by_id","--element_id","<LAST_ID>"))   # exit 4
 
 - The destructive gate (`CommandRouter.cs:292-293`, `:327-367`) gates
   none of these
-  commands — its implementors are only `execute_raw`, `delete_element`,
-  `doc_close` and `doc_save_as`. `ParamValidator.Validate`
+  commands — its implementors are only `doc_close`, `doc_save_as` and
+  `doc_sync` (with `compact` or `relinquish`, PR #407); `execute_raw`
+  (PR #394) and `delete_element` (PR #407) are not gated any more.
+  `ParamValidator.Validate`
   (`CommandRouter.cs:244-251`) precedes the view gate, so a bad typed
   value answers the `invalid_parameter` refusal before any view policy
   runs (live 2026-12-22: `points[0]`, `element_id is required`, the

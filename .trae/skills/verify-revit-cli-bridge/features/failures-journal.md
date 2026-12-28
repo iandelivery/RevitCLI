@@ -27,9 +27,12 @@
   refusal message in `error` at `:417-419`) — live 2026-12-22:
   raw `no_such_cmd` and a raw `get_units` with `units length=yard`
   both listed as `"outcome": "refused"` with their texts, and a
-  declined `delete_element` decision landed a `refused` record with
-  `declined_by_human` while the same probe on the 2026-12-19 build
-  added none. An error
+  declined decision landed a `refused` record with
+  `declined_by_human` (the 2026-12-22 probe used `delete_element`,
+  then still gated; live 2026-12-28 the same journey on
+  `doc_sync --compact` — declined d_5d962a58…, journal seq with
+  outcome `refused` naming it) while the same probe on the 2026-12-19
+  build added none. An error
   answered INSIDE the handler is still journaled as `failed`:
   `handlerRan` is set at the `Execute` call and the journal counts an
   answered error, so a live handler error — `Element with ID N not
