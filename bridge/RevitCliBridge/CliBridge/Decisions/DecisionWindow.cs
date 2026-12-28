@@ -12,10 +12,10 @@ namespace RevitCliBridge.Decisions
     /// allowed choices as buttons, and the time left. A click is one answer
     /// through <see cref="DecisionRegistry.Decide"/> on channel revit. The
     /// window is not the only way to answer: once the record is no longer
-    /// pending the window says who answered and closes by itself. Closing
-    /// the window is not an answer, so a close is refused while the record
-    /// is pending; the decision expires on its own and the window then
-    /// closes. The window is never a dialog to the host probe.
+    /// pending the window closes by itself. Closing the window is not an
+    /// answer, so a close is refused while the record is pending; the
+    /// decision expires on its own and the window then closes. The window
+    /// is never a dialog to the host probe.
     /// </summary>
     public sealed class DecisionWindow : Window
     {
@@ -127,7 +127,6 @@ namespace RevitCliBridge.Decisions
             }
             else if (record is not null && record.State == DecisionState.Decided)
             {
-                _status.Text = UiText.Format("decision.answeredElsewhere", record.Choice ?? string.Empty);
                 _answered?.Invoke(record);
             }
             else
@@ -142,8 +141,6 @@ namespace RevitCliBridge.Decisions
             var record = _registry.Get(_decisionId);
             if (record is null || record.State != DecisionState.Pending)
             {
-                if (!_done && record is { State: DecisionState.Decided } && _status.Text.Length == 0)
-                    _status.Text = UiText.Format("decision.answeredElsewhere", record.Choice ?? string.Empty);
                 ForceClose();
                 return;
             }
