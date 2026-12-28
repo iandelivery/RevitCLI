@@ -130,7 +130,6 @@ namespace RevitCliBridge
             ["decision.option.decline"] = E("Decline", "拒绝", "拒絕", "拒否"),
             ["decision.expiresIn"] = E("{0} s left", "剩余 {0} 秒", "剩餘 {0} 秒", "残り {0} 秒"),
             ["decision.answered"] = E("Answered: {0}", "已回答：{0}", "已回答：{0}", "回答: {0}"),
-            ["decision.answeredElsewhere"] = E("Answered elsewhere: {0}", "已在别处回答：{0}", "已在別處回答：{0}", "別の場所で回答されました: {0}"),
             ["decision.refused"] = E("Refused: {0}", "已拒绝：{0}", "已拒絕：{0}", "拒否されました: {0}"),
             ["decision.closeRefused"] = E("Closing this window is not an answer. It closes by itself once the decision is answered or expires.",
                 "关闭此窗口不构成回答。决定被回答或到期后，窗口会自行关闭。",

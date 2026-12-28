@@ -85,7 +85,9 @@ namespace RevitCliBridge.Hosting
         /// know, so the decision is bound to the running root task, and a
         /// grant given for it covers the whole batch. The question names
         /// the documents the command will close when it closes any besides
-        /// the active one.
+        /// the active one. The decision's window is closed here once the
+        /// wait ends, whatever the verdict, so it is gone before the
+        /// caller runs the handler.
         /// </summary>
         public (DecisionGate.Verdict Verdict, DecisionRecord? Record) AuthorizeDestructive(string taskId, string command, string? documentTitle, string? fingerprint,
             IReadOnlyList<DocumentToClose>? documentsToClose = null)
@@ -99,6 +101,7 @@ namespace RevitCliBridge.Hosting
                 () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(root)),
                 () => TaskRegistry.ResumeWaiting(root),
                 raised => Announce(raised, true, DecisionGate.GrantOf, ApplyAnswer));
+            if (record is not null && _windows.TryGetValue(record.DecisionId, out var window)) window.ForceClose();
             CliLogger.Info("destructive_gate",
                 ("task_id", root), ("command", command), ("verdict", verdict.ToString().ToLowerInvariant()),
                 ("decision_id", record?.DecisionId ?? "-"), ("choice", record?.Choice ?? "-"));

@@ -167,6 +167,13 @@ releases before v1.12.0 live on the
   question.** Compaction rewrites the central file in place and
   relinquish hands all ownership back to the team, so a person decides
   before either runs; a plain sync stays ungated.
+- **A decision answered from the client closes its window before the
+  handler runs.** The destructive gate now closes the decision window
+  itself when the wait ends, whatever the verdict. The window used to
+  close on its own timer, which ticks five times slower than the poll
+  that releases the parked task, so a remote `revit-cli decide` left the
+  window on screen, on top of Revit with a frozen countdown, for as long
+  as the handler ran.
 
 ### The agent contract in the client
 
