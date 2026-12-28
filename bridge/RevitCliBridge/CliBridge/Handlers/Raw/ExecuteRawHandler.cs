@@ -1,5 +1,6 @@
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
+using Newtonsoft.Json;
 using RevitCliBridge.Abstractions;
 using RevitCliBridge.Models;
 using System;
@@ -23,6 +24,11 @@ namespace RevitCliBridge.Handlers.Raw
         public override string Category => "Raw";
         public override bool SupportsDryRun => true;
         public override string[] Aliases => new[] { "raw_exec", "eval" };
+
+        private static readonly JsonConverter[] ResultConverters =
+        {
+            new RevitValueJsonConverter(new OpaqueNamespaceJsonConverter(new[] { "Autodesk.Revit" }))
+        };
 
         public override CommandParamSchema[] Parameters => new[]
         {
@@ -49,7 +55,7 @@ namespace RevitCliBridge.Handlers.Raw
                         "Autodesk.Revit.UI",
                         "Autodesk.Revit.DB.Structure"
                     },
-                    ReturnConvention = "Use 'return <value>;' to return a result.",
+                    ReturnConvention = "Use 'return <value>;' to return a result. It comes back as JSON: objects and arrays as data, strings as strings, null as null, an ElementId as its integer value, an Element as { id, name, category }, points, transforms, bounding boxes and colours as their coordinates, any other Revit object as { type }. Project what you need into your own object.",
                     Prerequisites = new[]
                     {
                         "Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable this command",
@@ -62,7 +68,7 @@ namespace RevitCliBridge.Handlers.Raw
                         {
                             "csharp",
                             "Code is compiled as the body of: public static object Execute(UIApplication app, Document doc) { <your_code> } "
-                            + "You can directly use 'app' and 'doc'. Use 'return' to send back a result. "
+                            + "You can directly use 'app' and 'doc'. Use 'return' to send back a result; it is serialized to JSON, so an ElementId is an integer, an Element is { id, name, category }, a point is { x, y, z }, a bounding box is { min, max, transform, enabled }, and every other Revit object is { type } unless you project it into your own object. "
                             + "For model changes, wrap in: using (var t = new Transaction(doc, \"name\")) { t.Start(); ... t.Commit(); }"
                         }
                     }
@@ -163,14 +169,7 @@ namespace RevitCliBridge.Handlers.Raw
                 
                 var result = executeMethod.Invoke(null, new object[] { app, doc });
 
-                var resultStr = result?.ToString() ?? "null";
-
-                return CommandResponse.Success(cmd.TaskId, new
-                {
-                    language = "csharp",
-                    result = resultStr,
-                    output = resultStr
-                }).ToJson();
+                return ExecuteRawResult.Response(cmd.TaskId, "csharp", result, ResultConverters);
             }
             catch (Exception ex)
             {

@@ -225,6 +225,22 @@ releases before v1.12.0 live on the
   until the document was reopened. The hide, the section box and the
   export now run inside one transaction group that is rolled back, so
   `undo` reaches only the caller's own changes.
+- **`execute_raw` returns the script result as JSON.** The handler used to
+  answer `result` and `output` with `ToString()`, so an anonymous object
+  came back as `{ id = 123, name = demo }` and a list as its type name.
+  Both keys now carry the same JSON value: a string stays a string, `null`
+  stays `null`, numbers and booleans stay numbers and booleans, an enum is
+  its name, a collection is an array and an object is an object. An
+  `ElementId` is its integer value, an `Element` is `{ id, name, category }`,
+  `XYZ`, `UV`, `Transform`, `BoundingBoxXYZ` and `Color` are their
+  coordinates, and every other Revit object is `{ "type": "<full name>" }`
+  and is never walked: the API hands out a fresh wrapper for the same
+  native object on every access, so a graph walk over `Document`,
+  `Category` or `Transform.Inverse` found no cycle and overflowed the
+  stack, taking Revit down with it. A reference loop inside a plain CLR
+  object is skipped; a getter that throws fails the command with the
+  serializer's error instead of dropping the member. The command's return
+  convention and C# notes describe the shapes.
 
 ### Configuration
 
