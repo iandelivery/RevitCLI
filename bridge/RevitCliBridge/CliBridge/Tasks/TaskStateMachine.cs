@@ -156,8 +156,10 @@ namespace RevitCliBridge.Tasks
         public static void SetTimeout(TaskInfo? task, string errorJson)
         {
             if (task is null) return;
+            CliTaskStatus status = task.Status;
+            task.BeforeTimeoutAttempt?.Invoke();
             EndAsTimeout(task, errorJson,
-                task.Status == CliTaskStatus.Pending ? TaskOutcome.NotStarted : TaskOutcome.Unknown);
+                status == CliTaskStatus.Pending ? TaskOutcome.NotStarted : TaskOutcome.Unknown);
         }
 
         /// <summary>

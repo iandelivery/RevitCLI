@@ -220,6 +220,13 @@ namespace RevitCliBridge.Tasks
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>
+        /// Runs when a deadline fires, after the outcome is chosen and
+        /// before the task lock is taken. Tests use it to start the task
+        /// in that window.
+        /// </summary>
+        internal Action? BeforeTimeoutAttempt { get; set; }
+
+        /// <summary>
         /// Arms the task-owned deadline for this task. When <paramref name="budget"/>
         /// elapses before any terminal transition, the task moves to Timeout with
         /// <paramref name="timeoutErrorJson"/> as its result, unless the task

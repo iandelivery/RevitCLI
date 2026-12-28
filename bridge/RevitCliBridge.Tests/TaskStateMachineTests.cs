@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -306,6 +307,61 @@ namespace RevitCliBridge.Tests
         public void SetTimeout_NoOpOnNullTask()
         {
             TaskStateMachine.SetTimeout(null, "{}");
+        }
+
+        [Fact]
+        public async Task SetTimeout_TaskStartedAfterTheDeadlineFired_EndsTimeoutUnknownAndKeepsTheRequestId()
+        {
+            var task = NewTask();
+            task.RequestId = "req-1";
+            var frames = new List<string>();
+            task.OnSseEvent += (name, _) => frames.Add(name);
+            task.BeforeTimeoutAttempt = () => TaskStateMachine.SetRunning(task);
+            var timeoutJson = "{\"message\":\"timed out\"}";
+
+            TaskStateMachine.SetTimeout(task, timeoutJson);
+
+            Assert.Equal(CliTaskStatus.Timeout, task.Status);
+            Assert.Equal(TaskOutcome.Unknown, task.Outcome);
+            Assert.Equal("req-1", task.RequestId);
+            Assert.Equal(timeoutJson, task.ResultJson);
+            Assert.True(task.Tcs.Task.IsCompleted);
+            Assert.Equal(timeoutJson, await task.Tcs.Task);
+            Assert.Equal(new[] { "progress", "failed" }, frames);
+        }
+
+        [Fact]
+        public void SetTimeout_PendingTask_EndsTimeoutNotStartedAndReleasesTheRequestId()
+        {
+            var task = NewTask();
+            task.RequestId = "req-1";
+
+            TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
+
+            Assert.Equal(CliTaskStatus.Timeout, task.Status);
+            Assert.Equal(TaskOutcome.NotStarted, task.Outcome);
+            Assert.Null(task.RequestId);
+            Assert.True(task.Tcs.Task.IsCompleted);
+        }
+
+        [Fact]
+        public void SetTimeout_TaskWaitingForAUser_IsLeftAlone()
+        {
+            var task = NewTask();
+            task.RequestId = "req-1";
+            var frames = new List<string>();
+            task.OnSseEvent += (name, _) => frames.Add(name);
+            TaskStateMachine.SetRunning(task);
+            TaskStateMachine.SetWaitingForUser(task);
+            frames.Clear();
+
+            TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
+
+            Assert.Equal(CliTaskStatus.WaitingForUser, task.Status);
+            Assert.Null(task.Outcome);
+            Assert.Equal("req-1", task.RequestId);
+            Assert.False(task.Tcs.Task.IsCompleted);
+            Assert.Empty(frames);
         }
 
         [Fact]
