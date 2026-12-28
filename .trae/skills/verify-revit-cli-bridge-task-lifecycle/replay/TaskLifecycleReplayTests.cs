@@ -196,7 +196,7 @@ namespace RevitCliBridge.Tests
                 task.Ledger = ledger;
                 task.OnSseEvent += (_, _) => linesAtFrame.Add(LastLine(dir));
                 TaskStateMachine.SetRunning(task);
-                TaskStateMachine.SetWaitingForUser(task);
+                TaskStateMachine.SetWaitingForUser(task, null);
                 TaskStateMachine.SetTimeout(task, TimeoutJson);
                 Assert.Equal(2, File.ReadAllLines(DayFile(dir)).Length);
                 TaskStateMachine.SetLost(task);
@@ -356,6 +356,56 @@ namespace RevitCliBridge.Tests
         }
 
         /// <summary>
+        /// Since PR #416 the deadline chooses its outcome under the task lock with
+        /// the first pair the table admits (not_started, then unknown). A task the
+        /// Revit thread starts in the window between the deadline firing and the
+        /// attempt (<see cref="TaskInfo.BeforeTimeoutAttempt"/>) ends timeout /
+        /// unknown and keeps its request id, progress before failed on the wire, and
+        /// the completion Revit reports afterwards is its late outcome. A pending
+        /// task ends timeout / not_started and releases its id; a waiting task is
+        /// left alone with both pairs refused.
+        /// </summary>
+        [Fact]
+        public void TestVerify_Sequential_TimeoutOutcomeChosenUnderLock_StartedTaskStillEnds()
+        {
+            var wire1 = new List<string>();
+            var started = NewTask(1, wire1, "req-1");
+            started.BeforeTimeoutAttempt = () => TaskStateMachine.SetRunning(started);
+            TaskStateMachine.SetTimeout(started, TimeoutJson);
+            Assert.Equal(CliTaskStatus.Timeout, started.Status);
+            Assert.Equal(TaskOutcome.Unknown, started.Outcome);
+            Assert.Equal("req-1", started.RequestId);
+            Assert.Equal(TimeoutJson, started.ResultJson);
+            Assert.Equal("timeout", OutcomeOf(TcsJson(started)));
+            Assert.Equal(new[] { "progress", "failed" }, wire1);
+            Assert.Null(started.LateOutcomeJson);
+            TaskStateMachine.SetCompleted(started, OkJson);
+            Assert.Equal(CliTaskStatus.Timeout, started.Status);
+            Assert.Contains("\"outcome\":\"applied\"", started.LateOutcomeJson);
+            Assert.Equal("req-1", started.RequestId);
+            Assert.Equal(new[] { "progress", "failed" }, wire1);
+
+            var wire2 = new List<string>();
+            var pending = NewTask(2, wire2, "req-2");
+            TaskStateMachine.SetTimeout(pending, TimeoutJson);
+            Assert.Equal(CliTaskStatus.Timeout, pending.Status);
+            Assert.Equal(TaskOutcome.NotStarted, pending.Outcome);
+            Assert.Null(pending.RequestId);
+            Assert.Equal(new[] { "failed" }, wire2);
+
+            var wire3 = new List<string>();
+            var waiting = NewTask(3, wire3, "req-3");
+            TaskStateMachine.SetRunning(waiting);
+            Assert.True(TaskStateMachine.SetWaitingForUser(waiting, null));
+            TaskStateMachine.SetTimeout(waiting, TimeoutJson);
+            Assert.Equal(CliTaskStatus.WaitingForUser, waiting.Status);
+            Assert.Null(waiting.Outcome);
+            Assert.Equal("req-3", waiting.RequestId);
+            Assert.False(waiting.Tcs.Task.IsCompleted);
+            Assert.Equal(new[] { "progress", "waiting" }, wire3);
+        }
+
+        /// <summary>
         /// The deadline never ends a task that waits for a user, and lost ends it with
         /// outcome unknown: the table refuses the first and allows the second.
         /// </summary>
@@ -365,7 +415,7 @@ namespace RevitCliBridge.Tests
             var wire = new List<string>();
             var task = NewTask(1, wire, "req-w");
             TaskStateMachine.SetRunning(task);
-            Assert.True(TaskStateMachine.SetWaitingForUser(task));
+            Assert.True(TaskStateMachine.SetWaitingForUser(task, null));
             TaskStateMachine.SetTimeout(task, TimeoutJson);
             Assert.Equal(CliTaskStatus.WaitingForUser, task.Status);
             Assert.Null(task.Outcome);
@@ -494,6 +544,44 @@ namespace RevitCliBridge.Tests
         }
 
         /// <summary>
+        /// The real deadline watcher (PR #314) races the Revit thread starting the
+        /// task: thread A runs <see cref="TaskStateMachine.SetRunning"/>, thread B
+        /// arms the real deadline (alternating 0 ms and 1 ms budgets so both orders
+        /// occur). DeadlineEndsOpenTask must hold on the real code since PR #416:
+        /// the watcher's one locked attempt ends the task in every trial, not
+        /// started with its id released and no progress frame when it found the
+        /// task pending, unknown with its id kept and progress before failed when
+        /// it found it running. A started task is never left running with its
+        /// deadline spent (issue #371).
+        /// </summary>
+        [Fact]
+        public void TestVerify_Concurrent_StartVsDeadline_TheDeadlineEndsAStartedTask()
+        {
+            int notStarted = 0, unknown = 0;
+            var (torn, closestNs, samples) = Race(
+                (t, _) => TaskStateMachine.SetRunning(t),
+                (t, i) => t.ArmDeadline(Budget(i), TimeoutJson),
+                after: t =>
+                {
+                    if (t.Outcome == TaskOutcome.NotStarted) notStarted++;
+                    else if (t.Outcome == TaskOutcome.Unknown) unknown++;
+                },
+                consistent: (t, wire) => t.Status == CliTaskStatus.Timeout
+                    && t.Tcs.Task.IsCompleted && TcsJson(t) == TimeoutJson && t.ResultJson == TimeoutJson
+                    && TerminalFrames(wire).SequenceEqual(new[] { "failed" })
+                    && wire.LastOrDefault() == "failed"
+                    && (t.Outcome == TaskOutcome.NotStarted
+                        ? t.RequestId == null && wire.SequenceEqual(new[] { "failed" })
+                        : t.Outcome == TaskOutcome.Unknown && t.RequestId != null && wire.SequenceEqual(new[] { "progress", "failed" })),
+                settle: true);
+            RequireOverlap(closestNs);
+            Assert.True(notStarted > 0 && unknown > 0,
+                $"INCONCLUSIVE: the race produced only one order (not started {notStarted}, unknown {unknown} of {Trials}); rerun on an idle machine");
+            Assert.True(torn == 0,
+                $"{torn} of {Trials} trials ended with a task still open after its deadline fired, or with a task record, an outcome, a TCS result or SSE frames that disagree (closest approach {closestNs} ns): {string.Join(" | ", samples)}");
+        }
+
+        /// <summary>
         /// The real deadline watcher races a task parking on a user (PR #333). The task
         /// either waits with no outcome, an open completion source and no end frame, or it
         /// timed out before it parked with not started or unknown and one end frame. A
@@ -504,7 +592,7 @@ namespace RevitCliBridge.Tests
         {
             int waiting = 0, timedOut = 0;
             var (torn, closestNs, samples) = Race(
-                (t, _) => { TaskStateMachine.SetRunning(t); TaskStateMachine.SetWaitingForUser(t); },
+                (t, _) => { TaskStateMachine.SetRunning(t); TaskStateMachine.SetWaitingForUser(t, null); },
                 (t, i) => t.ArmDeadline(Budget(i), TimeoutJson),
                 after: t =>
                 {
