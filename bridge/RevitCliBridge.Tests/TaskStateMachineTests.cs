@@ -352,7 +352,7 @@ namespace RevitCliBridge.Tests
             var frames = new List<string>();
             task.OnSseEvent += (name, _) => frames.Add(name);
             TaskStateMachine.SetRunning(task);
-            TaskStateMachine.SetWaitingForUser(task);
+            TaskStateMachine.SetWaitingForUser(task, null);
             frames.Clear();
 
             TaskStateMachine.SetTimeout(task, "{\"message\":\"timed out\"}");
