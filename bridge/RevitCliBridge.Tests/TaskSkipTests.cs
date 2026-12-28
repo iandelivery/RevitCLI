@@ -72,7 +72,7 @@ namespace RevitCliBridge.Tests
         {
             var task = NewTask();
             TaskStateMachine.SetRunning(task);
-            TaskStateMachine.SetWaitingForUser(task);
+            TaskStateMachine.SetWaitingForUser(task, null);
 
             var skipped = TaskStateMachine.SkipPending(task, SkipJson);
 
