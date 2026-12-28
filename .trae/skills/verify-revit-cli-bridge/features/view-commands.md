@@ -7,14 +7,14 @@ the lock except `get_element_boxes` and `get_views`. Both carry
 `IReadOnlyCommand` (`GetElementBoxesHandler.cs:10`,
 `GetViewsHandler.cs:10`), and the schema of `get_element_boxes` shows
 `read_only` true (live 2026-12-13). So the router lets them through
-while the lock is on (`CommandRouter.cs:272-274`; `get_element_boxes`
+while the lock is on (`CommandRouter.cs:288-290`; `get_element_boxes`
 source-read, not driven under the lock; `get_views` shares the branch
 with the `get_*` list commands). No write command here carries it, so
 `set_active_view`,
 `zoom_to_fit`, `export_view`, `export_element_snapshot`, and the rest
 are refused with exit 4 "…is blocked: the bridge is in read-only mode."
 carrying top-level `outcome:"not_started"`, the units echo and journal
-outcome `refused` (`CommandRouter.cs:272-274` then `:288-294`; live
+outcome `refused` (`CommandRouter.cs:288-290` then `:304-310`; live
 2026-12-18 for `zoom_to_fit`, echo + refused re-proven live 2026-12-22
 on `create_wall`)
 while the lock is on (see auth-and-config.md). `select_elements`
@@ -69,7 +69,7 @@ outside this family — `TagRooms`, `GetSymbolInstances`,
 `CreateDimensions`, `CreateTextNote`, `CreateSpotElevation`,
 `CreateSpotCoordinate`, `CreateFilledRegion`, `CreateDetailLines` —
 and all fifteen are published by the one `BuildDef` branch,
-`CommandSchemaCache.cs:93`); the
+`CliBridge/Discovery/CommandSchemaCache.cs:91`); the
 bespoke resolvers below (`set_section_box`, `export_view`,
 `create_view`, `apply_view_template`) do not. Two extra up-front rules
 landed in PR #143: a non-printable target (`CanBePrinted == false`:
@@ -87,7 +87,7 @@ schedules and browser rows fall to the generic refusal.
   view_type,dry_run}` (FloorPlan / CeilingPlan / EngineeringPlan / AreaPlan
   / Section / ThreeD). Since PRs #377/#378 the missing/bad type checks
   run in the router pre-flight (`ParamValidator` over the schema enum,
-  `CommandRouter.cs:228-235`): missing → `Parameter 'type' is
+  `CommandRouter.cs:244-251`): missing → `Parameter 'type' is
   required.` (raw only — typed, the client exits 1 `Error: --type is
   required`), bad type → `Parameter 'type' must be one of: plan,
   ceiling_plan, structural_plan, area_plan, section, 3d.` — live
@@ -129,13 +129,13 @@ schedules and browser rows fall to the generic refusal.
   `DuplicateViewHandler.cs` check unreachable; live 2026-12-22 — the
   2026-12-13 build answered `Missing required parameter: view_id.`).
   An id that names no View → `View with ID N not
-  found.` (`HandlerUtilities.cs:212` — the `TryResolveOptionalView`
-  sibling; `:133` is `TryResolveView`) with a `rejection`
+  found.` (`HandlerUtilities.cs:196` — the `TryResolveOptionalView`
+  sibling; `:100` is `TryResolveView`) with a `rejection`
   {kind:"NotFound",reason:"None",policy:"AnyPrintableView"} (live
   2026-12-03; the old `Element with ID N is not a view.` is gone with the
   guard rework) and top-level `outcome:"not_started"` — every view
   refusal carries it, since each branch funnels through
-  `CommandResponse.ViewRejected` (`HandlerUtilities.cs:230-249`,
+  `CommandResponse.ViewRejected` (`HandlerUtilities.cs:214-233`,
   `Abstractions/CommandResponse.cs:118-126`; PR #333; since PRs
   #377/#378 with the units echo and journal `refused`). Template source → `View N is a
   view template. Pass a
@@ -240,7 +240,7 @@ schedules and browser rows fall to the generic refusal.
   `dpi:"DPI_72"`, file_size 98225. Live 2026-12-13 and 2026-12-19 the same drive
   exits 0 with file_size 98410). The handler checks only `IsTemplate`
   on the view that is ACTIVE when the command starts
-  (`ExportViewHandler.cs:56-58` — no `TryResolveView`, no printability
+  (`ExportViewHandler.cs:57-58` — no `TryResolveView`, no printability
   guard; the `cannot be exported` text is handed to `ViewRejected`, which
   emits the shared template message for a Template verdict,
   `HandlerUtilities.cs:240-245`) — unreachable live, because the Revit
@@ -264,18 +264,22 @@ schedules and browser rows fall to the generic refusal.
   JSON has the keys message, status, task_id and units and no rejection
   key). With a name the
   handler switches the active view to the target BEFORE opening the
-  transaction (`:134-143`) and restores the previous one in a `finally`
-  (`:163-167`), so the
+  transaction (`:141-147`) and restores the previous one in a `finally`
+  (`:167-171`), so the
   active view is unchanged afterwards — also after a failed export (live
   2026-12-10: {3D} and Level 2 both survived). Without `--view_name` the
   active view is exported. `--output_path` defaults to
-  `<temp>\revit_export.png` (`:79-80`); `--dpi` defaults to `300` →
+  `<temp>\revit_export.png` (`:80-82`); `--dpi` defaults to `300` →
   `dpi:"DPI_300"`; `dpi` is a schema string enum, so a bad value refuses
   in the router pre-flight `Parameter 'dpi' must be one of: 72, 150,
   300, 600.` before units and the view gate. The value mappings live in
   `ImageExportFormats` (Handlers/Views), shared by both export
-  handlers: every declared value has an arm, the absent value defaults
-  at the read (`?? "300"` / `?? "png"`), and an undeclared value throws
+  handlers: every declared value has an arm, an absent `dpi` defaults
+  at the read (`?? "300"`, `ExportViewHandler.cs:86`), an absent
+  `file_type` is DERIVED from the output path's extension
+  (`:88-94`; the snapshot falls back to `"png"` only when
+  `output_path` is also absent, `ExportElementSnapshotHandler.cs:98`),
+  and an undeclared value throws
   `ParameterReader.NotOneOf` with the SAME sentence the router uses —
   so the API-visible refusal is unchanged while the old silent-default
   arms are gone (live 2026-12-22 on the merged build: raw
@@ -292,7 +296,9 @@ schedules and browser rows fall to the generic refusal.
   result echoes `export_range` and `shadow_file_type`, and BOTH ARE
   declared parameters (`ExportViewHandler.cs:32-36`, enum
   `current_view|visible_region`, default `current_view`; `:22-26`,
-  enum png/bmp/jpeg/tiff/targa, default png — read at `:86-87`): live
+  enum png/bmp/jpeg/tiff/targa with NO published default — an omitted
+  value derives from the extension, and `shadow_file_type` FOLLOWS the
+  derived `file_type` when omitted, `:25`, `:98`): live
   2026-12-20, `export_view --export_range visible_region
   --shadow_file_type png` exits 0 with `"export_range":
   "VisibleRegionOfCurrentView"` and `"shadow_file_type": "PNG"` in the
@@ -317,7 +323,7 @@ schedules and browser rows fall to the generic refusal.
   old `The specified view is a view template.` is gone); schedule/browser
   → `View 'Planting Schedule' (Schedule) cannot be exported as an
   image.`; sheet → `Snapshot export is not supported on sheet views.`
-  (keyed on the RESOLVED target, `ExportElementSnapshotHandler.cs:119-120`
+  (keyed on the RESOLVED target, `ExportElementSnapshotHandler.cs:125-126`
   — the active view when no `view_id` is passed; live 2026-12-19: with
   `--view_id 312` on wall 198694 → "Element snapshot exported
   successfully.", `file_size` 12230); no
@@ -327,7 +333,7 @@ schedules and browser rows fall to the generic refusal.
   (live 2026-12-06). WITHOUT `element_ids` the command silently uses the
   CURRENT SELECTION and only then fails with `No element_ids provided
   and the current selection is empty.` when that is empty too
-  (`ExportElementSnapshotHandler.cs:72-77`, source-read 2026-12-15) —
+  (`ExportElementSnapshotHandler.cs:72-76`, source-read 2026-12-15) —
   pass `--element_ids` explicitly in every drive.
 - `hide_elements` / `unhide_elements --element_ids [--view_id]` (two
   commands since PR #143; the old router alias made `unhide_elements`
@@ -420,7 +426,8 @@ Run "ev-dry"    ($U + @("export_view","--view_name","Level 1","--dry-run"))     
 Run "ev-range"  ($U + @("export_view","--view_name","Level 1","--output_path","<SCRATCH>\\l1.png","--dpi","72","--export_range","visible_region","--shadow_file_type","png"))   # exit 0, file_size 54726, "export_range":"VisibleRegionOfCurrentView", "shadow_file_type":"PNG" — both flags ARE declared (live 2026-12-20)
 Run "ev-jpg"    ($U + @("export_view","--output_path","<SCRATCH>\\x.jpg"))   # no file_type: derived jpeg, exit 0, a real JPEG at x.jpg (FF D8 FF; live 2026-12-22)
 Run "ev-gif"    ($U + @("export_view","--output_path","<SCRATCH>\\x.gif"))   # exit 4 "Parameter 'output_path' ('…x.gif') names an extension the bridge cannot map to a file type. …" (live 2026-12-22)
-Run "ev-mismatch" ($U + @("export_view","--output_path","<SCRATCH>\\m.jpg","--file_type","png"))   # exit 4 "Revit reported success but no file was written at 'm.jpg'." — the written check (live 2026-12-22)
+Run "ev-mismatch" ($U + @("export_view","--output_path","<SCRATCH>\\m.jpg","--file_type","png"))   # exit 4 UP FRONT "Parameter 'output_path' must end in .png for file_type png. Got '…m.jpg'." — the TypeMismatchError refusal, no file (PR #399; live 2026-12-28; the 2026-12-22 missing-file answer is superseded)
+Run "ev-cjpeg"  ($U + @("export_view","--output_path","<SCRATCH>\\c.jpeg","--file_type","jpeg"))   # exit 0, response output_path ends .jpg — the canonical rewrite (PR #399; live 2026-12-28)
 Run "hide"     ($U + @("hide_elements","--view_id","312","--element_ids","195169,195239"))    # "Hidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
 Run "hide-self" ($U + @("hide_elements","--view_id","312","--element_ids","312"))              # "... cannot hide itself ..."
 Run "unhide"   ($U + @("unhide_elements","--view_id","312","--element_ids","195169,195239"))  # action "unhide", "Unhidden 2 element(s) in view 'Level 1'." (live 2026-12-19)
@@ -438,12 +445,13 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
 
 ## Gotchas
 
-- Decision gate drift (u5): `delete_element` and every `execute_raw`
-  probe are decision-gated (`IDestructiveCommand`;
-  `CommandRouter.cs:276-277`, `:309-348`) — the recorded cleanup step
-  `delete_element --element_id <id>` and every raw `-j` write now raise
-  a decision (or need `--dry-run`, which skips the gate inside
-  `:276`).
+- Decision gate drift (u5, amended 2026-12-28): `delete_element` is
+  decision-gated (`IDestructiveCommand`;
+  `CommandRouter.cs:292-293`, `:327-367`) — the recorded cleanup step
+  `delete_element --element_id <id>` raises
+  a decision (or needs `--dry-run`, which skips the gate inside
+  `:292`); `execute_raw` left the gate in PR #394 and raw `-j` writes
+  are no longer gated at all.
   Live 2026-12-19: a no-wait `delete_element` was allowed via the
   client `decide` command and then completed. No Views handler
   implements `IDestructiveCommand` — typed view commands are never
@@ -548,7 +556,7 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   reproduced a non-Committed status). One visible
   effect remains on `duplicate_view
   --dry-run --activate true`: it SKIPS the activation (`didActivate =
-  activate && !t.IsDryRun`, `DuplicateViewHandler.cs:104`) and answers
+  activate && !t.IsDryRun`, `DuplicateViewHandler.cs:99`) and answers
   `activated:false` — live
   2026-12-08, the active view is unchanged after a dry-run duplicate.
 - `export_view --view_name` used to fail through v3.0.0 (live
@@ -563,13 +571,26 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   from the output path's extension when the caller omits it, an
   extension with no mapping answers `Parameter 'output_path' ('…')
   names an extension the bridge cannot map to a file type. Use png,
-  bmp, jpeg, tiff or targa.`, and every export now checks the reported
+  bmp, jpeg, tiff or targa.` (live 2026-12-28: `.gif`), and every export now checks the reported
   path: a missing or empty file answers `Revit reported success but no
   file was written at '<path>'.` instead of success with a zero size.
-  Live 2026-12-22 on the merged build: a `.jpg` path with no
-  `file_type` wrote a real JPEG (FF D8 FF, 1217379 bytes) at the path,
-  and `file_type png` with a `.jpg` path answered the missing-file
-  error. The schema row no longer publishes a default for `file_type` —
+  PR #399 (merged 56e7243) added two more arms. A DECLARED `file_type`
+  that disagrees with the path is refused UP FRONT by
+  `OutputFile.TypeMismatchError` (`OutputFile.cs:56-62`,
+  `ExportViewHandler.cs:95-96`; snapshot `ExportElementSnapshotHandler.cs:95-97`)
+  — `Parameter 'output_path' must end in .png for file_type png. Got
+  '<path>'.` — so the missing-file error now fires only when Revit
+  writes nothing despite an agreeing path (live 2026-12-28: `m.jpg` +
+  `--file_type png` answered the must-end-in error and no file
+  appeared; the 2026-12-22 observation of the missing-file error on
+  this combination is superseded). And `output_path` in the RESULT is
+  the path Revit actually wrote, canonically rewritten by
+  `OutputFile.CanonicalPath` (`OutputFile.cs:65-84`, applied at
+  `ExportViewHandler.cs:97` → echoed `:181`; snapshot `:116` → `:282`):
+  `.jpeg` → `.jpg`, `.tiff` → `.tif`, an extensionless path gains the
+  type's extension (live 2026-12-28: `c.jpeg --file_type jpeg` exited 0
+  with `output_path` ending `.jpg`). The schema row no longer publishes
+  a default for `file_type` —
   an omitted value stays absent so the derivation can run. The export
   handlers share the mapper (`ImageExportFormats`) and the check
   (`OutputFile`, HandlerSupport).
@@ -591,11 +612,17 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   view_id or view_name.` (`:44-45`; live 2026-12-20), and the typed
   `--view_name` path works (exit 0). The older note that the client
   rejected `--view_name` is stale.
-- `export_element_snapshot` restores the previous section box only when
-  the 3D view had one before the snapshot (`if (useSectionBox && oldBox
-  is not null)`, `ExportElementSnapshotHandler.cs:287-296`); a 3D view
-  that started without a box may keep the snapshot box — live 2026-12-06
-  a NEW 3D view read `False` right after its snapshot, so also check
-  `GetSectionBox()` before claiming the bounds are gone. Check with
+- `export_element_snapshot` leaves nothing on the model and the undo
+  stack (PR #400, merged a7256e0): the hide, the section box and the
+  export all run inside ONE TransactionGroup ("CLI Element Snapshot",
+  `ExportElementSnapshotHandler.cs:156`) that is always
+  `group.RollBack()`-ed in a `finally` (`:252-255`), so the committed
+  hide-and-restore cycle the older text described is REMOVED —
+  `undo` after a snapshot reaches only the caller's own changes, and a
+  section box the snapshot set is gone again afterwards. Oracle trap
+  (measured 2026-12-28): rac_basic's `{3D}` view 960621 SHIPS with
+  `IsSectionBoxActive == true`, so a pristine scratch reads `true`
+  before and after the snapshot — check the DELTA against a probe
+  taken BEFORE the snapshot, not an absolute. Check with
   `execute_raw`:
   `return (doc.GetElement(new ElementId(960621)) as View3D).IsSectionBoxActive;`.

@@ -148,7 +148,7 @@
   created[],deleted[],modified[]}` (`WriteReceipt.cs:12-47`), captured
   by `DryRunTransaction.cs:54-84` and `WriteReceiptCapture.cs:20-62`
   from DocumentChanged (`BridgeApp.cs:111-120`) and attached to the task
-  at `CommandRouter.cs:174-176` only when a transaction ended. Live: a
+  at `CommandRouter.cs:190-192` only when a transaction ended. Live: a
   committed wall → `commit_status:"committed"`,
   `transaction_name:"CLI Create Wall"`, `created:[1093204]`,
   `modified:[86962]`; a dry run → `commit_status:"rolled_back"`,
@@ -165,7 +165,7 @@
   invalid_units, no_document, document_mismatch,
   document_unconfirmed, read_only) names its `error_code` and sets
   `outcome:"not_started"` on the body AND the task record
-  (`CommandRouter.cs:288-294`; live 2026-12-22: an unknown command read
+  (`CommandRouter.cs:304-310`; live 2026-12-22: an unknown command read
   `status:"failed"`, `outcome:"not_started"`,
   `error_code:"unknown_command"`), journals `refused`, and the client
   plans `fix_input` (exit 4) on `next --task` — only a
@@ -315,13 +315,18 @@
   2026-12-18 live proof (a 12 s `--no-wait` sleep with `--timeout 2`
   ended `status:"timeout"`, `late_outcome` preserved, stderr "Revit
   finished after the timeout.") stands for a task that starts running
-  promptly. PRODUCT OBSERVATION (live 2026-12-21, unresolved): an
-  async `execute_raw` sleep-6 with `timeout_seconds:2` that sat in
-  `waiting_for_user` behind a destructive decision for ~75 s read
-  `completed/applied` after the allow — the 2 s budget never fired,
-  neither while parked nor after the task started running. Treat an
+  promptly. RESOLVED BY SOURCE (2026-12-28; the 2026-12-21 observation
+  was an async `execute_raw` sleep-6 with `timeout_seconds:2` that sat
+  in `waiting_for_user` behind a destructive decision for ~75 s and read
+  `completed/applied` after the allow): the state machine admits
+  `Timeout` only from Pending/Running (`TaskStateMachine.cs:47-48`), so
+  a deadline firing during `waiting_for_user` is refused, and the
+  watcher (`TaskInfo.cs:238-248`) never re-arms after firing once — the
+  resumed task runs to completion. Still treat an
   async task's `timeout_seconds` as advisory until the task is
   observed to start; re-poll rather than assuming a timeout.
+  (Note: the raw decision this observation parked behind no longer
+  exists — execute_raw left the destructive gate in PR #394.)
   On the SSE path a client DISCONNECT does NOT end the task (PR #369,
   replacing the map's earlier "disconnect marks the task timeout"):
   a failed frame write or heartbeat write failure sets
@@ -451,7 +456,7 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   not found.`; a resend with the same `--request-id skip-1 ping` runs
   as a NEW task and `GET /api/task?request_id=skip-1` answers the new
   completed task. The SSE handler uses the same `TaskRegistry.Skip`
-  when its `accepted` frame write throws (`SseExecuteHandler.cs:147-152`,
+  when its `accepted` frame write throws (`SseExecuteHandler.cs:149-155`,
   tag `sse_client_gone_before_enqueue`),
   so the not-yet-enqueued task never runs.
 - The ledger — append-only JSONL day files
@@ -464,8 +469,8 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   document_title, receipt — nulls omitted). A transition line is
   written inside `TaskInfo.TrySetStatus` under the task lock BEFORE
   the frame (`TaskInfo.cs:73`), the arrival line before the task exists
-  (`TaskRegistry.cs:68`; a failure there throws `LedgerWriteException`
-  `:65-74`, the throw at `:73`, so nothing runs unrecorded); a transition line that cannot
+  (`TaskRegistry.cs:66`; a failure there throws `LedgerWriteException`,
+  the throw at `:70`, so nothing runs unrecorded); a transition line that cannot
   be written is logged and the task still reports
   (`OperationLedger.cs:89-101`). Live lines: the skipped task =
   `pending` then `timeout`/`not_started` (seq 1144-1145, both

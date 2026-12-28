@@ -12,7 +12,7 @@
   the canonical mm/m2/m3/deg — a dropped `project` resolution is
   invisible there; a project display unit outside the sixteen mapped
   ones echoes the canonical unit — `UnitsContext.cs:135-157` on the
-  R19/R20 branch, the identical `Map` at `:159-190` for Revit 2021+
+  R19/R20 branch, the identical `Map` at `:171-190` for Revit 2021+
   builds, source-read 2026-12-22). Declared `unit_kind` inputs (schema-level, incl.
   defaults and nested object items) convert request-unit → internal
   units (feet, ft2, ft3, radians; factor table `UnitContracts.cs:50-90`,
@@ -35,10 +35,10 @@
   router-level refusal (unknown command, invalid parameter,
   unsupported dry-run, units parse failure, `"project"` without a
   document, document mismatch `--expect-document`
-  (`CommandRouter.cs:251-257`), the `require_expected_document` refusal
-  (`:259-270`), the read-only block (`:272-274`), the destructive-gate
-  fingerprint mismatch (`:322-325`) and the decision-gate decline/expiry
-  (`:309-348`)). The echo VALUE is `cmd.ResolvedUnits ??
+  (`CommandRouter.cs:267-273`), the `require_expected_document` refusal
+  (`:275-286`), the read-only block (`:288-290`), the destructive-gate
+  fingerprint mismatch (`:340-343`) and the decision-gate decline/expiry
+  (`:327-367`)). The echo VALUE is `cmd.ResolvedUnits ??
   UnitContracts.CanonicalUnits`: refusals that fire before units
   prepare echo the canonical mm/m2/m3/deg — live 2026-12-22: raw
   `get_units` with `units length=yard` answers `Unit 'yard' is not
@@ -47,8 +47,8 @@
   `outcome:"not_started"`), and raw `get_views` with `limit "abc"` and
   `units {"area":"ft2"}` answers `Parameter 'limit' must be an
   integer.` WITH the canonical m2 echo — the ParamValidator pre-flight
-  runs BEFORE `UnitsContext.Prepare` (`CommandRouter.cs:228-236` before
-  `:242`), closing issue #362. Errors that fire AFTER prepare keep the
+  runs BEFORE `UnitsContext.Prepare` (`CommandRouter.cs:244-252` before
+  `:258-261`), closing issue #362. Errors that fire AFTER prepare keep the
   requested units — the control still holds: `--units area=ft2
   get_views --limit 0` answers `Parameter 'limit' must be an integer
   from 1 to 5000. Got '0'.` WITH

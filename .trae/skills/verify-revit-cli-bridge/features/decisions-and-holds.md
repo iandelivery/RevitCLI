@@ -6,29 +6,38 @@
   `IDestructiveCommand` whose `IsDestructive(queuedCommand)` is true,
   and whose request is NOT a dry run, is routed through
   `AuthorizeDestructive` before any handler code
-  (`CommandRouter.cs:276-277`, the private `:309-348`): a fingerprint
-  mismatch refuses `document_mismatch` first (`:322-325`), a dead
-  decision service refuses `decision_service_down` (`:328-331`), the
+  (`CommandRouter.cs:292-293`, the private `:327-367`): a fingerprint
+  mismatch refuses `document_mismatch` first (`:338-343`), a dead
+  decision service refuses `decision_service_down` (`:346-349`), the
   gate raises a decision and PARKS the task
-  (`DecisionHost.cs:88-104` — `SetWaitingForUser` at `:96`, resume at
-  `:97`), and only an allow verdict runs the handler (`:334-347`) —
-  after the wait the router re-checks the active document (`:336-340`)
-  and `read_only` (`:341-344`; live 2026-12-22: read-only flipped on
+  (`Hosting\DecisionHost.cs:90-105` — `SetWaitingForUser` at `:99`, resume at
+  `:100`), and only an allow verdict runs the handler (`:352-354`) —
+  after the wait the router re-checks the active document (`:356-359`)
+  and `read_only` (`:360-363`; live 2026-12-22: read-only flipped on
   during a pending `delete_element` decision, then allowed → the task
   fails `not_started` / `read_only` "the bridge entered read-only mode
   while the decision was pending" and the journal gains a `refused`
   record).
   Refusals carry `outcome:"not_started"` with `error_code`
-  `declined_by_human` / `decision_expired` (`DecisionGate.cs:136-147`)
+  `declined_by_human` / `decision_expired` (`DecisionGate.cs:156-167`)
   and now journal `refused` with their text (PR #378; live 2026-12-22:
   the declined decision's task record read `outcome:"not_started"`,
-  `error_code:"declined_by_human"`).
-  The implementors are exactly four: `execute_raw` (always),
-  `delete_element`, `doc_close` (unless `save=true`) and
-  `doc_save_as --overwrite true` — every other command is never gated.
+  `error_code:"declined_by_human"`; live 2026-12-28 the same journey on
+  `delete_element`: decline → task `outcome:"not_started"`,
+  `error_code:"declined_by_human"`, a journal record with outcome
+  `refused`, and
+  the target wall STILL EXISTS — a decline preserves the model).
+  The implementors are exactly three since PR #394 (merged cf8741b,
+  2026-12-28): `delete_element` (always, `DeleteElementHandler.cs:16`),
+  `doc_close` (unless `save=true`, `DocCloseHandler.cs:17`) and
+  `doc_save_as --overwrite true` (`DocSaveAsHandler.cs:17-18`) —
+  `execute_raw` used to be the fourth but its `IDestructiveCommand`
+  marker was removed, so raw runs are never gated any more
+  (`ExecuteRawHandler.cs:20-26` at d5f156a is `BridgeCommandBase`
+  only). Every other command is never gated.
   Gate order: `ParamValidator.Validate` refuses an unconvertible
-  parameter BEFORE the gate (`CommandRouter.cs:228-236` before
-  `:276-277`) — PR #378 closed issue #363: a RAW destructive request
+  parameter BEFORE the gate (`CommandRouter.cs:244-251` before
+  `:292-293`) — PR #378 closed issue #363: a RAW destructive request
   with a bad value answers `invalid_parameter` / `not_started` and
   raises NO decision (`/api/decisions` stays empty; live 2026-12-22).
   The typed client still exits 1
@@ -39,7 +48,7 @@
   with the same question, then declined.
   A `allow_for_task` answer grants task+document and covers later
   calls in the same task (a batch binds its synthetic sub-commands to
-  the running root, `DecisionHost.cs:90`).
+  the running root, `Hosting\DecisionHost.cs:92`).
 - The decision window and routes — `POST /api/decisions` (201, record
   plus a single-use token shown once), `GET /api/decisions`,
   `POST /api/decisions/{id}/decide` (the ONLY route that authenticates
@@ -83,21 +92,20 @@
   waiting for an answer." and exits 5; live 2026-12-21: `task answer`
   on the ended destructive task exited 5 too). The answer folds into the
   pending dialog decision
-  (`RecordAnswer`, `DecisionHost.cs:127-137`), the frame leaves with
+  (`RecordAnswer`, `Hosting\DecisionHost.cs:130`), the frame leaves with
   the button's code, the task resumes (`progress "Execution resumed"`)
   and completes normally.
 - Refused writes while a person is owed — `RefusedWhileWaiting`
-  (`CliHttpServer.cs:639-647`, both execute paths at
-  `:409-414`/`SseExecuteHandler.cs:97-102`) answers a non-read-only,
+  (`CliHttpServer.cs:629-643`, both execute paths at
+  `:409`/`SseExecuteHandler.cs:97`) answers a non-read-only,
   non-dry-run execute with **409** `outcome:"not_started"` and the
   "A person is needed for decision '<id>' ..." message while any
-  decision is pending (live 2026-12-20: `execute_raw --no-wait` while a
-  destructive decision was pending → `{"status":"error","message":"A
-  person is needed for decision 'd_5bebaf4f…' (destructive) before
-  another write runs. Answer it with POST /api/decisions/{id}/decide or
-  wait for it.","outcome":"not_started","error_code":"host_waiting_for_user"}`,
-  client exit 4; live 2026-12-21: a typed `create_wall` under a pending
-  decision exited 4).
+  decision is pending (live 2026-12-28: a typed `create_wall` under a
+  pending `delete_element` decision exited 4 with
+  `error_code:"host_waiting_for_user"`; the 2026-12-20 example used a
+  pending raw decision — raw can no longer BE the pending decision, but
+  a raw call under another command's decision still draws the same
+  409).
 - Host-state visibility — every SSE heartbeat carries
   `host` (`ui_state`, `active_task`, `queue_depth`, `dialog` with
   `source` event/probe, `dialog_id`, `text`, `in_command`,
@@ -147,34 +155,36 @@ journeys deterministic:
 # auto-answers the dialog: the stream goes accepted -> progress -> completed,
 # NO waiting frame ever (live pair 2026-12-19).
 
-# DESTRUCTIVE GATE: submit a raw sleep async, answer via the client
-'{"command":"execute_raw","parameters":{"code":"System.Threading.Thread.Sleep(30000); return 1;"},"async":true}'
-#   POST /api/execute -> task runs -> parks waiting_for_user with a decision
+# DESTRUCTIVE GATE (drive it on delete_element; raw left the gate in PR
+# #394 and can no longer park a task):
+revit-cli --pid <PID> create_wall ...        # scratch element W; exit 0
+revit-cli --pid <PID> delete_element --element-id <W> --no-wait
+#   task accepted -> parks waiting_for_user with the decision
+#   "Command 'delete_element' can destroy or overwrite work in 'model'. Allow it?"
+#   GET /api/decisions (Bearer) shows it pending; keyed /api/health pending_decisions 1
+revit-cli --pid <PID> create_wall ...        # 409 refused-while-waiting -> exit 4 (live 2026-12-28)
 revit-cli --pid <PID> decide <decision_id> decline --note "verify pass"
 # exit 0; the task then reads failed/declined: "was declined by a person."
-#   with outcome "not_started", error_code declined_by_human
-revit-cli --pid <PID> create_wall ...        # 409 refused-while-waiting -> exit 4
+#   with outcome "not_started", error_code declined_by_human; the journal
+#   gains a "refused" record; <W> STILL EXISTS (a decline preserves the model; live 2026-12-28)
 revit-cli --pid <PID> next                   # names decide as the next action
 revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
 
-# allow_once instead -> the sleep RUNS for 30 s (main thread held),
-# the task completes outcome applied; pings queue behind it
+# allow_once (or a second delete answered allow) -> the delete RUNS,
+# the task completes outcome applied with a receipt; <W> is gone
+# (live 2026-12-28: second delete answered allow_once -> W2 exit 4 not found,
+# pending_decisions back to 0)
 
-# Re-proven live 2026-12-20 at the shipped 300 s ttl (raw-mode OFF, so an
-# allowed execute_raw answers the raw-gate refusal instead of running):
-#   execute_raw --no-wait -> task accepted; GET /api/decisions shows the pending
-#   "destructive" decision "Command 'execute_raw' can destroy or overwrite work in 'model'. Allow it?"
-#   expiry (300 s unanswered) -> task: status failed, outcome not_started,
-#   error_code decision_expired, "Command 'execute_raw' was not allowed in time: the decision expired unanswered. Decision d_5bebaf4f…."
-#   decide <id> decline --note "verify pass" -> {"outcome": "decided"}; task: status failed,
-#   outcome not_started, error_code declined_by_human,
-#   "Command 'execute_raw' was declined by a person. Decision d_8a64727…."
-#   decide <id> allow_once -> {"outcome": "decided"}; the handler RAN: task status failed,
-#   outcome unknown, "Raw execution is disabled. Set 'allow_raw_execution: true' in cli_bridge_setting.json to enable."
-#   while a decision is pending: execute_raw --no-wait -> exit 4 (the 409 RefusedWhileWaiting, text under Sub-features)
-#   decide d_00000000000000000000000000000000 allow_once -> exit 1
+# Historical, no longer reproducible (raw left the gate, PR #394): the
+# 2026-12-20 journey drove these steps on execute_raw --no-wait (pending
+# "Command 'execute_raw' can destroy or overwrite work in 'model'."
+# decision; expiry -> decision_expired; decline -> declined_by_human;
+# allow_once with raw-mode off -> the handler ran and answered the raw-mode
+# refusal with outcome unknown). The expiry/decline/allow texts and the
+# d_000… unknown_decision probe are command-independent:
+revit-cli --pid <PID> decide d_00000000000000000000000000000000 allow_once -> exit 1
 #   {"decision": null, "error": "No decision has the id 'd_00000000000000000000000000000000'.", "error_code": "decision_not_found", "outcome": "unknown_decision"}
-#   task answer <ended task id> --button ok -> exit 5 "Task '<id>' holds no dialog waiting for an answer."
+revit-cli --pid <PID> task answer <ended task id> --button ok -> exit 5 "Task '<id>' holds no dialog waiting for an answer."
 ```
 
 ## Gotchas
@@ -202,14 +212,21 @@ revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
 - `decision_ttl_seconds` and `notify_command` are live at raise time
   but absent from the reload diff line (`changed=-`) — do not read the
   diff as "did not reload" (live 2026-12-19).
-- `delete_element` and every `raw -j` write are decision-gated since
-  u5 — older recipes whose cleanup step was a bare `delete_element` now
-  need a decision answer (or `--dry-run`, which skips the gate).
+- `delete_element` (and `doc_close` without `save`, `doc_save_as
+  --overwrite`) are decision-gated — older recipes whose cleanup step
+  was a bare `delete_element` need a decision answer (or `--dry-run`,
+  which skips the gate). `execute_raw` is NOT gated any more: PR #394
+  (merged cf8741b, 2026-12-28) removed its destructive marker, so a raw
+  run answers immediately with zero decisions and zero `destructive_gate`
+  lines (live 2026-12-28 on raw alone; source-read: `RefusedWhileWaiting`
+  still 409s any non-read-only non-dry-run execute — raw included — while
+  another command's decision is pending; the old "every `raw -j` write is
+  decision-gated since u5" claim is dead).
 - Gate order — a RAW destructive command with an unconvertible typed
   value is refused BEFORE any decision since PR #378 (issue #363
   closed): `ParamValidator.Validate` runs in the router pre-flight
-  (`CommandRouter.cs:228-236`) ahead of the destructive gate
-  (`:276-277`), answering `invalid_parameter` / `outcome:"not_started"`
+  (`CommandRouter.cs:244-251`) ahead of the destructive gate
+  (`:292-293`), answering `invalid_parameter` / `outcome:"not_started"`
   with the canonical units echo and a `refused` journal record.
   Live 2026-12-22: raw `delete_element` with
   `element_id "abc"` `--no-wait` → exit 4 `Parameter 'element_id' must
