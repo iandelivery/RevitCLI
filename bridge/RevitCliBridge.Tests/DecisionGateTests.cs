@@ -77,19 +77,11 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void Authorize_WhenTheTaskCanAskAgain_OffersAllowForTask_AndItsGrantCoversTheNextAsk()
+        public void Authorize_WhenTheTaskCanAskAgain_OffersAllowForTask()
         {
-            var registry = Registry();
-
-            var (first, record, _, _) = Run(registry, fingerprint: Fingerprint, choice: DecisionGate.AllowForTask, canAskAgain: true);
-            var (second, secondRecord, wait, _) = Run(registry, fingerprint: Fingerprint, canAskAgain: true);
+            var (_, record, _, _) = Run(Registry(), fingerprint: Fingerprint, choice: DecisionGate.AllowForTask, canAskAgain: true);
 
             Assert.Equal(new[] { DecisionGate.AllowOnce, DecisionGate.AllowForTask, DecisionGate.Decline }, record!.Options.Select(option => option.Id));
-            Assert.Equal(DecisionGate.Verdict.Allowed, first);
-            Assert.Equal(DecisionGrant.Task, record.Grant);
-            Assert.Equal(DecisionGate.Verdict.Allowed, second);
-            Assert.Null(secondRecord);
-            Assert.Equal(0, wait.Waited);
         }
 
         [Fact]

@@ -136,8 +136,7 @@ namespace RevitCliBridge.Decisions
             Action? onWaiting, Action? onResumed, Action<DecisionRecord>? raised = null)
         {
             if (registry.HasGrant(taskId, fingerprint)) return (Verdict.Allowed, null);
-            var (record, _) = registry.Raise(DecisionKind.Destructive, taskId, null, question,
-                options, ttl, fingerprint);
+            var (record, _) = registry.Raise(DecisionKind.Destructive, taskId, null, question, options, ttl, fingerprint);
             raised?.Invoke(record);
             onWaiting?.Invoke();
             DecisionRecord? settled;

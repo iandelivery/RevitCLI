@@ -100,7 +100,7 @@ namespace RevitCliBridge.Hosting
             var question = DecisionGate.Question(command, documentTitle, documentsToClose);
             DecisionRecord? parked = null;
             var (verdict, record) = DecisionGate.Authorize(Registry, root, fingerprint, question, ttl,
-                DecisionGate.DestructiveOptions(language, root != taskId),
+                DecisionGate.DestructiveOptions(language, canAskAgain: root != taskId),
                 id => DecisionWait.Run(Registry, id, ttl),
                 () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(root), parked),
                 () => TaskRegistry.ResumeWaiting(root),
