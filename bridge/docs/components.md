@@ -186,7 +186,7 @@ closes the windows when the bridge stops. The wire contract is in
 [api-reference.md](api-reference.md#decisions--what-a-person-owes).
 
 `CommandRouter` asks the gate before a handler that carries
-`IDestructiveCommand` and says the request is destructive; the four
+`IDestructiveCommand` and says the request is destructive; the three
 handlers and the refusal codes are listed in the reference. The
 architecture tests keep the gate honest: no handler calls another
 handler's `Handle` directly, and every write handler is either

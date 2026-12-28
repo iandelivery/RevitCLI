@@ -7,11 +7,15 @@ using System.Collections.Generic;
 
 namespace RevitCliBridge.Handlers.Documents
 {
-    public class DocSyncHandler : DocumentCommandBase
+    public class DocSyncHandler : DocumentCommandBase, IDestructiveCommand
     {
         public override string CommandName => "doc_sync";
         public override string Description => "Synchronizes the active document with the central model";
         public override string Category => "Document";
+
+        public bool IsDestructive(QueuedCommand command) =>
+            HandlerUtilities.GetBoolOrNull(command.Parameters as Dictionary<string, object>, "compact") == true ||
+            HandlerUtilities.GetBoolOrNull(command.Parameters as Dictionary<string, object>, "relinquish") == true;
 
         public override CommandParamSchema[] Parameters => new[]
         {
