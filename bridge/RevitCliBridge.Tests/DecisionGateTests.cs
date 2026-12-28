@@ -43,11 +43,13 @@ namespace RevitCliBridge.Tests
         }
 
         private static (DecisionGate.Verdict Verdict, DecisionRecord? Record, FakeWait Wait, List<string> Log) Run(
-            DecisionRegistry registry, string taskId = "t1", string? fingerprint = null, string? choice = null, bool lost = false)
+            DecisionRegistry registry, string taskId = "t1", string? fingerprint = null, string? choice = null, bool lost = false,
+            bool canAskAgain = false)
         {
             var log = new List<string>();
             var wait = new FakeWait(log) { Choice = choice, Lost = lost };
-            var (verdict, record) = DecisionGate.Authorize(registry, taskId, fingerprint, "Overwrite?", Ttl, 0,
+            var (verdict, record) = DecisionGate.Authorize(registry, taskId, fingerprint, "Overwrite?", Ttl,
+                DecisionGate.DestructiveOptions(0, canAskAgain),
                 id => wait.Wait(registry, id), () => log.Add("parked"), () => log.Add("resumed"));
             return (verdict, record, wait, log);
         }
@@ -69,9 +71,25 @@ namespace RevitCliBridge.Tests
             Assert.Equal(Fingerprint, record.DocumentFingerprint);
             Assert.Equal(DecisionGrant.Once, record.Grant);
             Assert.Equal(Channel.Revit, record.Channel);
-            Assert.Equal(new[] { DecisionGate.AllowOnce, DecisionGate.AllowForTask, DecisionGate.Decline }, record.Options.Select(option => option.Id));
-            Assert.Equal(new[] { true, true, false }, record.Options.Select(option => option.Destructive));
+            Assert.Equal(new[] { DecisionGate.AllowOnce, DecisionGate.Decline }, record.Options.Select(option => option.Id));
+            Assert.Equal(new[] { true, false }, record.Options.Select(option => option.Destructive));
             Assert.Equal(T0.Add(Ttl), record.ExpiresAt);
+        }
+
+        [Fact]
+        public void Authorize_WhenTheTaskCanAskAgain_OffersAllowForTask_AndItsGrantCoversTheNextAsk()
+        {
+            var registry = Registry();
+
+            var (first, record, _, _) = Run(registry, fingerprint: Fingerprint, choice: DecisionGate.AllowForTask, canAskAgain: true);
+            var (second, secondRecord, wait, _) = Run(registry, fingerprint: Fingerprint, canAskAgain: true);
+
+            Assert.Equal(new[] { DecisionGate.AllowOnce, DecisionGate.AllowForTask, DecisionGate.Decline }, record!.Options.Select(option => option.Id));
+            Assert.Equal(DecisionGate.Verdict.Allowed, first);
+            Assert.Equal(DecisionGrant.Task, record.Grant);
+            Assert.Equal(DecisionGate.Verdict.Allowed, second);
+            Assert.Null(secondRecord);
+            Assert.Equal(0, wait.Waited);
         }
 
         [Fact]
@@ -92,11 +110,11 @@ namespace RevitCliBridge.Tests
         public void Authorize_AllowForTask_StoresAGrant_ThatLetsTheNextCommandThroughWithoutADecision()
         {
             var registry = Registry();
-            var (first, record, _, _) = Run(registry, fingerprint: Fingerprint, choice: DecisionGate.AllowForTask);
+            var (first, record, _, _) = Run(registry, fingerprint: Fingerprint, choice: DecisionGate.AllowForTask, canAskAgain: true);
             Assert.Equal(DecisionGate.Verdict.Allowed, first);
             Assert.Equal(DecisionGrant.Task, record!.Grant);
 
-            var (second, secondRecord, wait, log) = Run(registry, fingerprint: Fingerprint);
+            var (second, secondRecord, wait, log) = Run(registry, fingerprint: Fingerprint, canAskAgain: true);
 
             Assert.Equal(DecisionGate.Verdict.Allowed, second);
             Assert.Null(secondRecord);
@@ -110,7 +128,7 @@ namespace RevitCliBridge.Tests
         public void Authorize_AGrantCoversOnlyItsTaskAndItsDocument()
         {
             var registry = Registry();
-            Run(registry, fingerprint: Fingerprint, choice: DecisionGate.AllowForTask);
+            Run(registry, fingerprint: Fingerprint, choice: DecisionGate.AllowForTask, canAskAgain: true);
 
             var otherDocument = Run(registry, fingerprint: DocumentFingerprint.Of("Project1", @"C:\work\Project2.rvt"));
             Assert.Equal(1, otherDocument.Wait.Waited);
@@ -191,13 +209,19 @@ namespace RevitCliBridge.Tests
         }
 
         [Theory]
-        [InlineData(0)]
-        [InlineData(2)]
-        public void DestructiveOptions_AreLocalized_ByLanguage(int language)
+        [InlineData(0, false)]
+        [InlineData(2, false)]
+        [InlineData(0, true)]
+        [InlineData(2, true)]
+        public void DestructiveOptions_OfferAllowForTaskOnlyWhenTheTaskCanAskAgain_AndAreLocalized(int language, bool canAskAgain)
         {
-            var options = DecisionGate.DestructiveOptions(language);
+            var options = DecisionGate.DestructiveOptions(language, canAskAgain);
 
-            Assert.Equal(new[] { DecisionGate.AllowOnce, DecisionGate.AllowForTask, DecisionGate.Decline }, options.Select(option => option.Id));
+            string[] expected = canAskAgain
+                ? new[] { DecisionGate.AllowOnce, DecisionGate.AllowForTask, DecisionGate.Decline }
+                : new[] { DecisionGate.AllowOnce, DecisionGate.Decline };
+            Assert.Equal(expected, options.Select(option => option.Id));
+            Assert.Equal(expected.Select(id => id != DecisionGate.Decline), options.Select(option => option.Destructive));
             foreach (var option in options)
             {
                 var text = UiText.Get("decision.option." + option.Id, language);
