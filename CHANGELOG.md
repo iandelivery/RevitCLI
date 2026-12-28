@@ -205,6 +205,15 @@ releases before v1.12.0 live on the
   heartbeat carries a decision, stderr shows `waiting for a person: 240 s
   left of 300 s`, overwritten each beat and ended by the first beat
   without one.
+- **A standalone destructive question offers no "Allow for this task".**
+  The window and the decision record now list `allow_once` and `decline`
+  only, because a command that runs on its own cannot ask again and a
+  task grant would cover nothing. A destructive sub-command inside a
+  batch, which can be followed by another, still lists
+  `allow_for_task`, and the grant it gives covers the batch's other
+  destructive sub-commands. The decide endpoint still accepts a choice
+  only from the record's own options, so `allow_for_task` is refused with
+  `unknown_choice` on a standalone decision.
 
 ### The agent contract in the client
 

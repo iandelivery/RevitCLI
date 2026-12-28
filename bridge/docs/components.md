@@ -179,8 +179,9 @@ event under a named mutex; `DecisionToken` hashes the token so the
 registry never stores it. `DecisionHttp` maps every outcome to a status
 and an error code, strips the token hash from the record a client reads,
 and validates the raise and decide bodies. `DecisionGate` is the
-destructive gate's pure core: it raises the decision with allow once,
-allow for this task and decline, parks and resumes the task through
+destructive gate's pure core: it raises the decision with the options it
+is given, allow once and decline for a command run on its own and allow
+for this task added inside a batch, parks and resumes the task through
 callbacks and reads the settled record through an injected wait.
 `DecisionWait` pushes a dispatcher frame on the UI thread until the
 decision settles; `DecisionWindow` is the modeless window that shows the

@@ -447,7 +447,6 @@ in one registry and journaled under
   "question": "Command 'doc_close' can destroy or overwrite work in 'Project1'. Allow it?",
   "options": [
     { "id": "allow_once", "label": "Allow once", "destructive": true },
-    { "id": "allow_for_task", "label": "Allow for this task", "destructive": true },
     { "id": "decline", "label": "Decline", "destructive": false }
   ],
   "state": "pending",
@@ -469,7 +468,7 @@ in one registry and journaled under
 |---|---|
 | `kind` | `dialog`, `destructive`, `unknown_outcome` or `review` |
 | `state` | `pending` is the only state a person can still answer; `decided`, `expired` and `cancelled` are final |
-| `options` | The answers a person may choose; a refusal is an option like any other. `destructive` marks the options a rule may not choose without a live task grant |
+| `options` | The answers a person may choose; a refusal is an option like any other. `destructive` marks the options a rule may not choose without a live task grant. A destructive command run on its own lists `allow_once` and `decline`; a destructive sub-command inside a batch, which can be followed by another ask, adds `allow_for_task` |
 | `decided_by`, `channel` | Who answered, `human` or `rule`, and where it came from, `revit` (the window), `cli` or `remote` (a tunnel) |
 | `grant` | `none`, `once`, or `task`: a task grant lets a rule answer a destructive decision of the same task and the same document for five minutes. Nothing lasts longer |
 | `document_fingerprint` | The lowercase hex SHA-256 of `title|path` of the document the decision is about; a grant is bound to it |
@@ -489,12 +488,16 @@ with `compact` or `relinquish`. A dry run never meets the gate, and a
 live grant lets the command through without a decision. A batch routes every
 sub-command through the router, so a destructive sub-command asks inside
 the batch, under the batch's own task, and a grant given there covers
-the batch's other destructive sub-commands. The decision window
-opens on the Revit thread for every decision the bridge raises, with the
-question, the choices and the time left. Closing it is not an answer: the
-close is refused while the decision is pending, and the window closes by
-itself once the decision is answered or expires. While a task is parked,
-the closing guard refuses closing its document, so a hold cannot lose it.
+the batch's other destructive sub-commands. That is why only a batch's
+ask lists `allow_for_task`: a command run on its own cannot ask again,
+so its record offers `allow_once` and `decline`, and a `decide` that
+names `allow_for_task` for it is refused `400 unknown_choice`. The
+decision window opens on the Revit thread for every decision the bridge
+raises, with the question, the choices and the time left. Closing it is
+not an answer: the close is refused while the decision is pending, and
+the window closes by itself once the decision is answered or expires.
+While a task is parked, the closing guard refuses closing its document,
+so a hold cannot lose it.
 
 **Named on the wire while a person is waited for.** The parked task's
 `waiting` frame and the `decision` of every heartbeat and of a keyed
@@ -507,7 +510,6 @@ the closing guard refuses closing its document, so a hold cannot lose it.
   "question": "Command 'doc_close' will close 2 other open documents: 'Level 1.rvt' (modified; its unsaved changes will be discarded), 'Site.rvt'. Allow it?",
   "options": [
     { "id": "allow_once", "label": "Allow once", "destructive": true },
-    { "id": "allow_for_task", "label": "Allow for this task", "destructive": true },
     { "id": "decline", "label": "Decline", "destructive": false }
   ],
   "created_at": "2026-12-28T10:00:00.0000000+08:00",
