@@ -151,16 +151,18 @@ namespace RevitCliBridge.Tasks
         /// Transition a task to Timeout, stamp CompletedAt, cache errorJson,
         /// broadcast a "failed" event (so SSE clients terminate promptly) with
         /// status "timeout", and complete the TaskCompletionSource with the
-        /// error payload. A pending task answers not started at once and
-        /// releases its request id, so a resend runs as a new task. A running
+        /// error payload. The outcome is chosen under the task lock from the
+        /// status found there: a pending task answers not started at once and
+        /// releases its request id, so a resend runs as a new task; a running
         /// task answers unknown and keeps its request id, so a resend reads
-        /// the late outcome. A task waiting for a user is left alone.
+        /// the late outcome. A task that starts between the deadline firing
+        /// and the attempt still ends. A task waiting for a user is left alone.
         /// </summary>
         public static void SetTimeout(TaskInfo? task, string errorJson)
         {
             if (task is null) return;
-            EndAsTimeout(task, errorJson,
-                task.Status == CliTaskStatus.Pending ? TaskOutcome.NotStarted : TaskOutcome.Unknown);
+            task.BeforeTimeoutAttempt?.Invoke();
+            EndAsTimeout(task, errorJson, TaskOutcome.NotStarted, TaskOutcome.Unknown);
         }
 
         /// <summary>
@@ -174,11 +176,12 @@ namespace RevitCliBridge.Tasks
         public static bool SkipPending(TaskInfo? task, string errorJson) =>
             EndAsTimeout(task, errorJson, TaskOutcome.NotStarted);
 
-        private static bool EndAsTimeout(TaskInfo? task, string errorJson, TaskOutcome outcome)
+        private static bool EndAsTimeout(TaskInfo? task, string errorJson, params TaskOutcome[] outcomes)
         {
             if (task is null) return false;
-            if (!task.TrySetStatus(CliTaskStatus.Timeout, "failed",
-                    new { task_id = task.TaskId, status = "timeout", result = SafeParseJson(errorJson) }, outcome)) return false;
+            TaskOutcome? outcome = task.TrySetTimeout("failed",
+                new { task_id = task.TaskId, status = "timeout", result = SafeParseJson(errorJson) }, outcomes);
+            if (outcome is null) return false;
 
             task.ResultJson = errorJson;
             task.CompletedAt = DateTime.Now;

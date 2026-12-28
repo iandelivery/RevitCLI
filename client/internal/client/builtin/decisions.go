@@ -104,27 +104,53 @@ func (h DecideHandler) Handle(ctx context.Context, args []string, _ abstractions
 		return client.ExitConnect
 	}
 	printPretty(respBody)
-	return decideExit(status)
+	var answer decideAnswer
+	_ = json.Unmarshal(respBody, &answer)
+	exit, hint := decideExit(status, answer)
+	if hint != "" {
+		fmt.Fprintln(os.Stderr, hint)
+	}
+	return exit
 }
 
-// decideExit maps the decide status to the exit codes: 200 decided, 400 a
-// choice that is not an option or a malformed body, 401 a rejected token,
-// 403 a rule without a grant, 404 an unknown decision, 409 a decision
-// already decided, expired or cancelled.
-func decideExit(status int) int {
+// decideAnswer is what POST /api/decisions/{id}/decide answers: the record
+// as the client reads it, and for a refusal the error_code that tells the
+// refusals apart.
+type decideAnswer struct {
+	ErrorCode string          `json:"error_code"`
+	Decision  *decisionRecord `json:"decision"`
+}
+
+// decideExit maps the decide answer to the exit code and, for a decision
+// nobody waits for any more, the stderr line that reads its task back. The
+// body's error_code settles a 409: decision_conflict, decision_expired and
+// decision_cancelled exit 1, because no person can change that answer.
+// Every other answer maps by status: 200 decided, 400 a choice that is not
+// an option or a malformed body, 401 a rejected token, 403 a rule without a
+// grant, 404 an unknown decision, 409 any other refusal, so 403 and 409
+// keep exit 5 for a person still owed.
+func decideExit(status int, answer decideAnswer) (int, string) {
+	switch answer.ErrorCode {
+	case "decision_conflict", "decision_expired", "decision_cancelled":
+		run := ""
+		if answer.Decision != nil && answer.Decision.TaskID != "" {
+			run = "revit-cli task -ti " + answer.Decision.TaskID
+		}
+		return 1, nextaction.HintLine(nextaction.Action{Do: nextaction.DoReadBack, Run: run})
+	}
 	switch status {
 	case http.StatusOK:
-		return 0
+		return 0, ""
 	case http.StatusBadRequest, http.StatusNotFound:
-		return 1
+		return 1, ""
 	case http.StatusUnauthorized:
-		return client.ExitConnect
+		return client.ExitConnect, ""
 	case http.StatusForbidden, http.StatusConflict:
-		return nextaction.ExitWaitingHuman
+		return nextaction.ExitWaitingHuman, ""
 	case http.StatusServiceUnavailable:
-		return client.ExitConnect
+		return client.ExitConnect, ""
 	}
-	return client.ExitCommandFail
+	return client.ExitCommandFail, ""
 }
 
 // WaitHandler waits for a person to be needed. With --human it long-polls

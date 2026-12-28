@@ -249,74 +249,93 @@ namespace RevitCliBridge.Decisions
         /// decided with the answer, a used token is burned, a task grant on a
         /// destructive option of a task is stored for
         /// <see cref="TaskGrantLifetime"/>, and <c>decided</c> is appended.
-        /// A refusal is a choice like any other.
+        /// A refusal is a choice like any other. The journal line is built
+        /// under the registry lock and appended once the lock is released,
+        /// so a slow journal never holds the lock a reader takes.
         /// </summary>
         public DecideOutcome Decide(string decisionId, string choice, string? note, DecidedBy by, Channel channel,
             DecisionGrant grant = DecisionGrant.None, string? token = null, DateTimeOffset? now = null)
         {
+            DecideOutcome outcome;
+            DecisionEvent? line;
             lock (_lock)
             {
-                DateTimeOffset at = now ?? _now();
-                if (decisionId is null || !_index.TryGetValue(decisionId, out int position))
-                    return DecideOutcome.UnknownDecision;
-                var record = _records[position];
-
-                bool withToken = false;
-                if (token is not null)
-                {
-                    if (record.TokenBurned)
-                        return DecideOutcome.TokenBurned;
-                    if (!DecisionToken.Matches(token, record.TokenHash))
-                    {
-                        record.TokenFailures++;
-                        if (record.TokenFailures >= DecisionToken.FailureLimit)
-                        {
-                            record.TokenBurned = true;
-                            Append(DecisionEvent.TokenBurned, record);
-                        }
-                        return DecideOutcome.TokenRejected;
-                    }
-                    withToken = true;
-                }
-
-                var option = record.Options.FirstOrDefault(candidate => candidate.Id == choice);
-                if (option is null)
-                    return DecideOutcome.UnknownChoice;
-
-                switch (record.State)
-                {
-                    case DecisionState.Decided:
-                        return DecideOutcome.Conflict;
-                    case DecisionState.Expired:
-                        return DecideOutcome.Expired;
-                    case DecisionState.Cancelled:
-                        return DecideOutcome.Cancelled;
-                }
-
-                if (at >= record.ExpiresAt)
-                {
-                    record.State = DecisionState.Expired;
-                    Append(DecisionEvent.Expired, record);
-                    return DecideOutcome.Expired;
-                }
-
-                if (option.Destructive && by == DecidedBy.Rule && !HasLiveGrant(record.TaskId, record.DocumentFingerprint, at))
-                    return DecideOutcome.DestructiveNeedsHuman;
-
-                record.State = DecisionState.Decided;
-                record.Choice = choice;
-                record.Note = note;
-                record.DecidedBy = by;
-                record.Channel = channel;
-                record.Grant = grant;
-                record.DecidedAt = at;
-                if (withToken)
-                    record.TokenBurned = true;
-                if (grant == DecisionGrant.Task && option.Destructive && record.TaskId is not null)
-                    _grants.Add(new TaskGrant(record.DecisionId, record.TaskId, record.DocumentFingerprint, at + TaskGrantLifetime));
-                Append(DecisionEvent.Decided, record);
-                return DecideOutcome.Decided;
+                outcome = Fold(decisionId, choice, note, by, channel, grant, token, now, out line);
             }
+            if (line is not null) Append(line);
+            return outcome;
+        }
+
+        /// <summary>
+        /// The body of <see cref="Decide"/> for a caller that holds the
+        /// registry lock. The journal line comes back in
+        /// <paramref name="line"/> for the caller to append after the lock
+        /// is released.
+        /// </summary>
+        private DecideOutcome Fold(string decisionId, string choice, string? note, DecidedBy by, Channel channel,
+            DecisionGrant grant, string? token, DateTimeOffset? now, out DecisionEvent? line)
+        {
+            line = null;
+            DateTimeOffset at = now ?? _now();
+            if (decisionId is null || !_index.TryGetValue(decisionId, out int position))
+                return DecideOutcome.UnknownDecision;
+            var record = _records[position];
+
+            bool withToken = false;
+            if (token is not null)
+            {
+                if (record.TokenBurned)
+                    return DecideOutcome.TokenBurned;
+                if (!DecisionToken.Matches(token, record.TokenHash))
+                {
+                    record.TokenFailures++;
+                    if (record.TokenFailures >= DecisionToken.FailureLimit)
+                    {
+                        record.TokenBurned = true;
+                        line = DecisionEvent.Of(DecisionEvent.TokenBurned, record);
+                    }
+                    return DecideOutcome.TokenRejected;
+                }
+                withToken = true;
+            }
+
+            var option = record.Options.FirstOrDefault(candidate => candidate.Id == choice);
+            if (option is null)
+                return DecideOutcome.UnknownChoice;
+
+            switch (record.State)
+            {
+                case DecisionState.Decided:
+                    return DecideOutcome.Conflict;
+                case DecisionState.Expired:
+                    return DecideOutcome.Expired;
+                case DecisionState.Cancelled:
+                    return DecideOutcome.Cancelled;
+            }
+
+            if (at >= record.ExpiresAt)
+            {
+                record.State = DecisionState.Expired;
+                line = DecisionEvent.Of(DecisionEvent.Expired, record);
+                return DecideOutcome.Expired;
+            }
+
+            if (option.Destructive && by == DecidedBy.Rule && !HasLiveGrant(record.TaskId, record.DocumentFingerprint, at))
+                return DecideOutcome.DestructiveNeedsHuman;
+
+            record.State = DecisionState.Decided;
+            record.Choice = choice;
+            record.Note = note;
+            record.DecidedBy = by;
+            record.Channel = channel;
+            record.Grant = grant;
+            record.DecidedAt = at;
+            if (withToken)
+                record.TokenBurned = true;
+            if (grant == DecisionGrant.Task && option.Destructive && record.TaskId is not null)
+                _grants.Add(new TaskGrant(record.DecisionId, record.TaskId, record.DocumentFingerprint, at + TaskGrantLifetime));
+            line = DecisionEvent.Of(DecisionEvent.Decided, record);
+            return DecideOutcome.Decided;
         }
 
         /// <summary>
@@ -442,7 +461,10 @@ namespace RevitCliBridge.Decisions
         }
 
         private void Append(string @event, DecisionRecord record) =>
-            _journal?.Append(DecisionEvent.Of(@event, record));
+            Append(DecisionEvent.Of(@event, record));
+
+        private void Append(DecisionEvent line) =>
+            _journal?.Append(line);
 
         private static DecisionRecord Copy(DecisionRecord record) =>
             DecisionRecord.FromJson(record.ToJson());

@@ -136,14 +136,16 @@ namespace RevitCliBridge.Handlers.Views
 
             var targetIdSet = new HashSet<ElementId>(targetIds);
             var others = new FilteredElementCollector(doc, targetView.Id)
-                .ToElementIds()
-                .Where(id => !targetIdSet.Contains(id))
+                .ToElements()
+                .Where(element => !targetIdSet.Contains(element.Id) && element.CanBeHidden(targetView))
+                .Select(element => element.Id)
                 .ToList();
 
             var previousActiveView = doc.ActiveView;
             bool switchedView = false;
             string? isolationError = null;
             string? exportError = null;
+            int isolationTransactions = 0;
 
             try
             {
@@ -186,7 +188,6 @@ namespace RevitCliBridge.Handlers.Views
 
                         if (!bulkOk)
                         {
-                            int isolated = 0;
                             foreach (var id in others)
                             {
                                 using (var t = new Transaction(doc, "CLI Element Snapshot - Isolate One"))
@@ -197,13 +198,13 @@ namespace RevitCliBridge.Handlers.Views
                                     {
                                         targetView.HideElements(new[] { id });
                                         t.Commit();
-                                        isolated++;
+                                        isolationTransactions++;
                                     }
                                     catch { }
                                 }
                             }
 
-                            if (isolated == 0 && others.Count > 0)
+                            if (isolationTransactions == 0 && others.Count > 0)
                                 isolationError = "None of the other view elements could be hidden for isolation.";
                             else if (useSectionBox)
                             {
@@ -219,6 +220,8 @@ namespace RevitCliBridge.Handlers.Views
                                 }
                             }
                         }
+                        else if (others.Count > 0)
+                            isolationTransactions = 1;
 
                         if (isolationError is null)
                         {
@@ -282,6 +285,7 @@ namespace RevitCliBridge.Handlers.Views
                 output_path = outputPath,
                 file_size = fileInfo.Exists ? fileInfo.Length : 0,
                 isolated_count = targetIds.Count,
+                isolation_transactions = isolationTransactions,
                 section_box = appliedBounds is null
                     ? null
                     : new

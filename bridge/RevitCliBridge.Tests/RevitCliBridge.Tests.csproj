@@ -67,6 +67,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\Host\HostState.cs" Link="Linked\HostState.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Host\HostMonitor.cs" Link="Linked\HostMonitor.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Host\PumpProbe.cs" Link="Linked\PumpProbe.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\Host\DialogScreenshot.cs" Link="Linked\DialogScreenshot.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogButtonTable.cs" Link="Linked\DialogButtonTable.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogDenyList.cs" Link="Linked\DialogDenyList.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\Dialogs\DialogRules.cs" Link="Linked\DialogRules.cs" />
@@ -89,6 +90,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParameterReader.cs" Link="Linked\ParameterReader.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParameterEnums.cs" Link="Linked\ParameterEnums.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\OutputFile.cs" Link="Linked\OutputFile.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\BatchEnvelope.cs" Link="Linked\BatchEnvelope.cs" />
   </ItemGroup>
 
   <ItemGroup>

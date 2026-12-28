@@ -99,6 +99,12 @@ releases before v1.12.0 live on the
   between answered 200 and read `timeout` with outcome `unknown` while
   the command ran. The pending check and the transition are now one step
   under the lock, and such a request answers 409.
+- **A deadline that fires as a task starts is no longer dropped.** The
+  task's deadline watcher read the status outside the task lock and
+  picked one outcome from it, so a task the Revit thread started between
+  that read and the attempt refused the pair and kept running with no
+  deadline. The outcome is now chosen under the lock, and such a task
+  reads `timeout` with outcome `unknown`.
 - **A client disconnect no longer times out a running task.** The SSE
   execute handler ran a second budget tied to the client's token and read
   the token's cancellation, on any failed frame write, as the deadline:
@@ -133,6 +139,13 @@ releases before v1.12.0 live on the
   now log (`dialog_gate_failed`, `dialog_rules_unreadable`) and the dialog
   goes native; a hold that fails ends with code 0, so the host state does
   not stay `waiting_for_user` for a hold that is not open.
+- **`GET /api/host/dialog.png` keeps one capture in flight.** While the
+  UI thread is stuck, a request that arrives during a pending capture
+  waits for that capture for up to three seconds instead of starting
+  another thread and bitmap per retry, so a client that retries on 504
+  no longer grows the Revit process. The three second limit and the 504
+  text are unchanged. A capture that throws now reaches the request as
+  a 500 instead of escaping on its thread.
 
 ### Human decisions
 
@@ -199,6 +212,13 @@ releases before v1.12.0 live on the
   its exit code, and every dynamic command's non-zero exit prints one
   `next_action:` line. Exit codes 5 (waiting for a human), 6 (not
   started) and 7 (host unresponsive) join 0 to 4.
+- **`revit-cli decide` no longer exits 5 for a decision nobody waits
+  for.** A 409 whose body carries `error_code` `decision_conflict`,
+  `decision_expired` or `decision_cancelled` exits 1 and prints one
+  stderr line, `next_action: read_back | revit-cli task -ti <task_id>`,
+  so a harness that follows the exit code reads the task back instead
+  of running `wait --human`. The 403 of a rule without a grant keeps
+  exit 5.
 - **The run journal** under `--run <id>` records every step when it is
   sent and again when the bridge answers; `revit-cli run resume <id>`
   is read-only,
@@ -255,6 +275,14 @@ releases before v1.12.0 live on the
   until the document was reopened. The hide, the section box and the
   export now run inside one transaction group that is rolled back, so
   `undo` reaches only the caller's own changes.
+- `export_element_snapshot` isolates the view in one transaction. The bulk
+  hide threw when one element of the view could not be hidden, and the
+  fallback hid the other elements in one transaction each. The handler
+  now filters the hide set through `Element.CanBeHidden(view)` and skips
+  the hide when the set is empty. The response adds
+  `isolation_transactions`: 1 for the bulk hide, the number of per-element
+  commits when the fallback still runs, and 0 when the view has nothing
+  else to hide.
 - **`execute_raw` returns the script result as JSON.** The handler used to
   answer `result` and `output` with `ToString()`, so an anonymous object
   came back as `{ id = 123, name = demo }` and a list as its type name.
