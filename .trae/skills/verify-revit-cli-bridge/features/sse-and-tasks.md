@@ -32,6 +32,29 @@
   The stream stays OPEN after the terminal frame: the bridge skips
   `Response.Close` for SSE (`CliHttpServer.cs:194-201,338-344`), so a
   raw probe needs `--max-time` (a bare `curl -N` never returns).
+  A parked task adds a `waiting` frame between progress and the
+  terminal frame (`event: waiting
+  {"event":"waiting","task_id":…,"status":"waiting_for_user",
+  "decision":{…}}`, written by `TaskStateMachine.SetWaitingForUser`
+  `:82` with `DecisionHttp.Summary(record)` `DecisionHttp.cs:191-205`
+  — seven keys: `decision_id`, `kind`, `question`, `options`,
+  `created_at`, `expires_at`, `ttl_seconds`; no `state`, no token).
+  Live 2026-12-29 against main b1e0496, raw `curl -N` on an async
+  `doc_sync --compact` with nothing else pending: `accepted` →
+  `progress 0 "Execution started"` → `waiting` with the destructive
+  decision, and the stream still open at `--max-time 7` (curl exit 28).
+  The SAME `waiting` frame is printed by the client as ONE stdout JSON
+  doc (PR #417; live 2026-12-29 on the blocking client:
+  `{"decision":{…7 keys…},"event":"waiting","status":"waiting_for_user",
+  "task_id":…}`), once per `decision_id`. While parked, every
+  heartbeat that carries a decision prints one stderr line
+  `waiting for a person: <remaining> s left of <ttl> s` (first beat at
+  15 s: `284 s left of 300 s`; the countdown values come from the
+  heartbeat's `decision`, which is `DecisionHttp.SummaryAt` `:207-213`
+  with `elapsed_seconds`/`remaining_seconds`); a heartbeat with no
+  decision ends the countdown line with a newline. A second SSE
+  execute while a decision is pending never gets headers: plain JSON
+  409 `host_waiting_for_user` (live 2026-12-29).
 - Sync JSON mode (no SSE Accept) — response body is the `CommandResponse`
   itself; a `Failed` task answers HTTP 500 with the error JSON; a sync
   **timeout** answers HTTP **200** with `{status:"error",message:"Revit
@@ -257,7 +280,20 @@
   `timeout_seconds:2` — the timeout must be the TOP-LEVEL field, not a
   parameter; `request_id` is likewise a HEADER (`X-Request-Id`), not a
   body field — a body `request_id` is a 400 strict-input refusal, live
-  2026-12-15). Reading it since PR #291/#292 (live 2026-12-15): while a
+  2026-12-15; re-driven live 2026-12-29 on main b1e0496 with a 6 s
+  raw sleep and `timeout_seconds: 2`: client exit 3 with
+  `next_action: wait_for_task | revit-cli task <id> --wait 60`, the task
+  `status:"timeout"` / `outcome:"unknown"`, then `late_outcome` with
+  `output: "slept"` while the status stayed `timeout`). Which outcome a
+  timed-out task carries is chosen UNDER THE LOCK since PR #416
+  (`TaskInfo.TrySetTimeout` `:89`, called from `TaskStateMachine.SetTimeout`
+  `:161` / `EndAsTimeout` `:179`): the first attempt picks `not_started`
+  when the task never left the queue, and every later attempt picks
+  `unknown`, so a task that STARTS between the deadline firing and the
+  attempt still ends `timeout` / `unknown` (the two cannot interleave).
+  Source-read only: the race is covered by the `BeforeTimeoutAttempt`
+  test hook in the unit suite (1326 green on 2026-12-29), and a drive
+  cannot hold a task between those two points. Reading it since PR #291/#292 (live 2026-12-15): while a
   timed-out task has no late outcome, `task -ti <id>` or `task
   --request-id <id>` answers `status:"timeout"` with the
   stderr hint `No outcome yet. Do not resend until the model is read
@@ -338,6 +374,38 @@
   sleep-4 (deadline 30 s) died mid-decision-wait; after the decision
   was allowed the task read `status:"completed"`,
   `outcome:"applied"` — no timeout, no loss.
+- `batch` rollback envelope (PR #413, live 2026-12-29) — a batch runs
+  its operations inside one transaction group
+  (`Handlers\Batch\BatchHandler.cs`); with `rollback_on_error` (default
+  true) the first sub-operation that answers `status:"error"` makes the
+  handler roll the group back and return `BatchEnvelope.RolledBack`
+  (`HandlerSupport\BatchEnvelope.cs`). The envelope is the task's error
+  `CommandResponse`: `message` `Operation <i> ('<cmd>') was refused:
+  <sub message>. Transaction group '<name>' rolled back. All <i>
+  previously committed operations have been undone.` when the failing
+  sub-operation was a router REFUSAL (`outcome not_started` plus an
+  `error_code`), otherwise `Operation <i> ('<cmd>') failed.` with the
+  same tail; `error_details` is the JSON report `{name, rollback:true,
+  failed_at_index, failed_command, failed_message, rolled_back_count,
+  results[]}` with every sub-result. Since PR #413 the refusal form
+  carries the sub-operation's `outcome` and `error_code` on the
+  envelope itself, so the caller sees `not_started` / the code without
+  reading the task back; any other failure keeps the envelope without
+  them. Live 2026-12-29 through `raw -j` on main b1e0496: two
+  `create_wall` operations then `get_views` with `limit:"abc"` → client
+  exit 4, envelope `error_code:"invalid_parameter"`,
+  `outcome:"not_started"`, message `Operation 2 ('get_views') was
+  refused: Parameter 'limit' must be an integer. Transaction group
+  'verify-rollback' rolled back. All 2 previously committed operations
+  have been undone.`, `failed_at_index: 2`, `rolled_back_count: 2`,
+  `results` showing both walls `success` (ids 1093199, 1093201) and the
+  refusal; the wall count read 56 before and 56 after (`get_elements
+  --category OST_Walls`, the rollback proof), and the journal holds
+  BOTH a `refused` record for the sub-operation (`task_id
+  <batch id>_2`) and one for the batch. The sub-operation refusal
+  is a normal pre-flight `ParamValidator` refusal, so a batch that
+  mixes a typed flag mistake into `operations` ends the whole group,
+  not just that step.
 
 ## How to get to it (user POV)
 
@@ -379,9 +447,11 @@ Run "timeout0-404" ($U + @("task","-ti","<BODY_TASK_ID>"))  # 404 "Task '<id>' n
 #   GET /api/task?request_id=verify-queued → 404 right after the deadline; the task itself reads outcome "not_started"
 #   once the hold ends: late_outcome {"status":"skipped","outcome":"not_started",...}; a resend runs as a NEW task_id
 
-# dialog hold + answer (live 2026-12-19, paired proof): a golden-nugget doc_open pops
+# dialog hold + answer (live 2026-12-19, paired proof; re-driven 2026-12-29): a golden-nugget doc_open pops
 #   TaskDialog_Unresolved_References mid-command; the stream parks at
-#   event: waiting {"status":"waiting_for_user"} after accepted/progress/heartbeats
+#   event: waiting {"event":"waiting","task_id":…,"status":"waiting_for_user",
+#                   "decision":{…7 keys, kind "dialog", ttl_seconds 15…}}
+#   after accepted/progress/heartbeats (the frame carries the decision since PR #417)
 '{"button":"Ignore"}' | Set-Content "$env:TEMP\ans.json" -NoNewline
 curl.exe -s --max-time 6 -X POST -H "Authorization: Bearer $key" -H "Content-Type: application/json" --data-binary "@$env:TEMP\ans.json" "$B/api/task/<TASK_ID>/answer"
 # 200 task payload plus {"answered":true,"button":"Ignore","code":5}; the stream then
@@ -389,6 +459,27 @@ curl.exe -s --max-time 6 -X POST -H "Authorization: Bearer $key" -H "Content-Typ
 # the SAME doc_open WITH top-level dialog_answers {"TaskDialog_Unresolved_References":"Ignore"}
 #   completes with NO waiting frame at all
 # a write submitted while a decision is pending answers the pre-queue 409 (client exit 4)
+# during the hold (live 2026-12-29): keyed /api/health decision.elapsed_seconds 1 /
+#   remaining_seconds 13 of ttl 15; GET /api/host/dialog.png → 200 image/png 121,482 bytes
+#   (the MAIN window's capture; the event-held dialog had hwnd 0); the blocking client
+#   printed the waiting doc on stdout and `waiting for a person: 12 s left of 15 s` on stderr
+
+# raw SSE capture of a destructive park (live 2026-12-29): a DIRECT
+#   curl.exe -s -N -H "Authorization: Bearer $key" -H "Accept: text/event-stream" \
+#     -H "Content-Type: application/json" --max-time 7 --data-binary "@<async doc_sync body>" "$B/api/execute"
+#   prints accepted, progress 0 "Execution started", event: waiting with the
+#   destructive decision (7 keys), then exits 28 with the stream still open; the
+#   same POST while another decision is pending prints the plain-JSON 409
+#   host_waiting_for_user and no frames. Never Start-Process curl with the
+#   Bearer header: the ArgumentList split at the space answered 401.
+
+# batch rollback envelope (live 2026-12-29): raw -j a batch whose third
+#   operation is a refused get_views (limit "abc") after two create_wall
+#   → exit 4; envelope outcome "not_started", error_code "invalid_parameter",
+#   message "Operation 2 ('get_views') was refused: Parameter 'limit' must be
+#   an integer. Transaction group 'verify-rollback' rolled back. All 2
+#   previously committed operations have been undone."; error_details with
+#   failed_at_index 2, rolled_back_count 2, results[3]; walls 56 → 56.
 
 # skip (live 2026-12-19): hold the Revit thread with a long execute_raw, then submit a ping (X-Request-Id: skip-1)
 curl.exe -s -X POST "$B/api/task/<PING_TASK_ID>/skip" -H "Authorization: Bearer $key" | Set-Content "$EV\skip.txt"

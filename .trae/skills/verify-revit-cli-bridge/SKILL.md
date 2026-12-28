@@ -492,6 +492,38 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > lines were both `doc_sync`. decisions-and-holds, document-commands,
 > view-commands, annotation-commands, failures-journal and SKILL.md
 > were rewritten around the new membership.
+> Maintained 2026-12-29 against main `b1e0496` (PRs #410-#417 merged
+> 2026-12-28; all 10 features re-read from source at that head and
+> re-driven live on a disposable Revit 2019.3.1.0 whose deployed DLL
+> SHA256 matched the fresh main build, 1326 unit + 41 arch tests green,
+> client `v3.1.0-233-gb1e0496`). Live, with measured values: the
+> `event: waiting` frame carries the decision (PR #417; raw `curl -N`:
+> accepted → progress → `waiting` with the seven-key summary, stream
+> open at `--max-time 7`; the blocking client prints the doc once on
+> stdout and `waiting for a person: 284 s left of 300 s` on stderr, one
+> line per heartbeat, newline-terminated); keyed health `decision` adds
+> `task_id`, `elapsed_seconds`/`remaining_seconds` (2/297 of 300; 1/13
+> of 15 on the golden-nugget hold); `decide` on a settled or expired id
+> exits 1 with `next_action: read_back | revit-cli task -ti <task>` (PR
+> #412; `decision_conflict` and `decision_expired` both driven); the
+> decision window `Revit CLI Bridge Decision` is gone from the UIA
+> enumeration 300 ms after a CLI answer (PR #410; 3 → 4 → 3 windows);
+> the batch rollback envelope carries `outcome:"not_started"` +
+> `error_code:"invalid_parameter"` with the "was refused: … Transaction
+> group … rolled back" message (PR #413; walls 56 → 56);
+> `export_element_snapshot` answers `isolation_transactions: 1` with the
+> same 12,230-byte PNG as before (PR #415); `dialog.png` 404 without a
+> dialog, 401 without a key, 200 `image/png` 121,482 bytes during the
+> hold (PR #414 image path); the timeout path's observable contract
+> unchanged (exit 3, `status:"timeout"`/`outcome:"unknown"`, then `late_outcome`
+> `slept`). Source-read only, stated as such in the files: PR #416's
+> under-lock outcome choice (the race needs the `BeforeTimeoutAttempt`
+> hook), PR #411's journal-after-lock ordering, PR #414's 504 and
+> shared-capture branches. Harness facts recorded: `--no-wait` never
+> shows the `waiting` frame; a `Start-Process` curl splits the Bearer
+> header (401); take the pending id from `?state=pending`, not the
+> full listing; `rst_advanced` opens clean, the hold still needs the
+> golden nugget; drive under pwsh 7, not Windows PowerShell 5.1.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -589,7 +621,10 @@ any HTTP caller.
   `curl --max-time 2` on a held execute_raw sleep read the task
   `completed/applied` afterwards (`SseDeadlineOwnershipTests` pin it).
   A hold or a decision parks the task and the stream
-  carries `event: waiting {"status":"waiting_for_user"}` until the
+  carries `event: waiting {"event":"waiting","task_id":…,
+  "status":"waiting_for_user","decision":{decision_id,kind,question,
+  options,created_at,expires_at,ttl_seconds}}` (the decision rides the
+  frame since PR #417; live 2026-12-29) until the
   answer or the expiry resumes it. Task states: Pending → Running →
   Completed|Failed|Timeout, plus `waiting_for_user`, which the dialog
   hold (`DialogGate.HoldOpened`) and the decision gate
@@ -814,8 +849,13 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    decision window + `/api/decisions` + decide
    token, dialog holds (deny list, `dialog_rules.json`, declared
    answers, `dialog_wait_seconds`), `POST /api/task/{id}/answer`, the
-   `waiting` frame and resume, `RefusedWhileWaiting`, and the host
-   state in `/api/health` + heartbeats.
+   `waiting` frame with its decision summary (PR #417), the heartbeat
+   countdown line on the blocking client, the `read_back` exit 1 on a
+   settled or expired decision (PR #412), the window closing from the
+   gate after a CLI answer (PR #410, UIA enumeration before/during/
+   after), expiry under a hot-reloaded `decision_ttl_seconds`, and the
+   host state in `/api/health` + heartbeats (`decision` with
+   `elapsed_seconds`/`remaining_seconds`).
 
 Nested params. The client forwards a bound flag's token verbatim, and the
 bridge's units middleware parses a JSON STRING back into an array when the

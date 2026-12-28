@@ -10,8 +10,11 @@
   mismatch refuses `document_mismatch` first (`:338-343`), a dead
   decision service refuses `decision_service_down` (`:346-349`), the
   gate raises a decision and PARKS the task
-  (`Hosting\DecisionHost.cs:90-105` — `SetWaitingForUser` at `:99`, resume at
-  `:100`), and only an allow verdict runs the handler (`:352-354`) —
+  (`Hosting\DecisionHost.cs:93-116` — `SetWaitingForUser` in the park
+  callback at `:103`, resume in the resume callback, the `ForceClose` of
+  the decision window at `:110` once the gate returns; line numbers
+  source-read at main b1e0496 after PR #410), and only an allow verdict
+  runs the handler (`:352-354`) —
   after the wait the router re-checks the active document (`:356-359`)
   and `read_only` (`:360-363`; live 2026-12-28 on a pending `doc_sync
   --compact` decision: read-only flipped on, then allowed → the task
@@ -55,7 +58,20 @@
   left the gate in PR #407).
   A `allow_for_task` answer grants task+document and covers later
   calls in the same task (a batch binds its synthetic sub-commands to
-  the running root, `Hosting\DecisionHost.cs:92`).
+  the running root, `Hosting\DecisionHost.cs:96`).
+  The decision window closes from the GATE, not from the window: since
+  PR #410 `AuthorizeDestructive` calls `window.ForceClose()`
+  (`DecisionWindow.cs:168`) on the record's window as soon as the wait
+  returns, so an answer that arrives from the CLI or HTTP closes the
+  window before the handler runs, and the "answered elsewhere" label
+  the window used to show is gone (`decision.answeredElsewhere` is no
+  longer a `UiText` key; `DecisionGateGuardTests` forbid the window
+  from closing itself). Live 2026-12-29 on build 2019.3.1.0: a
+  `doc_sync --compact true --no-wait` park showed a top-level window
+  titled `Revit CLI Bridge Decision` among the instance's UIA windows
+  (3 windows before, 4 during), and 300 ms after `decide <id> decline`
+  (exit 0) the enumeration was back to 3 with `ui_state: idle` — the
+  window left without a click.
 - The decision window and routes — `POST /api/decisions` (201, record
   plus a single-use token shown once), `GET /api/decisions`,
   `POST /api/decisions/{id}/decide` (the ONLY route that authenticates
@@ -71,6 +87,29 @@
   `allow_for_task` or `decline` (`decisions.go:66-69`); a bare
   `allow` answers 409 `unknown_choice` "The choice is not one of the
   decision's options; nothing changed." (live 2026-12-21).
+  A second answer on a settled record answers 409 with the outcome and
+  `error_code` of the first answer (`DecisionHttp.ErrorCodeOf`,
+  `DecisionHttp.cs:155-165`: `conflict` → `decision_conflict`,
+  `expired` → `decision_expired`, `cancelled` → `decision_cancelled`)
+  and the record as it stands. Since PR #412 the client reads that
+  `error_code` BEFORE the status (`decideExit`, `decisions.go:132-154`):
+  those three codes exit **1** with the stderr line
+  `next_action: read_back | revit-cli task -ti <task_id>` (the run part
+  is empty for a decision without a task), because no person can change
+  that answer; 403 and every other 409 keep exit 5 for a person still
+  owed. Live 2026-12-29: after `decide d_99f8… decline` (exit 0) the
+  same id with `allow_once` printed the decided record with
+  `"error_code":"decision_conflict","outcome":"conflict"` and stderr
+  `next_action: read_back | revit-cli task -ti 6b86e985-…`, exit 1;
+  `decide <expired id> allow_once` printed `"error_code":
+  "decision_expired","outcome":"expired"`, exit 1, same hint. The
+  read-back task is `GET /api/task/{id}` (exit 0 by HTTP status).
+  Registry order, source-read at main b1e0496 (PR #411): `Decide`
+  folds the answer under the registry lock (`DecisionRegistry.cs:256`,
+  `Fold` `:275`) and appends the journal line only AFTER the lock is
+  released (`:463-466`), so two racing answers journal in the order
+  they were folded, never interleaved; the lock timing is not
+  observable from a drive.
 - Dialog holds — a Revit dialog raised inside a command goes through
   the ladder (`DialogLadder.Resolve`): the deny list first
   (`DialogDenyList`: DataFile/Data_File/Save/Discard/Overwrite —
@@ -125,8 +164,27 @@
   unkeyed → three keys, keyed → six).
   `GET /api/host` serves the same snapshot (503 while
   stopping) and `GET /api/host/dialog.png` renders the held dialog
-  (404 `No dialog is open.`, 504 render timeout,
-  `CliHttpServer.cs:1109-1119,1126-1150`).
+  (404 `No dialog is open.`, 504 `The window did not render in time.
+  Try again.`, handler `CliHttpServer.cs:1120-1144`, route `:269-272`;
+  live 2026-12-29: no dialog → 404 `{"error":"No dialog is open."}`,
+  no key → 401, and during the golden-nugget hold → 200 `image/png`,
+  121,482 bytes, a capture of the instance's MAIN window while the
+  event-held dialog was pending — the dialog itself had `hwnd: 0`
+  and `source: "event"`, so it is not in the picture). Since PR #414
+  one capture runs at a time: `DialogScreenshot.Current.CapturePngAsync`
+  (`Host\DialogScreenshot.cs:49`) keeps a single in-flight task per
+  bridge, waits at most 3000 ms for it and answers 504 on a null
+  render; a second caller while the UI thread is busy shares the first
+  capture instead of queueing another render. The 504 and the sharing
+  are source-read at main b1e0496 only: producing them needs a UI
+  thread stuck for seconds, which a disposable drive cannot do safely.
+  The keyed health `decision` block is the summary of
+  `DecisionHttp.SummaryAt` (`DecisionHttp.cs:191-213`): the seven keys
+  of the `waiting` frame's `decision` plus `task_id`,
+  `elapsed_seconds` and `remaining_seconds`, both clamped at 0 (live
+  2026-12-29: `elapsed_seconds: 2, remaining_seconds: 297` two seconds
+  into a 300 s park, `13/286` eleven seconds later, and `1/13` on a
+  15 s dialog hold).
 
 ## How to get to it (user POV)
 
@@ -147,7 +205,21 @@ journeys deterministic:
 # HOLD: the same doc_open WITHOUT declared answers parks the task
 # (stream captured with curl -N, Accept: text/event-stream):
 #   accepted (queue_position:0) -> progress 0 -> heartbeat(s with host payload)
-#   -> event: waiting {"status":"waiting_for_user"}
+#   -> event: waiting {"event":"waiting","task_id":"<id>","status":"waiting_for_user",
+#      "decision":{decision_id, kind:"dialog", question, options[9], created_at,
+#                  expires_at, ttl_seconds:15}}      (7 keys; no task_id inside
+#                                                  decision, no elapsed/remaining —
+#                                                  those are keyed-health only)
+#   Since PR #417 (live 2026-12-29 on the destructive park below): the
+#   frame's decision rides the raw stream; the blocking client prints it
+#   ONCE on stdout as one JSON doc {event, task_id, status, decision}
+#   and then, on every heartbeat that carries a decision, one stderr line
+#   `waiting for a person: <remaining> s left of <ttl> s` (first at the
+#   15 s heartbeat: `284 s left of 300 s`; a 15 s dialog hold printed
+#   `12 s left of 15 s`). Measured: the line ends with a newline (CRLF in
+#   the redirected file, 18 CR = 18 LF), so each beat is its own line, not
+#   a rewritten countdown. A heartbeat with no decision ends the countdown
+#   with a newline and prints nothing else.
 # GET /api/health (WITH the API key since PR #367) during the hold: ui_state=waiting_for_user,
 #   host.dialog.source="event", dialog_id="TaskDialog_Unresolved_References",
 #   text="Revit could not find or read 1 references...", in_command=<task>
@@ -177,6 +249,14 @@ revit-cli --pid <PID> decide <decision_id> decline --note "verify pass"
 #   d_5d962a58… -> outcome not_started / declined_by_human, refused record,
 #   zero model change; on a non-workshared sample the handler would answer
 #   "Document is not workshared" AFTER an allow — the gate precedes it)
+revit-cli --pid <PID> decide <decision_id> allow_once    # same id again
+# exit 1 (PR #412): {"decision":{…state:"decided", choice:"decline"…},
+#   "error":"Decision '<id>' was already answered with 'decline'. The first
+#   answer stands.","error_code":"decision_conflict","outcome":"conflict"}
+#   stderr: next_action: read_back | revit-cli task -ti <task_id>
+#   (live 2026-12-29; an EXPIRED id answers exit 1 the same way with
+#   error_code decision_expired, outcome "expired", message "…expired before
+#   the answer arrived.")
 revit-cli --pid <PID> next                   # names decide as the next action
 revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
 
@@ -189,6 +269,33 @@ revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
 # (live 2026-12-28: `delete_element --element_id <W> --no-wait` -> task_id line,
 # task completed/applied with a deleted receipt, pending_decisions 0) and
 # one `undo` restores the wall (steps_posted 1; live 2026-12-28).
+
+# THE WINDOW CLOSES FROM THE GATE (PR #410; live 2026-12-29). UIA over the
+# instance's top-level windows, before / during / after the park:
+#   before : 3 windows (main "Autodesk Revit 2019.2.6 - [model.rvt …]", a
+#            WinForms "…Monitor" helper, an "Family" Afx window)
+#   during : 4 windows — a new "Revit CLI Bridge Decision" Window appears
+#            (`DecisionWindow.TitleText`, DecisionWindow.cs:23)
+#   after  : `decide <id> decline` -> exit 0; 300 ms later 3 windows again,
+#            keyed health ui_state idle, pending_decisions 0
+#   No click was sent to the window: AuthorizeDestructive's ForceClose did it.
+# Enumeration: [System.Windows.Automation.AutomationElement]::RootElement
+#   .FindAll(Children, PropertyCondition(ProcessIdProperty, <PID>)) — run
+#   it unsandboxed, pwsh 7, UIAutomationClient + UIAutomationTypes loaded.
+
+# EXPIRY (live 2026-12-29): hot-reload `decision_ttl_seconds` to 8 in the
+# deployed .config\cli_bridge_setting.json (the log prints
+# `config_reloaded generation=N`; `changed=-` as ever — the key is not in
+# the diff). Park with the BLOCKING client (`doc_sync --compact true`, no
+# --no-wait) in a background job; keyed health at t+3 s reads
+# `ttl_seconds: 8, elapsed_seconds: 1, remaining_seconds: 6`; the park
+# ends by itself at t+8 s with the client exit 4, stderr
+# `error_code decision_expired … outcome not_started` and
+# `next_action: fix_input | revit-cli failures`; the record reads
+# `state: "expired"`; a later `decide <id> allow_once` is exit 1
+# `decision_expired` with the read_back hint. With a TTL under 15 s no
+# heartbeat fires, so no countdown line appears. Restore the file after
+# (generation N+1); never print it — it carries the api_key.
 
 # Historical, no longer reproducible (raw left the gate, PR #394): the
 # 2026-12-20 journey drove these steps on execute_raw --no-wait (pending
@@ -262,3 +369,25 @@ revit-cli --pid <PID> task answer <ended task id> --button ok -> exit 5 "Task '<
   discarded-changes note (live 2026-12-22 on the merged build; the
   decision left unanswered expired at the ttl with the task
   `not_started`).
+- Harness traps met on 2026-12-29 while capturing the frames: (1) a raw
+  SSE capture must be a DIRECT `curl.exe -s -N -H "Authorization: Bearer
+  <key>" … --data-binary "@<body file>" <base>/api/execute` call; a
+  `Start-Process -ArgumentList` with the same header split it at the
+  space and the bridge answered 401 (the stream file held the Unauthorized
+  JSON, nothing else). Give the call `--max-time 7`; curl then exits 28
+  while the bridge still holds the stream, which is the proof the park
+  kept the connection open. (2) `--no-wait` prints ONLY the `task_id:`
+  line, so it can never show the `waiting` frame; park with the
+  blocking client in a `Start-Job` (stdout and stderr to files) or use
+  the raw stream. (3) To settle a parked decision, take the id from
+  `GET /api/decisions?state=pending`, never from the unfiltered listing:
+  the listing is newest-first but a greedy `d_[0-9a-f]{32}` match over
+  the whole transcript picks the OLDEST settled record and the cleanup
+  `decide` then answers `decision_conflict` (exit 1) while the real
+  decision stays pending. (4) `rst_advanced_sample_project.rvt` opens
+  clean — no `TaskDialog_Unresolved_References`, no hold (live
+  2026-12-29); the hold journey still needs the golden nugget
+  Architektur sample (128 MB, ~30 s to open). (5) Windows PowerShell 5.1
+  strips the inner quotes of `raw -j '{"command":"ping"}'` and wraps
+  stderr as `NativeCommandError` records under `2>&1`; run the drive
+  scripts under pwsh 7 and route stderr through a temp file.
