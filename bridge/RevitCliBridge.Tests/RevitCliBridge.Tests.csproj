@@ -89,6 +89,7 @@
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParameterReader.cs" Link="Linked\ParameterReader.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\ParameterEnums.cs" Link="Linked\ParameterEnums.cs" />
     <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\OutputFile.cs" Link="Linked\OutputFile.cs" />
+    <Compile Include="..\RevitCliBridge\CliBridge\HandlerSupport\BatchEnvelope.cs" Link="Linked\BatchEnvelope.cs" />
   </ItemGroup>
 
   <ItemGroup>
