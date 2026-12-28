@@ -101,7 +101,14 @@
   unresponsive" (`main.go:186-187`, live 2026-12-19). Codes 5-7 are
   defined in `nextaction/nextaction.go:11-20` and surfaced by `decide`,
   `wait --human`, `task answer` and `next` — never by the SSE execute
-  path, which still exits only 0-4. The hint's exit-6 wording predates
+  path, which still exits only 0-4. One `decide` refinement since PR
+  #412 (`decideExit`, `builtin/decisions.go:132-154`): a 409 whose body
+  carries `decision_conflict`, `decision_expired` or
+  `decision_cancelled` is exit **1**, not 5, with the stderr hint
+  `next_action: read_back | revit-cli task -ti <task_id>` — nobody is
+  owed any more, so 5 would send a person to a settled record (live
+  2026-12-29 against the bridge: conflict and expired both exit 1).
+  The hint's exit-6 wording predates
   PR #378: since then 6 is only the pending-timeout resend (and
   `skip_or_wait` for a still-pending step), while a step the bridge
   REFUSED (`status failed` + `outcome not_started`) plans `fix_input` at

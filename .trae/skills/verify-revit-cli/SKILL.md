@@ -132,6 +132,22 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > lines total = 2 schema + 1 execute). Not re-driven: the 401 text
 > matrix (2026-12-03 stands), the real-bridge late-outcome `--wait`
 > journey (2026-12-15/19 stand).)
+> maintained 2026-12-29 against main `b1e0496` (PRs #412 and #417 on
+> the client, both from the 2026-12-28 merge wave; client
+> `v3.1.0-233-gb1e0496` built from that head and driven against the
+> bridge skill's disposable Revit 2019.3.1.0, not the mock — the mock
+> cannot raise a decision. Doc fixes — `decide` exit mapping: a 409
+> whose body carries `decision_conflict`, `decision_expired` or
+> `decision_cancelled` exits **1** with `next_action: read_back |
+> revit-cli task -ti <task_id>`, read from `error_code` before the
+> status (`decideExit`, `builtin/decisions.go:132-154`); live: a
+> settled id and an expired id both exit 1, decline exit 0, `next` on a
+> park exit 5 `human_decides`. SSE: the `waiting` frame prints its
+> decision once on stdout and each heartbeat with a decision rewrites
+> one stderr countdown line `waiting for a person: <remaining> s left of
+> <ttl> s` (CR-led, no newline; live `284 s left of 300 s`, `12 s left
+> of 15 s`); the "heartbeat (ignored)" note is gone. The real-bridge
+> drives live in the bridge skill's evidence folder for this date.)
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
@@ -148,7 +164,11 @@ resolution failure); `2` bridge unreachable / auth rejected; `3` timeout
 `7` host unresponsive complete the 0-7 contract
 (`internal/client/nextaction/nextaction.go:11-19`; surfaced by
 `decide`/`wait`/`task answer`, never by the SSE path — agent-loop.md;
-the `--help` banner lists all eight, live 2026-12-20).
+the `--help` banner lists all eight, live 2026-12-20). `decide` is the
+one builtin that also answers **1** on a 409: since PR #412 the body's
+`error_code` `decision_conflict`/`decision_expired`/`decision_cancelled`
+means the record is settled and nobody is owed, so the hint is
+`read_back`, not a wait (live 2026-12-29).
 
 **Global flags** (`cmd/revit-cli/main.go:81-159`, manual parsing, both
 `--flag value` and `--flag=value`): `--url` (highest precedence) > `--pid` >

@@ -47,12 +47,14 @@
   doc (PR #417; live 2026-12-29 on the blocking client:
   `{"decision":{…7 keys…},"event":"waiting","status":"waiting_for_user",
   "task_id":…}`), once per `decision_id`. While parked, every
-  heartbeat that carries a decision prints one stderr line
-  `waiting for a person: <remaining> s left of <ttl> s` (first beat at
+  heartbeat that carries a decision rewrites ONE stderr line
+  `waiting for a person: <remaining> s left of <ttl> s` (a leading CR
+  and no newline, `sseclient.go:456-467`; first beat at
   15 s: `284 s left of 300 s`; the countdown values come from the
   heartbeat's `decision`, which is `DecisionHttp.SummaryAt` `:207-213`
-  with `elapsed_seconds`/`remaining_seconds`); a heartbeat with no
-  decision ends the countdown line with a newline. A second SSE
+  with `elapsed_seconds`/`remaining_seconds`); the next heartbeat
+  without a decision, or the terminal frame's leading `\n`, ends the
+  line. A second SSE
   execute while a decision is pending never gets headers: plain JSON
   409 `host_waiting_for_user` (live 2026-12-29).
 - Sync JSON mode (no SSE Accept) — response body is the `CommandResponse`

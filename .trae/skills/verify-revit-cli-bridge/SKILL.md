@@ -501,7 +501,8 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > accepted → progress → `waiting` with the seven-key summary, stream
 > open at `--max-time 7`; the blocking client prints the doc once on
 > stdout and `waiting for a person: 284 s left of 300 s` on stderr, one
-> line per heartbeat, newline-terminated); keyed health `decision` adds
+> CR-rewritten line per heartbeat that the next beat or the terminal
+> frame ends); keyed health `decision` adds
 > `task_id`, `elapsed_seconds`/`remaining_seconds` (2/297 of 300; 1/13
 > of 15 on the golden-nugget hold); `decide` on a settled or expired id
 > exits 1 with `next_action: read_back | revit-cli task -ti <task>` (PR

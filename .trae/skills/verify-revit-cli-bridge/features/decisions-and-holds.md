@@ -213,13 +213,16 @@ journeys deterministic:
 #   Since PR #417 (live 2026-12-29 on the destructive park below): the
 #   frame's decision rides the raw stream; the blocking client prints it
 #   ONCE on stdout as one JSON doc {event, task_id, status, decision}
-#   and then, on every heartbeat that carries a decision, one stderr line
-#   `waiting for a person: <remaining> s left of <ttl> s` (first at the
-#   15 s heartbeat: `284 s left of 300 s`; a 15 s dialog hold printed
-#   `12 s left of 15 s`). Measured: the line ends with a newline (CRLF in
-#   the redirected file, 18 CR = 18 LF), so each beat is its own line, not
-#   a rewritten countdown. A heartbeat with no decision ends the countdown
-#   with a newline and prints nothing else.
+#   and then, on every heartbeat that carries a decision, rewrites one
+#   stderr line `\rwaiting for a person: <remaining> s left of <ttl> s`
+#   with NO newline of its own (each beat starts with CR and overwrites;
+#   first beat at 15 s: `284 s left of 300 s`; a 15 s dialog hold
+#   printed `12 s left of 15 s`). The line is ended by the next
+#   heartbeat WITHOUT a decision (a bare newline) or by the terminal
+#   frame, whose result JSON starts with `\n` — in the redirected file
+#   that read as `waiting for a person: 284 s left of 300 s` + CRLF +
+#   the declined result. Values come from the heartbeat's `decision`,
+#   i.e. DecisionHttp.SummaryAt (`elapsed_seconds`/`remaining_seconds`).
 # GET /api/health (WITH the API key since PR #367) during the hold: ui_state=waiting_for_user,
 #   host.dialog.source="event", dialog_id="TaskDialog_Unresolved_References",
 #   text="Revit could not find or read 1 references...", in_command=<task>
