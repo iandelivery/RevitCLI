@@ -73,6 +73,9 @@ type SseClient struct {
 	LastReceiptEmpty   bool
 	// LastDocumentTitle is the document the receipt named.
 	LastDocumentTitle string
+
+	printedDecisionID string
+	countdownOpen     bool
 }
 
 // RequestIDKey carries the request id of one execute in a context, so a
@@ -174,6 +177,8 @@ func (c *SseClient) Execute(ctx context.Context, command string, parameters inte
 	c.LastDocumentTitle = ""
 	c.LastReceiptPresent = false
 	c.LastReceiptEmpty = false
+	c.printedDecisionID = ""
+	c.countdownOpen = false
 	exitCode, err := c.consumeSSEStream(ctx, command, parameters, extraTopLevel...)
 	if err != nil {
 		errResp := map[string]interface{}{
@@ -420,6 +425,11 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 			}
 		}
 
+	case "waiting":
+		if decision, _ := obj["decision"].(map[string]interface{}); decision != nil {
+			c.printDecision(obj["task_id"], decision)
+		}
+
 	case "completed":
 		c.recordTask(obj)
 		if result, ok := obj["result"]; ok {
@@ -444,8 +454,33 @@ func (c *SseClient) handleSSEEvent(eventName, data string, lastProgress *int) (i
 		return ExitCommandFail, true
 
 	case "heartbeat":
+		decision, _ := obj["decision"].(map[string]interface{})
+		if decision != nil {
+			c.printDecision(decision["task_id"], decision)
+			c.countdownOpen = true
+			remaining, _ := decision["remaining_seconds"].(float64)
+			ttl, _ := decision["ttl_seconds"].(float64)
+			fmt.Fprintf(os.Stderr, "\rwaiting for a person: %d s left of %d s", int(remaining), int(ttl))
+		} else if c.countdownOpen {
+			c.countdownOpen = false
+			fmt.Fprintln(os.Stderr)
+		}
 	}
 	return 0, false
+}
+
+// printDecision writes the decision a task waits for to stdout as one JSON
+// document, once per decision id: from the waiting event, or from the first
+// heartbeat that carries it when the client attached mid-park.
+func (c *SseClient) printDecision(taskID interface{}, decision map[string]interface{}) {
+	id, _ := decision["decision_id"].(string)
+	if id == c.printedDecisionID {
+		return
+	}
+	c.printedDecisionID = id
+	fmt.Fprintf(os.Stdout, "%s\n", formatJSON(map[string]interface{}{
+		"event": "waiting", "task_id": taskID, "status": "waiting_for_user", "decision": decision,
+	}))
 }
 
 // resultMessage extracts the human-readable message from either a
