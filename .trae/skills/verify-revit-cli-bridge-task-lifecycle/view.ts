@@ -4,7 +4,6 @@ const statusLabel = (s) => ({ pending: "pending", running: "running", waiting_fo
 const payload = (p) => ({ ok: "the ok result", fail: "the error result", timeout: "the timeout error", lost: "the lost error" })[p];
 const ownPayload = (s) => ({ completed: "ok", failed: "fail", timeout: "timeout", lost: "lost" })[s];
 const outcomeLabel = (o) => ({ applied: "applied", rolled_back: "rolled back", not_started: "not started", unknown: "unknown" })[o];
-const timeoutAnswer = (want) => want === "not_started" ? "not started" : "unknown";
 
 const revitLabel = (v) => {
   switch (v.revitPc) {
@@ -21,8 +20,7 @@ const revitLabel = (v) => {
 const httpLabel = (p, v) => {
   switch (p) {
     case "waiting": return "waiting for the result or the timeout";
-    case "woke": return "its wait is over, about to record it";
-    case "decided": return `about to write 'timed out' as ${timeoutAnswer(v.httpWant)}`;
+    case "woke": return "its wait is over, about to take the lock and time the task out";
     case "statusSet":
     case "resultSet": return "writing 'timed out'";
     case "idReleased": return "about to hand the timeout error to the client";
@@ -35,11 +33,10 @@ const httpLabel = (p, v) => {
 const watchLabel = (p, v) => {
   switch (p) {
     case "armed": return "deadline armed";
-    case "decided": return `about to write 'timed out' as ${timeoutAnswer(v.watchWant)}`;
     case "statusSet":
     case "resultSet": return "writing 'timed out'";
     case "idReleased": return "about to hand the timeout error to the client";
-    case "done": return "done (disarmed or fired)";
+    case "done": return v.watchFound === none ? "done (disarmed)" : `done (fired, refused: found the task ${statusLabel(v.watchFound)})`;
     default: return p;
   }
 };
@@ -90,14 +87,12 @@ export const step = (action, from, to) => {
     case "RevitResultWrite": return "Revit stores the result";
     case "RevitTcsWrite": return from.tcs !== none ? "Revit tries to hand over the result, the client already has one" : "Revit hands the result to the waiting client";
     case "HttpWakes": return from.tcs !== none ? "the result reaches the HTTP thread before the timeout" : "the timeout fires";
-    case "HttpDecide": return from.status === "pending" ? "the HTTP thread reads the status: pending, will answer not started" : `the HTTP thread reads the status: ${statusLabel(from.status)}, will answer unknown`;
-    case "HttpEnd": return to.httpPc === "finalPending" ? "the HTTP thread takes the lock: the move is not legal, writes nothing" : endWrite("the HTTP thread", to);
+    case "HttpEnd": return to.httpPc === "finalPending" ? "the HTTP thread takes the lock: every pair is refused (the task ended or waits for a user), writes nothing" : `${endWrite("the HTTP thread", to)}, the first pair the table admits from the status it found`;
     case "HttpResultWrite": return "the HTTP thread stores the timeout error";
     case "HttpIdStep": return to.requestId === none ? "the HTTP thread releases the request id" : "the HTTP thread keeps the request id";
     case "HttpTcsWrite": return from.tcs !== none ? "the HTTP thread tries to hand over the timeout error, the client already has one" : "the HTTP thread hands the timeout error to the client";
     case "HttpReturn": return "the HTTP thread awaits the last frame it wrote and returns, writing no frame";
-    case "WatcherDecide": return from.status === "pending" ? "the deadline watcher reads the status: pending, will answer not started" : `the deadline watcher reads the status: ${statusLabel(from.status)}, will answer unknown`;
-    case "WatcherEnd": return to.watchPc === "done" ? "the deadline watcher takes the lock: the move is not legal, writes nothing" : endWrite("the deadline watcher", to);
+    case "WatcherEnd": return to.watchPc === "done" ? `the deadline watcher takes the lock: every pair is refused (the task ${statusLabel(to.watchFound)}), writes nothing` : `${endWrite("the deadline watcher", to)}, the first pair the table admits from the status it found`;
     case "WatcherResultWrite": return "the deadline watcher stores the timeout error";
     case "WatcherIdStep": return to.requestId === none ? "the deadline watcher releases the request id" : "the deadline watcher keeps the request id";
     case "WatcherTcsWrite": return from.tcs !== none ? "the deadline watcher tries to hand over the timeout error, the client already has one" : "the deadline watcher hands the timeout error to the client";

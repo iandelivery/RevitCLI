@@ -2,7 +2,7 @@
 EXTENDS Naturals, Sequences, FiniteSets
 
 VARIABLES status, result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked,
-          revitPc, httpPc, watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger
+          revitPc, httpPc, watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger
 
 None == "none"
 Pending == "pending"
@@ -27,7 +27,6 @@ Unknown == "unknown"
 EndOf(o) == IF o = Ok THEN Completed ELSE Failed
 FrameOf(o) == IF o = Ok THEN "completed" ELSE "failed"
 RecordOf(o, kind) == IF o = Ok THEN Applied ELSE kind
-TimeoutOutcome(from) == IF from = Pending THEN NotStarted ELSE Unknown
 Line(st, oc) == <<st, oc>>
 
 \* TaskStateMachine.CanTransition: the one table of legal moves and of the
@@ -41,6 +40,20 @@ CanTransition(from, to, oc) ==
     \/ (to = Timeout /\ oc = NotStarted /\ from = Pending)
     \/ (to = Timeout /\ oc = Unknown /\ from = Running)
     \/ (to = Lost /\ oc = Unknown))
+
+\* TaskInfo.TrySetTimeout: under one lock, the first pair in <attempts> the table
+\* admits from the status found there (a foreach over TrySetStatus); None when the
+\* table refuses every pair. SetTimeout tries not_started then unknown (PR #416),
+\* SkipPending tries not_started alone.
+RECURSIVE FirstAdmitted(_, _)
+FirstAdmitted(from, attempts) ==
+  IF attempts = <<>>
+    THEN None
+    ELSE IF CanTransition(from, Timeout, Head(attempts))
+      THEN Head(attempts)
+      ELSE FirstAdmitted(from, Tail(attempts))
+
+TimeoutAttempts == <<NotStarted, Unknown>>
 
 \* One skip call per task, at any time (TaskRegistry.Skip)
 Init ==
@@ -58,14 +71,14 @@ Init ==
   /\ watchPc = "armed"
   /\ lostPc = "armed"
   /\ skipPc = "called"
-  /\ httpWant = None
-  /\ watchWant = None
+  /\ httpFound = None
+  /\ watchFound = None
   /\ stream = <<>>
   \* TaskRegistry.CreateTask writes the arrival line before the task exists
   /\ ledger = <<Line(Pending, None)>>
 
 vars == <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked,
-          revitPc, httpPc, watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+          revitPc, httpPc, watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 RevitStart ==
   /\ revitPc = "queued"
@@ -74,13 +87,13 @@ RevitStart ==
             \* SetSkipped records the skip and releases the request id under one lock; it writes nothing to the task and nothing to the ledger
             /\ requestId' = IF status = Timeout THEN None ELSE requestId
             /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, parked,
-                           watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                           watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
        ELSE /\ status' = Running
             /\ revitPc' = "running"
             /\ stream' = Append(stream, "progress")
             /\ ledger' = Append(ledger, Line(Running, None))
             /\ UNCHANGED <<result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked,
-                           watchPc, lostPc, skipPc, httpWant, watchWant>>
+                           watchPc, lostPc, skipPc, httpFound, watchFound>>
   /\ UNCHANGED <<httpPc>>
 
 RevitWait ==
@@ -92,7 +105,7 @@ RevitWait ==
   /\ stream' = Append(stream, "waiting")
   /\ ledger' = Append(ledger, Line(Waiting, None))
   /\ UNCHANGED <<result, tcs, outcome, failKind, outcomeRec, winner, requestId, revitPc,
-                 httpPc, watchPc, lostPc, skipPc, httpWant, watchWant>>
+                 httpPc, watchPc, lostPc, skipPc, httpFound, watchFound>>
 
 RevitResume ==
   /\ revitPc = "running"
@@ -102,7 +115,7 @@ RevitResume ==
   /\ stream' = Append(stream, "progress")
   /\ ledger' = Append(ledger, Line(Running, None))
   /\ UNCHANGED <<result, tcs, outcome, failKind, outcomeRec, winner, requestId, revitPc,
-                 httpPc, watchPc, lostPc, skipPc, httpWant, watchWant>>
+                 httpPc, watchPc, lostPc, skipPc, httpFound, watchFound>>
 
 RevitFinishes ==
   /\ revitPc = "running"
@@ -115,7 +128,7 @@ RevitFinishes ==
   /\ IF outcome' = Fail THEN failKind' \in {Unknown, RolledBack, NotStarted} ELSE failKind' = failKind
   /\ revitPc' = "done"
   /\ UNCHANGED <<status, result, tcs, outcomeRec, winner, requestId, parked, httpPc, watchPc,
-                 lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 \* One TrySetStatus under the lock: the status and its outcome are written together, the ledger line goes to disk, the end frame goes out, and the deadline watcher is disarmed
 RevitEnd ==
@@ -129,63 +142,62 @@ RevitEnd ==
             /\ revitPc' = "statusSet"
             /\ watchPc' = "done"
             /\ UNCHANGED <<result, tcs, outcome, failKind, requestId, parked, httpPc, lostPc,
-                           skipPc, httpWant, watchWant>>
+                           skipPc, httpFound, watchFound>>
        ELSE /\ revitPc' = "exit"
             \* SetLateOutcome writes a ledger line only for a timed-out task; a task another writer won records nothing
             /\ ledger' = IF status = Timeout THEN Append(ledger, Line(EndOf(outcome), RecordOf(outcome, failKind))) ELSE ledger
             /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId,
-                           parked, httpPc, watchPc, lostPc, skipPc, httpWant, watchWant, stream>>
+                           parked, httpPc, watchPc, lostPc, skipPc, httpFound, watchFound, stream>>
 
 RevitResultWrite ==
   /\ revitPc = "statusSet"
   /\ result' = outcome
   /\ revitPc' = "resultSet"
   /\ UNCHANGED <<status, tcs, outcome, failKind, outcomeRec, winner, requestId, parked, httpPc,
-                 watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 RevitTcsWrite ==
   /\ revitPc = "resultSet"
   /\ tcs' = IF tcs = None THEN outcome ELSE tcs
   /\ revitPc' = "exit"
   /\ UNCHANGED <<status, result, outcome, failKind, outcomeRec, winner, requestId, parked,
-                 httpPc, watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 HttpWakes ==
   /\ httpPc = "waiting"
   /\ httpPc' = "woke"
   /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked,
-                 revitPc, watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 revitPc, watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
-\* SetTimeout reads the status before it takes the lock: not started while the task is still pending, unknown otherwise
-HttpDecide ==
-  /\ httpPc = "woke"
-  /\ httpWant' = TimeoutOutcome(status)
-  /\ httpPc' = "decided"
-  /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked,
-                 revitPc, watchPc, lostPc, skipPc, watchWant, stream, ledger>>
-
+\* SetTimeout is ONE locked step since PR #416 (TaskStateMachine.SetTimeout →
+\* EndAsTimeout(not_started, unknown) → TaskInfo.TrySetTimeout): the status is read
+\* under the lock and the first pair the table admits from it is applied, so a task
+\* the Revit thread started after this thread's wait ended ends as unknown. Refused
+\* (terminal, or waiting for a user): no-op (finalPending), no line
 HttpEnd ==
-  /\ httpPc = "decided"
-  /\ IF CanTransition(status, Timeout, httpWant)
-       THEN /\ status' = Timeout
-            /\ outcomeRec' = httpWant
-            /\ winner' = "http"
-            /\ ledger' = Append(ledger, Line(Timeout, httpWant))
-            /\ stream' = Append(stream, "failed")
-            /\ httpPc' = "statusSet"
-            /\ watchPc' = "done"
-            /\ UNCHANGED <<result, tcs, outcome, failKind, requestId, parked, revitPc, lostPc,
-                           skipPc, httpWant, watchWant>>
-       ELSE /\ httpPc' = "finalPending"
-            /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId,
-                           parked, revitPc, watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+  /\ httpPc = "woke"
+  /\ httpFound' = status
+  /\ LET oc == FirstAdmitted(status, TimeoutAttempts) IN
+       IF oc # None
+         THEN /\ status' = Timeout
+              /\ outcomeRec' = oc
+              /\ winner' = "http"
+              /\ ledger' = Append(ledger, Line(Timeout, oc))
+              /\ stream' = Append(stream, "failed")
+              /\ httpPc' = "statusSet"
+              /\ watchPc' = "done"
+              /\ UNCHANGED <<result, tcs, outcome, failKind, requestId, parked, revitPc, lostPc,
+                             skipPc, watchFound>>
+         ELSE /\ httpPc' = "finalPending"
+              /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId,
+                             parked, revitPc, watchPc, lostPc, skipPc, watchFound, stream, ledger>>
 
 HttpResultWrite ==
   /\ httpPc = "statusSet"
   /\ result' = Tmo
   /\ httpPc' = "resultSet"
   /\ UNCHANGED <<status, tcs, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 \* A pending task answers not started and releases its request id; a running task answers unknown and keeps it
 HttpIdStep ==
@@ -193,67 +205,67 @@ HttpIdStep ==
   /\ requestId' = IF outcomeRec = NotStarted THEN None ELSE requestId
   /\ httpPc' = "idReleased"
   /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, parked, revitPc,
-                 watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 HttpTcsWrite ==
   /\ httpPc = "idReleased"
   /\ tcs' = IF tcs = None THEN Tmo ELSE tcs
   /\ httpPc' = "finalPending"
   /\ UNCHANGED <<status, result, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 \* The handler writes no terminal frame of its own any more: it awaits the broadcast's write and returns
 HttpReturn ==
   /\ httpPc = "finalPending"
   /\ httpPc' = "exit"
   /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked,
-                 revitPc, watchPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 revitPc, watchPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
-\* The task-owned deadline watcher (TaskInfo.ArmDeadline): it reaches SetTimeout only while no terminal transition has disarmed it
-WatcherDecide ==
+\* The task-owned deadline watcher (TaskInfo.ArmDeadline → SetTimeout): it reaches its one locked
+\* step only while no terminal transition has disarmed it, and like HttpEnd reads the status under
+\* the lock and applies the first pair the table admits, so a task the Revit thread started after
+\* the deadline fired ends as unknown instead of refusing the pair (PR #416; before it the outcome
+\* was chosen outside the lock and such a task kept running with no deadline, issue #371). The
+\* table refuses both pairs from a task that waits for a user alone; the watcher records the status
+\* it found either way, so DeadlineEndsOpenTask can tell a refusal from a win
+WatcherEnd ==
   /\ watchPc = "armed"
   /\ winner = None
-  /\ watchWant' = TimeoutOutcome(status)
-  /\ watchPc' = "decided"
-  /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 httpPc, lostPc, skipPc, httpWant, stream, ledger>>
-
-WatcherEnd ==
-  /\ watchPc = "decided"
-  /\ winner = None
-  /\ IF CanTransition(status, Timeout, watchWant)
-       THEN /\ status' = Timeout
-            /\ outcomeRec' = watchWant
-            /\ winner' = "watcher"
-            /\ ledger' = Append(ledger, Line(Timeout, watchWant))
-            /\ stream' = Append(stream, "failed")
-            /\ watchPc' = "statusSet"
-            /\ UNCHANGED <<result, tcs, outcome, failKind, requestId, parked, revitPc, httpPc,
-                           lostPc, skipPc, httpWant, watchWant>>
-       ELSE /\ watchPc' = "done"
-            /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId,
-                           parked, revitPc, httpPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+  /\ watchFound' = status
+  /\ LET oc == FirstAdmitted(status, TimeoutAttempts) IN
+       IF oc # None
+         THEN /\ status' = Timeout
+              /\ outcomeRec' = oc
+              /\ winner' = "watcher"
+              /\ ledger' = Append(ledger, Line(Timeout, oc))
+              /\ stream' = Append(stream, "failed")
+              /\ watchPc' = "statusSet"
+              /\ UNCHANGED <<result, tcs, outcome, failKind, requestId, parked, revitPc, httpPc,
+                             lostPc, skipPc, httpFound>>
+         ELSE /\ watchPc' = "done"
+              /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId,
+                             parked, revitPc, httpPc, lostPc, skipPc, httpFound, stream, ledger>>
 
 WatcherResultWrite ==
   /\ watchPc = "statusSet"
   /\ result' = Tmo
   /\ watchPc' = "resultSet"
   /\ UNCHANGED <<status, tcs, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 httpPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 WatcherIdStep ==
   /\ watchPc = "resultSet"
   /\ requestId' = IF outcomeRec = NotStarted THEN None ELSE requestId
   /\ watchPc' = "idReleased"
   /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, parked, revitPc,
-                 httpPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 WatcherTcsWrite ==
   /\ watchPc = "idReleased"
   /\ tcs' = IF tcs = None THEN Tmo ELSE tcs
   /\ watchPc' = "done"
   /\ UNCHANGED <<status, result, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 httpPc, lostPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, lostPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 \* SetLost (no production caller on a live task): any open task ends lost with outcome unknown; nothing disarms it, a late call is refused
 LostEnd ==
@@ -267,74 +279,75 @@ LostEnd ==
             /\ lostPc' = "statusSet"
             /\ watchPc' = "done"
             /\ UNCHANGED <<result, tcs, outcome, failKind, requestId, parked, revitPc, httpPc,
-                           skipPc, httpWant, watchWant>>
+                           skipPc, httpFound, watchFound>>
        ELSE /\ lostPc' = "exit"
             /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId,
-                           parked, revitPc, httpPc, watchPc, skipPc, httpWant, watchWant, stream, ledger>>
+                           parked, revitPc, httpPc, watchPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 LostResultWrite ==
   /\ lostPc = "statusSet"
   /\ result' = LostErr
   /\ lostPc' = "resultSet"
   /\ UNCHANGED <<status, tcs, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 httpPc, watchPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, watchPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 LostTcsWrite ==
   /\ lostPc = "resultSet"
   /\ tcs' = IF tcs = None THEN LostErr ELSE tcs
   /\ lostPc' = "exit"
   /\ UNCHANGED <<status, result, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 httpPc, watchPc, skipPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, watchPc, skipPc, httpFound, watchFound, stream, ledger>>
 
 \* Since PR #365 the skip is ONE locked step: TaskRegistry.Skip hands the task to
 \* TaskStateMachine.SkipPending, which calls EndAsTimeout with the outcome fixed to
-\* not_started; the table admits (Timeout, NotStarted) from Pending alone, so the
-\* TrySetStatus inside the lock refuses unless the task is still pending. There is
+\* not_started; since PR #416 EndAsTimeout goes through TrySetTimeout, so the table row
+\* (Timeout, NotStarted) => from == Pending is the only check, under the lock. There is
 \* no status read outside the lock any more (the old SkipDecide/SkipWant pair is
 \* gone with commit 3706856). A refused skip answers 409 and writes nothing.
 SkipEnd ==
   /\ skipPc = "called"
-  /\ IF CanTransition(status, Timeout, NotStarted)
+  /\ LET oc == FirstAdmitted(status, <<NotStarted>>) IN
+     IF oc # None
        THEN /\ status' = Timeout
-            /\ outcomeRec' = NotStarted
+            /\ outcomeRec' = oc
             /\ winner' = "skip"
-            /\ ledger' = Append(ledger, Line(Timeout, NotStarted))
+            /\ ledger' = Append(ledger, Line(Timeout, oc))
             /\ stream' = Append(stream, "failed")
             /\ skipPc' = "statusSet"
             /\ watchPc' = "done"
             /\ UNCHANGED <<result, tcs, outcome, failKind, requestId, parked, revitPc, httpPc,
-                           lostPc, httpWant, watchWant>>
+                           lostPc, httpFound, watchFound>>
        ELSE /\ skipPc' = "finalPending"
             /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId,
-                           parked, revitPc, httpPc, watchPc, lostPc, httpWant, watchWant, stream, ledger>>
+                           parked, revitPc, httpPc, watchPc, lostPc, httpFound, watchFound, stream, ledger>>
 
 SkipResultWrite ==
   /\ skipPc = "statusSet"
   /\ result' = Tmo
   /\ skipPc' = "resultSet"
   /\ UNCHANGED <<status, tcs, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 httpPc, watchPc, lostPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, watchPc, lostPc, httpFound, watchFound, stream, ledger>>
 
 SkipIdStep ==
   /\ skipPc = "resultSet"
   /\ requestId' = IF outcomeRec = NotStarted THEN None ELSE requestId
   /\ skipPc' = "idReleased"
   /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, parked, revitPc,
-                 httpPc, watchPc, lostPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, watchPc, lostPc, httpFound, watchFound, stream, ledger>>
 
 SkipTcsWrite ==
   /\ skipPc = "idReleased"
   /\ tcs' = IF tcs = None THEN Tmo ELSE tcs
   /\ skipPc' = "exit"
   /\ UNCHANGED <<status, result, outcome, failKind, outcomeRec, winner, requestId, parked, revitPc,
-                 httpPc, watchPc, lostPc, httpWant, watchWant, stream, ledger>>
+                 httpPc, watchPc, lostPc, httpFound, watchFound, stream, ledger>>
 
 \* A refused skip (409) returns without touching the task
 SkipReturn ==
   /\ skipPc = "finalPending"
   /\ skipPc' = "exit"
   /\ UNCHANGED <<status, result, tcs, outcome, failKind, outcomeRec, winner, requestId, parked,
-                 revitPc, httpPc, watchPc, lostPc, httpWant, watchWant, stream, ledger>>
+                 revitPc, httpPc, watchPc, lostPc, httpFound, watchFound, stream, ledger>>
 
 Done ==
   /\ revitPc = "exit"
@@ -353,13 +366,11 @@ Next ==
   \/ RevitResultWrite
   \/ RevitTcsWrite
   \/ HttpWakes
-  \/ HttpDecide
   \/ HttpEnd
   \/ HttpResultWrite
   \/ HttpIdStep
   \/ HttpTcsWrite
   \/ HttpReturn
-  \/ WatcherDecide
   \/ WatcherEnd
   \/ WatcherResultWrite
   \/ WatcherIdStep
@@ -380,6 +391,8 @@ WriterReturned(w) == (w = "revit" /\ revitPc = "exit")
                     \/ (w = "lost" /\ lostPc = "exit")
                     \/ (w = "skip" /\ skipPc \in {"idReleased", "finalPending", "exit"})
 
+\* The outcome a timeout writer recorded is the first pair the table admits from the status
+\* its locked attempt found (TrySetTimeout), not one chosen before the lock
 FirstTerminalWins ==
   /\ (winner = None) <=> ~(status \in Terminal)
   /\ (winner = None) => outcomeRec = None
@@ -388,11 +401,11 @@ FirstTerminalWins ==
                           /\ result \in {None, outcome}
                           /\ tcs \in {None, outcome}
   /\ winner = "http"    => /\ status = Timeout
-                           /\ outcomeRec = httpWant
+                           /\ outcomeRec = FirstAdmitted(httpFound, TimeoutAttempts)
                            /\ result \in {None, Tmo}
                            /\ tcs \in {None, Tmo}
   /\ winner = "watcher" => /\ status = Timeout
-                           /\ outcomeRec = watchWant
+                           /\ outcomeRec = FirstAdmitted(watchFound, TimeoutAttempts)
                            /\ result \in {None, Tmo}
                            /\ tcs \in {None, Tmo}
   /\ winner = "lost"    => /\ status = Lost
@@ -415,6 +428,14 @@ OutcomeMatchesStatus ==
 \* The deadline never ends a task that is parked on a person; only the Revit thread or a restart (lost) can. A task parks at most once (bound).
 DeadlineDoesNotEndWaiting ==
   parked = "parked" => winner \in {None, "revit", "lost"}
+
+\* A deadline that fires ends every open task it finds (PR #416): once the watcher has taken
+\* its locked attempt, it ended the task, or found it waiting for a user, the one open status
+\* the table refuses both pairs from. Before, the outcome was chosen outside the lock, so a
+\* task the Revit thread started in between refused the pair and kept running with no deadline
+\* (issue #371).
+DeadlineEndsOpenTask ==
+  watchFound # None => (winner = "watcher" \/ watchFound = Waiting)
 
 \* A task that timed out before it started releases its request id once its writer returns, so a resend runs as a new task; every other task keeps it
 RequestIdReleased ==
