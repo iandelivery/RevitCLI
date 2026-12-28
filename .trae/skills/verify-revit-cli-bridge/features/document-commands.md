@@ -470,7 +470,21 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   save_local_before:false` (plus the two true defaults) on the
   non-workshared document was refused before the sync, exit 4 `Document
   is not workshared. Synchronize with central requires a workshared
-  document.` (the error JSON keeps the units echo).
+  document.` (the error JSON keeps the units echo). Since PR #407
+  (merged 0dae07e, 2026-12-28) `doc_sync` implements
+  `IDestructiveCommand` ONLY for `compact` or `relinquish`
+  (`DocSyncHandler.cs:16-18`), so those calls park on the destructive
+  decision BEFORE the handler — live 2026-12-28 on the non-workshared
+  scratch: `doc_sync --compact true --no-wait` parked with decision
+  `d_5d962a58…` (`pending_decisions 1`), a decline answered
+  `not_started` / `declined_by_human` with a `refused` journal record
+  and the handler never ran; the same call with NO flags ran ungated
+  and hit the `IsWorkshared` refusal immediately (task
+  `failed`, outcome `unknown`, zero decisions); raw `compact:"abc"`
+  answered the pre-gate `Parameter 'compact' must be a boolean.` with
+  `outcome not_started` (PR #378 order). Plain syncs and
+  `save_local_before`/`save_local_after` alone stay ungated (live
+  2026-12-28).
 - `search_elements` matches enum-backed parameters by label AND number
   (live 2026-12-06, `--category OST_Walls`, wall `Structural`: `eq "No"`
   → 45, `eq "Yes"` → 11, `eq "0"` → 45 — the matcher compares

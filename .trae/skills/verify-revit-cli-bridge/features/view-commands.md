@@ -440,22 +440,20 @@ Run "sel-set"   ($U + @("select_elements","--element_ids","195169,195239"))   # 
 Run "sel-grids" ($U + @("get_selected_elements"))                             # count 2, both class_type "Grid" (live 2026-12-19)
 Run "sel-read"  ($U + @("select_elements","--limit","1"))               # since #202: mode "get", count 1, total_count 2, has_more true; since #294: "Retrieved 1 selected elements. Page shows 1 of 2 elements." (live 2026-12-14)
 Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4, the limit error
-# cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view); live 2026-12-19: delete_element --element_id 1093217 on the created plan → exit 0 (scratch copy, never saved). Since u5 delete_element raises a decision first — allow it via `revit-cli decide` (live 2026-12-19)
+# cleanup: delete_element --element_id <id> (one id per call) on every id created above (create_view x6, duplicate_view); live 2026-12-19: delete_element --element_id 1093217 on the created plan → exit 0 (scratch copy, never saved). delete_element needs NO decision any more (PR #407: it runs as sent and undo restores the ids; live 2026-12-28 the no-wait delete answered a task_id line at once with zero decisions)
 ```
 
 ## Gotchas
 
-- Decision gate drift (u5, amended 2026-12-28): `delete_element` is
-  decision-gated (`IDestructiveCommand`;
-  `CommandRouter.cs:292-293`, `:327-367`) — the recorded cleanup step
-  `delete_element --element_id <id>` raises
-  a decision (or needs `--dry-run`, which skips the gate inside
-  `:292`); `execute_raw` left the gate in PR #394 and raw `-j` writes
-  are no longer gated at all.
-  Live 2026-12-19: a no-wait `delete_element` was allowed via the
-  client `decide` command and then completed. No Views handler
-  implements `IDestructiveCommand` — typed view commands are never
-  gated.
+- Decision gate drift (u5, amended 2026-12-28 twice): the gate's
+  members as of PR #407 are `doc_close` (unless `--save true`),
+  `doc_save_as --overwrite true` and `doc_sync --compact`/`--relinquish`
+  (`CommandRouter.cs:292-293`, `:327-367`). `delete_element` LEFT the
+  gate (deletes run as sent, `undo` restores the ids — live 2026-12-28:
+  a no-wait delete answered immediately with zero decisions and one
+  `undo` brought the wall back), and `execute_raw` left it in PR #394.
+  No Views handler implements `IDestructiveCommand` — typed view
+  commands are never gated.
 - Templates fail AT the policy with one shared message (PR #165,
   live 2026-12-03): `View <id> is a view template. Pass a view that is
   not a template.` with `rejection` {kind:"Product",reason:"Template",
