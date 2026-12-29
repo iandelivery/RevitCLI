@@ -74,9 +74,11 @@ namespace RevitCliBridge.Decisions
 
     /// <summary>
     /// Append-only JSON Lines journal of decision events, one file per local
-    /// day under the revit-cli data root. Writers append under a named mutex
-    /// and never rewrite a file, so a crash leaves at most a torn last line,
-    /// which readers skip. No write reaches the decision's own answer.
+    /// day under the revit-cli data root. Writers append under a mutex named
+    /// for the journal's folder, so journals on different folders never
+    /// contend, and never rewrite a file, so a crash leaves at most a torn
+    /// last line, which readers skip. No write reaches the decision's own
+    /// answer.
     /// </summary>
     public sealed class DecisionJournal
     {
@@ -85,7 +87,7 @@ namespace RevitCliBridge.Decisions
 
         internal static readonly TimeSpan MutexWait = TimeSpan.FromMilliseconds(200);
 
-        private const string MutexName = "Global\\RevitCliBridge.Decisions";
+        private const string MutexNamePrefix = "Global\\RevitCliBridge.Decisions.";
         private const string DayFormat = "yyyy-MM-dd";
 
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
@@ -100,9 +102,12 @@ namespace RevitCliBridge.Decisions
 
         public string DirectoryPath { get; }
 
+        internal string MutexName { get; }
+
         public DecisionJournal(string directory)
         {
             DirectoryPath = directory;
+            MutexName = MutexNamePrefix + DecisionToken.HashOf(directory);
         }
 
         /// <summary>
