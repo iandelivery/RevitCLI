@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Hosting;
@@ -40,6 +41,8 @@ namespace RevitCliBridge.Tests
         private static readonly FieldInfo CurrentLogFileField =
             typeof(CliLogger).GetField("_currentLogFile",
                 BindingFlags.NonPublic | BindingFlags.Static)!;
+        private static readonly string FileMutexName = (string)typeof(CliLogger)
+            .GetField("MutexName", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
         private readonly string _tempDir;
 
@@ -318,6 +321,30 @@ namespace RevitCliBridge.Tests
             {
                 Trace.Listeners.Remove(listener);
             }
+        }
+
+        [Fact]
+        public void Log_AfterFileMutexAbandoned_AdoptsItAndWritesTheLine()
+        {
+            MetricsCollector.Reset();
+            using (var fileMutex = new Mutex(false, FileMutexName))
+            {
+                var acquired = false;
+                var holder = new Thread(() => acquired = fileMutex.WaitOne(TimeSpan.FromSeconds(5)));
+                holder.Start();
+                Assert.True(holder.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(acquired);
+
+                var write = new Thread(() => CliLogger.Info("line after an abandoned mutex"));
+                write.Start();
+                Assert.True(write.Join(TimeSpan.FromSeconds(2)),
+                    "the log call did not return within 2 s after the file mutex was abandoned");
+                CliLogger.Shutdown();
+            }
+
+            var content = File.ReadAllText(TodayLogFile());
+            Assert.Contains("[INFO] line after an abandoned mutex", content);
+            Assert.Equal(0, LogWriteFailures());
         }
 
         [Fact]
