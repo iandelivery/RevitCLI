@@ -44,7 +44,20 @@
   from the shared table (`nextaction/nextaction.go:117`), with its exit
   code.
 - `decide <id> <choice> [--note] [--grant once|task] [--token]` —
-  answers a pending decision. Since PR #412 the exit comes from the
+  answers a pending decision. The choice must be the id of one of the
+  RECORD's options, forwarded verbatim (`decisions.go:81`): `allow_once`
+  or `decline` on a standalone destructive record, `allow_for_task` only
+  on a batch's (bridge PR #418; the client does not know the options
+  itself). A choice the record lacks answers 400 `unknown_choice`:
+  stdout carries the unchanged `pending` record plus `error_code:
+  "unknown_choice"`, `outcome: "unknown_choice"` and "The choice is not
+  one of the decision's options; nothing changed.", exit **1**, no
+  `next_action:` line (`decisions.go:144-145` maps 400 to 1 without a
+  hint), and the record stays answerable. Live 2026-12-29 against the
+  bridge on main 63f9767: `decide <id> allow_for_task` and `decide <id>
+  allow` on standalone `doc_sync --compact` and `doc_close --all` parks
+  both answered that way (HTTP 400 through the raw twin), then `decide
+  <id> decline` exited 0. Since PR #412 the exit comes from the
   body's `error_code` FIRST (`decideExit`, `builtin/decisions.go:132-154`):
   `decision_conflict`, `decision_expired` and `decision_cancelled`
   (HTTP 409, a record nobody waits for any more) exit **1** with the
@@ -99,7 +112,10 @@ An unattended agent journals every step, crashes, resumes the run from
 the journal, and anything that needs a person — a destructive decision,
 a held dialog — is named by `next` and answered by `decide`/`task
 answer`; a rerun derives the same request id from `--fingerprint` so the
-bridge replays instead of duplicating.
+bridge replays instead of duplicating. `decide` names one of the options
+the record lists, the ones the waiting document prints: two for a
+destructive command run on its own, three (`allow_for_task` added) inside
+a batch; any other choice is refused and the decision stays open.
 
 ## Driving it with the terminal + mock bridge
 
@@ -167,6 +183,19 @@ Run "next-parked" @("--pid","<PID>","next")
 #   "next_action":{"do":"human_decides","run":"revit-cli decide d_… <choice>"}}
 #   (instance_count is every registered instance on the box — 2 here because a
 #   second disposable Revit was running; pinned:true is what `--pid` buys)
+# THE CHOICE MUST BE ONE OF THE RECORD'S OPTIONS (live 2026-12-29, main 63f9767):
+Run "decide-allow-for-task-standalone" @("--pid","<PID>","decide","<pending standalone d_…>","allow_for_task")
+# exit 1: stdout {"decision":{…"state":"pending","options":[allow_once, decline]…},
+#   "error":"The choice is not one of the decision's options; nothing changed.",
+#   "error_code":"unknown_choice","outcome":"unknown_choice"}; stderr EMPTY (no next_action);
+#   the record stays pending, `decide <same d_…> decline` then exits 0
+# A BATCH ASKS WITH THREE OPTIONS (blocking client in a background job, raw -j):
+#   {"command":"batch","parameters":{"rollback_on_error":false,"operations":[
+#     {"command":"doc_sync","parameters":{"compact":true}},{"command":"doc_sync","parameters":{"compact":true}}]}}
+#   stdout: ONE waiting document whose decision.options lists allow_once, allow_for_task,
+#   decline (three) and whose task_id is the ROOT batch task; `decide <id> allow_for_task`
+#   exits 0 with grant task and the batch runs both handlers; declined twice, the client
+#   prints a SECOND waiting document for the same task (one per decision id)
 ```
 
 Hint lines on the failure exits (mock `--slow-command ping` +
@@ -196,6 +225,17 @@ Hint lines on the failure exits (mock `--slow-command ping` +
   only the usage exit 1. The exit-1 rows of PR #412 (`decision_conflict`
   / `decision_expired` / `decision_cancelled`) are likewise real-bridge
   only; the client's own table (`builtin/decisions_test.go:209-216`) is
-  the offline proof, the 2026-12-29 bridge drive the live one.
+  the offline proof, the 2026-12-29 bridge drive the live one. The 400
+  `unknown_choice` row (a choice the record does not list) is
+  real-bridge only too; offline it is just the 400 → 1 branch of
+  `decideExit`, with no hint.
+- The `--no-wait` form never prints the waiting document (only the
+  `task_id:` line). To read the blocking client's waiting document
+  WHILE it is parked, launch it with `Start-Process
+  -RedirectStandardOutput out.txt`: a `Start-Job { & $cli @a 1> $out }`
+  leaves `$out` empty until the job ends (live 2026-12-29: empty 4 s
+  into a park, complete afterwards). The job form stays the one for
+  args that need quoting (`raw -j` bodies); read its stdout after the
+  settle.
 - Contract-flag validation precedes URL resolution: a bad `--run` on a
   dead port reports the flag error, not the connection error.

@@ -148,6 +148,22 @@ description: Drive the revit-cli Go client (client/skills/revit-cli/revit-cli.ex
 > <ttl> s` (CR-led, no newline; live `284 s left of 300 s`, `12 s left
 > of 15 s`); the "heartbeat (ignored)" note is gone. The real-bridge
 > drives live in the bridge skill's evidence folder for this date.)
+> maintained 2026-12-29 against main `63f9767` (bridge PR #418, the
+> two-button window; scoped to the `decide` choice contract and the
+> waiting document's options, client `v3.1.0-236-g63f9767` driven
+> against the bridge skill's disposable Revit 2019.3.1.0, not the mock.
+> Doc fixes: the choice must be the id of one of the RECORD's options,
+> `allow_once` or `decline` on a standalone destructive record and
+> `allow_for_task` only on a batch's; `decide <id> allow_for_task` on a
+> standalone park (and a bare `allow`) answers 400 `unknown_choice`:
+> exit 1, the unchanged `pending` record on stdout, no `next_action:`
+> line, and a later `decline` still exits 0 (live); the waiting
+> document's `decision.options` mirrors the window's buttons, two for a
+> standalone ask and three inside a batch. Harness fact: a Start-Job's
+> redirected stdout is empty until the job ends, so read the waiting
+> document while parked through `Start-Process
+> -RedirectStandardOutput`. Not re-driven: the mock journeys (the
+> 2026-12-21 pass stands).)
 
 The app under test is the Go CLI client `client\skills\revit-cli\revit-cli.exe`
 (built by `client\build.ps1`, version stamped from `git describe`). It is a
@@ -168,7 +184,10 @@ the `--help` banner lists all eight, live 2026-12-20). `decide` is the
 one builtin that also answers **1** on a 409: since PR #412 the body's
 `error_code` `decision_conflict`/`decision_expired`/`decision_cancelled`
 means the record is settled and nobody is owed, so the hint is
-`read_back`, not a wait (live 2026-12-29).
+`read_back`, not a wait (live 2026-12-29). A 400 `unknown_choice` (a
+choice the record does not list, such as `allow_for_task` on a
+standalone destructive record since bridge PR #418) is exit 1 as well,
+with no hint, and the decision stays pending (live 2026-12-29).
 
 **Global flags** (`cmd/revit-cli/main.go:81-159`, manual parsing, both
 `--flag value` and `--flag=value`): `--url` (highest precedence) > `--pid` >
