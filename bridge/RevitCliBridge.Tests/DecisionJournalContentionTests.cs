@@ -127,5 +127,26 @@ namespace RevitCliBridge.Tests
             }
             return null;
         }
+
+        [Fact]
+        public void Append_BehindAnotherJournalsMutex_WritesItsLineWithoutWaiting()
+        {
+            var first = new DecisionJournal(Path.Combine(_directory, "first"));
+            var second = new DecisionJournal(Path.Combine(_directory, "second"));
+            var raised = DecisionEvent.Of(DecisionEvent.Raised,
+                new DecisionRecord { DecisionId = "d_other", Kind = DecisionKind.Review, State = DecisionState.Pending });
+            DecisionEvent? appended = null;
+            using var mutex = new Mutex(false, MutexName);
+            Assert.True(mutex.WaitOne(TimeSpan.FromSeconds(5)));
+            var watch = Stopwatch.StartNew();
+            var append = new Thread(() => appended = second.Append(raised));
+            append.Start();
+            Assert.True(append.Join(TimeSpan.FromSeconds(10)));
+            watch.Stop();
+            mutex.ReleaseMutex();
+
+            Assert.Same(raised, appended);
+            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(500), $"Append returned after {watch.ElapsedMilliseconds} ms behind another journal's mutex.");
+        }
     }
 }
