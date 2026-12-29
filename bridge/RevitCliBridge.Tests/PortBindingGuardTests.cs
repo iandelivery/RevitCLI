@@ -15,15 +15,21 @@ namespace RevitCliBridge.Tests
     /// </summary>
     public class PortBindingGuardTests
     {
+        private const string OwnFile = "PortBindingGuardTests.cs";
+
         [Fact]
         public void TestSources_NeverListenOnAChosenPort()
         {
-            var listener = new Regex(@"(?:new\s+TcpListener|TcpListener\s*\.\s*Create)\s*\(([^)]*)\)");
+            var listener = new Regex(@"(?:new\s+)?(?:[\w.]+\.)?TcpListener(?:\s*\.\s*Create)?\s*\(([^)]*)\)");
             var bindCall = new Regex(@"\.Bind\s*\(");
             var offenders = new List<string>();
 
             foreach (string path in SourceFiles())
             {
+                if (Path.GetFileName(path) == OwnFile)
+                {
+                    continue;
+                }
                 string source = File.ReadAllText(path);
                 string name = Path.GetFileName(path);
                 foreach (Match match in listener.Matches(source))
@@ -31,7 +37,7 @@ namespace RevitCliBridge.Tests
                     string[] arguments = match.Groups[1].Value.Split(',');
                     if (arguments[arguments.Length - 1].Trim() != "0")
                     {
-                        offenders.Add($"{name}: TcpListener({match.Groups[1].Value})");
+                        offenders.Add($"{name}: listener({match.Groups[1].Value})");
                     }
                 }
                 if (bindCall.IsMatch(source))
@@ -48,17 +54,21 @@ namespace RevitCliBridge.Tests
         private static IEnumerable<string> SourceFiles([CallerFilePath] string sourceFile = "")
         {
             string projectDirectory = Path.GetDirectoryName(sourceFile)!;
-            string bin = Path.Combine(projectDirectory, "bin") + Path.DirectorySeparatorChar;
-            string obj = Path.Combine(projectDirectory, "obj") + Path.DirectorySeparatorChar;
-            foreach (string path in Directory.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories))
+            foreach (string path in Directory.EnumerateFiles(projectDirectory, "*.cs"))
             {
-                bool buildOutput = path.StartsWith(bin, StringComparison.OrdinalIgnoreCase)
-                    || path.StartsWith(obj, StringComparison.OrdinalIgnoreCase);
-                if (buildOutput)
+                yield return path;
+            }
+            foreach (string directory in Directory.EnumerateDirectories(projectDirectory))
+            {
+                string name = Path.GetFileName(directory);
+                if (name.Equals("bin", StringComparison.OrdinalIgnoreCase) || name.Equals("obj", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
-                yield return path;
+                foreach (string path in Directory.EnumerateFiles(directory, "*.cs", SearchOption.AllDirectories))
+                {
+                    yield return path;
+                }
             }
         }
     }
