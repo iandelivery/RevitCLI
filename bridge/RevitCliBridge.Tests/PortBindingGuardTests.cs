@@ -15,8 +15,6 @@ namespace RevitCliBridge.Tests
     /// </summary>
     public class PortBindingGuardTests
     {
-        private const string OwnFile = "PortBindingGuardTests.cs";
-
         [Fact]
         public void TestSources_NeverListenOnAChosenPort()
         {
@@ -56,7 +54,7 @@ namespace RevitCliBridge.Tests
             {
                 bool buildOutput = path.StartsWith(bin, StringComparison.OrdinalIgnoreCase)
                     || path.StartsWith(obj, StringComparison.OrdinalIgnoreCase);
-                if (Path.GetFileName(path) == OwnFile || buildOutput)
+                if (buildOutput)
                 {
                     continue;
                 }
