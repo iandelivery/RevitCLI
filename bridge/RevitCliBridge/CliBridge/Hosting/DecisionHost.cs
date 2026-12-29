@@ -84,11 +84,12 @@ namespace RevitCliBridge.Hosting
         /// without a decision. A batch routes its
         /// sub-commands under synthetic task ids the registry does not
         /// know, so the decision is bound to the running root task, and a
-        /// grant given for it covers the whole batch. The question names
-        /// the documents the command will close when it closes any besides
-        /// the active one. The decision's window is closed here once the
-        /// wait ends, whatever the verdict, so it is gone before the
-        /// caller runs the handler.
+        /// grant given for it covers the whole batch. Only such a command
+        /// can ask again, so only its window offers allow for this task.
+        /// The question names the documents the command will close when it
+        /// closes any besides the active one. The decision's window is
+        /// closed here once the wait ends, whatever the verdict, so it is
+        /// gone before the caller runs the handler.
         /// </summary>
         public (DecisionGate.Verdict Verdict, DecisionRecord? Record) AuthorizeDestructive(string taskId, string command, string? documentTitle, string? fingerprint,
             IReadOnlyList<DocumentToClose>? documentsToClose = null)
@@ -98,7 +99,8 @@ namespace RevitCliBridge.Hosting
             var language = UiLanguage.Index(UiLanguage.Current);
             var question = DecisionGate.Question(command, documentTitle, documentsToClose);
             DecisionRecord? parked = null;
-            var (verdict, record) = DecisionGate.Authorize(Registry, root, fingerprint, question, ttl, language,
+            var (verdict, record) = DecisionGate.Authorize(Registry, root, fingerprint, question, ttl,
+                DecisionGate.DestructiveOptions(language, canAskAgain: root != taskId),
                 id => DecisionWait.Run(Registry, id, ttl),
                 () => TaskStateMachine.SetWaitingForUser(TaskRegistry.GetTask(root), parked),
                 () => TaskRegistry.ResumeWaiting(root),

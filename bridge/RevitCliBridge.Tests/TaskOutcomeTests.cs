@@ -41,7 +41,7 @@ namespace RevitCliBridge.Tests
             var created = new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
             var ttl = TimeSpan.FromSeconds(300);
             var (record, _) = new DecisionRegistry(() => created).Raise(DecisionKind.Destructive, task.TaskId, null,
-                "Overwrite?", DecisionGate.DestructiveOptions(0), ttl, null);
+                "Overwrite?", DecisionGate.DestructiveOptions(0, true), ttl, null);
             string? json = null;
             task.OnSseEvent += (name, data) => { if (name == "waiting") json = data; };
 

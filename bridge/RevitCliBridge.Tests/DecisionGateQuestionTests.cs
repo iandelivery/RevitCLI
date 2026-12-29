@@ -50,8 +50,8 @@ namespace RevitCliBridge.Tests
             var question = DecisionGate.Question("doc_close", "Active",
                 new[] { new DocumentToClose("A", false), new DocumentToClose("B", true) });
 
-            var (_, record) = DecisionGate.Authorize(registry, "t1", null, question, TimeSpan.FromSeconds(300), 0,
-                id => registry.Get(id), null, null);
+            var (_, record) = DecisionGate.Authorize(registry, "t1", null, question, TimeSpan.FromSeconds(300),
+                DecisionGate.DestructiveOptions(0, false), id => registry.Get(id), null, null);
 
             Assert.Equal($"Command 'doc_close' will close 2 other open documents: 'A', 'B' {Discarded}. Allow it?", record!.Question);
         }

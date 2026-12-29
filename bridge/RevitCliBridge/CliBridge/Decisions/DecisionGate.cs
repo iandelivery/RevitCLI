@@ -9,11 +9,12 @@ namespace RevitCliBridge.Decisions
     /// <summary>
     /// The two decisions the bridge raises on its own and how their
     /// answers read. A dialog hold offers the buttons the bridge can apply;
-    /// a destructive command offers allow once, allow for this task and
-    /// decline, the two allows being destructive options a rule may choose
-    /// only under a live grant. The gate itself is pure: it raises the
-    /// decision, parks the task through the callbacks, waits through the
-    /// injected wait and reads the settled record.
+    /// a destructive command offers allow once and decline, plus allow for
+    /// this task when the task can ask again, the two allows being
+    /// destructive options a rule may choose only under a live grant. The
+    /// gate itself is pure: it raises the decision, parks the task through
+    /// the callbacks, waits through the injected wait and reads the settled
+    /// record.
     /// </summary>
     public static class DecisionGate
     {
@@ -40,14 +41,19 @@ namespace RevitCliBridge.Decisions
         };
 
         /// <summary>
-        /// The options of a destructive decision in the window's language.
+        /// The options of a destructive decision in the window's language:
+        /// allow once, allow for this task when the task can ask again, and
+        /// decline. A task that cannot ask again, a standalone command,
+        /// would gain nothing from a grant, so its window offers two.
         /// </summary>
-        public static IReadOnlyList<DecisionOption> DestructiveOptions(int language) => new[]
+        public static IReadOnlyList<DecisionOption> DestructiveOptions(int language, bool canAskAgain)
         {
-            new DecisionOption(AllowOnce, UiText.Get("decision.option.allow_once", language), true),
-            new DecisionOption(AllowForTask, UiText.Get("decision.option.allow_for_task", language), true),
-            new DecisionOption(Decline, UiText.Get("decision.option.decline", language))
-        };
+            var allowOnce = new DecisionOption(AllowOnce, UiText.Get("decision.option.allow_once", language), true);
+            var decline = new DecisionOption(Decline, UiText.Get("decision.option.decline", language));
+            return canAskAgain
+                ? new[] { allowOnce, new DecisionOption(AllowForTask, UiText.Get("decision.option.allow_for_task", language), true), decline }
+                : new[] { allowOnce, decline };
+        }
 
         /// <summary>
         /// The grant an answer gives: allow for this task gives a task
@@ -116,7 +122,8 @@ namespace RevitCliBridge.Decisions
         /// <param name="fingerprint">The document the grant is bound to.</param>
         /// <param name="question">What is asked.</param>
         /// <param name="ttl">How long the decision waits.</param>
-        /// <param name="language">The window's language, for the option labels.</param>
+        /// <param name="options">The answers offered, see
+        /// <see cref="DestructiveOptions"/>.</param>
         /// <param name="wait">Blocks the caller until the decision settles
         /// or the time to live passes, and returns the record as it stands.</param>
         /// <param name="onWaiting">Called after the raise, before the wait:
@@ -125,12 +132,11 @@ namespace RevitCliBridge.Decisions
         /// <param name="raised">Called with the new record before the task
         /// parks, so the caller can show it and run the notify hook.</param>
         public static (Verdict Verdict, DecisionRecord? Record) Authorize(DecisionRegistry registry, string taskId,
-            string? fingerprint, string question, TimeSpan ttl, int language, Func<string, DecisionRecord?> wait,
+            string? fingerprint, string question, TimeSpan ttl, IReadOnlyList<DecisionOption> options, Func<string, DecisionRecord?> wait,
             Action? onWaiting, Action? onResumed, Action<DecisionRecord>? raised = null)
         {
             if (registry.HasGrant(taskId, fingerprint)) return (Verdict.Allowed, null);
-            var (record, _) = registry.Raise(DecisionKind.Destructive, taskId, null, question,
-                DestructiveOptions(language), ttl, fingerprint);
+            var (record, _) = registry.Raise(DecisionKind.Destructive, taskId, null, question, options, ttl, fingerprint);
             raised?.Invoke(record);
             onWaiting?.Invoke();
             DecisionRecord? settled;
