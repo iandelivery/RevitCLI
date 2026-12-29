@@ -90,6 +90,17 @@ releases before v1.12.0 live on the
   opens the file again. `GET /api/metrics` counts each lost line in
   `log_write_failures`, and the first failure after a written line also
   goes to `System.Diagnostics.Trace`.
+- **The bridge log stays correct when threads log at once and after a
+  Revit process ends while holding the log mutex.** `FormatLine` built
+  every structured line in one static `StringBuilder` outside the lock,
+  so two threads logging at once could write a line with its fields
+  missing. Each call now formats into its own builder. When a thread ends
+  without releasing the named file mutex, the next `WaitOne` throws
+  `AbandonedMutexException`, and the calling thread owns the mutex. The
+  logger counted that as a write failure and never released the mutex. The
+  line was dropped, and every other thread or process waited 5 s per line
+  and then wrote without the mutex. The logger now treats the abandoned
+  mutex as owned, writes the line and releases the mutex.
 
 ### Task truth and the operation ledger
 
