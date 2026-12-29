@@ -9,29 +9,33 @@ using Xunit;
 namespace RevitCliBridge.ArchTests
 {
     /// <summary>
-    /// The lock scope of <c>DecisionRegistry.Decide</c>, read from the
-    /// compiled assembly: nothing it runs under the registry lock writes
-    /// the decision journal. The write waits on a named mutex for up to
-    /// five seconds and flushes the day file, and the Revit UI thread
-    /// polls <c>DecisionRegistry.Get</c> on the same lock, so a write
-    /// under the lock stalls Revit's UI for as long as a sibling bridge
-    /// process holds the mutex.
+    /// The lock scope of the <c>DecisionRegistry</c> methods that write
+    /// the journal, read from the compiled assembly: nothing they run
+    /// under the registry lock writes the decision journal. The write
+    /// waits on a named mutex and flushes the day file, and the Revit UI
+    /// thread polls <c>DecisionRegistry.Get</c> on the same lock, so a
+    /// write under the lock stalls Revit's UI for as long as a sibling
+    /// bridge process holds the mutex.
     /// </summary>
     public class DecisionRegistryLockTests
     {
         private const string RegistryType = "RevitCliBridge.Decisions.DecisionRegistry";
         private const string JournalType = "RevitCliBridge.Decisions.DecisionJournal";
 
-        [Fact]
-        public void Decide_WritesTheJournalOnlyAfterReleasingTheRegistryLock()
+        [Theory]
+        [InlineData("Raise")]
+        [InlineData("Decide")]
+        [InlineData("Expire")]
+        [InlineData("CancelForTask")]
+        public void JournalWrites_HappenOnlyAfterReleasingTheRegistryLock(string method)
         {
             using var assembly = AssemblyDefinition.ReadAssembly(Path.Combine(AppContext.BaseDirectory, "RevitCliBridge.dll"));
             var registry = assembly.MainModule.GetType(RegistryType);
-            var body = registry.Methods.Single(m => m.Name == "Decide").Body;
+            var body = registry.Methods.Single(m => m.Name == method).Body;
 
-            var guard = RegistryLock(body);
+            var guard = RegistryLock(body, method);
             Assert.True(Inside(guard.TryStart, guard.TryEnd, i => Calls(i, "Enter", "System.Threading.Monitor")),
-                "DecisionRegistry.Decide takes the registry lock outside the try block its finally guards.");
+                $"DecisionRegistry.{method} takes the registry lock outside the try block its finally guards.");
 
             var underLock = InstructionsBetween(guard.TryStart, guard.TryEnd).ToList();
             var reached = new HashSet<MethodDefinition>();
@@ -40,23 +44,23 @@ namespace RevitCliBridge.ArchTests
                     Collect(callee, registry, reached);
 
             var writers = reached
-                .Where(method => method.Body.Instructions.Any(AppendsToTheJournal))
-                .Select(method => method.Name)
+                .Where(callee => callee.Body.Instructions.Any(AppendsToTheJournal))
+                .Select(callee => callee.Name)
                 .Concat(underLock.Where(AppendsToTheJournal).Select(instruction => instruction.ToString()))
                 .ToList();
             Assert.True(writers.Count == 0,
-                "DecisionRegistry.Decide writes the journal under the registry lock, so every UI-thread Get waits on the journal mutex: " +
+                $"DecisionRegistry.{method} writes the journal under the registry lock, so every UI-thread Get waits on the journal mutex: " +
                 string.Join("; ", writers));
             Assert.True(Inside(guard.HandlerEnd, null, AppendsToTheJournal),
-                "DecisionRegistry.Decide no longer writes the journal.");
+                $"DecisionRegistry.{method} no longer writes the journal.");
         }
 
-        private static ExceptionHandler RegistryLock(MethodBody body)
+        private static ExceptionHandler RegistryLock(MethodBody body, string method)
         {
             var guard = body.ExceptionHandlers.SingleOrDefault(h =>
                 h.HandlerType == ExceptionHandlerType.Finally &&
                 Inside(h.HandlerStart, h.HandlerEnd, i => Calls(i, "Exit", "System.Threading.Monitor")));
-            Assert.True(guard is not null, "DecisionRegistry.Decide does not release the registry lock in a finally.");
+            Assert.True(guard is not null, $"DecisionRegistry.{method} does not release the registry lock in a finally.");
             return guard!;
         }
 

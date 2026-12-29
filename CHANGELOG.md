@@ -214,6 +214,19 @@ releases before v1.12.0 live on the
   destructive sub-commands. The decide endpoint still accepts a choice
   only from the record's own options, so `allow_for_task` is refused with
   `unknown_choice` on a standalone decision.
+- **No journal write holds the decision registry's lock, and a busy
+  journal costs Revit at most 200 ms.** `Raise`, `Expire` and
+  `CancelForTask` wrote their journal line while holding the registry
+  lock, so an expiry on an HTTP thread kept the lock for the whole
+  write, and every poll of the Revit UI thread waited on it for as
+  long as a second Revit's bridge held the journal mutex. Each method
+  now builds its lines under the lock and appends them once the lock
+  is released; a long poll is released only after the `raised` line
+  has been written or skipped. The journal waits at most 200 ms for
+  its mutex instead of five seconds, so a line that a sibling process
+  blocks for longer is skipped and logged as
+  `decision_journal_write_failed` rather than stalling the Revit UI
+  thread that raises, expires or cancels.
 
 ### The agent contract in the client
 

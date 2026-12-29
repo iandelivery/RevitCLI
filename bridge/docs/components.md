@@ -174,9 +174,13 @@ with a single-use token, folds the first answer in and refuses the later
 ones by outcome, burns a token after five failures, binds a task grant to
 the task and the document fingerprint for five minutes, expires and
 cancels, answers the pending count and the oldest pending decision, and
-wakes a long poll on every raise. `DecisionJournal` appends one line per
-event under a named mutex; `DecisionToken` hashes the token so the
-registry never stores it. `DecisionHttp` maps every outcome to a status
+wakes a long poll on every raise once the raised line has been written
+or skipped, and builds every journal line under the registry lock and
+appends it once the lock is released. `DecisionJournal` appends one
+line per event under a named mutex it waits at most 200 ms for; a line
+it cannot write in time is skipped and logged as
+`decision_journal_write_failed`. `DecisionToken` hashes the token so
+the registry never stores it. `DecisionHttp` maps every outcome to a status
 and an error code, strips the token hash from the record a client reads,
 and validates the raise and decide bodies. `DecisionGate` is the
 destructive gate's pure core: it raises the decision with the options it

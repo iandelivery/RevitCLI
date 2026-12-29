@@ -38,6 +38,9 @@ namespace RevitCliBridge.Decisions
     /// out is a copy: the registry's own records change only through its
     /// methods. A token is checked before the choice, so a wrong token is
     /// counted even for a bad choice, and a bad choice never burns a token.
+    /// Every journal line is built under the lock and appended once the
+    /// lock is released, so a slow journal never holds the lock a reader
+    /// takes.
     /// </summary>
     public sealed class DecisionRegistry
     {
@@ -86,7 +89,9 @@ namespace RevitCliBridge.Decisions
         /// at now plus <paramref name="ttl"/>, and appends <c>raised</c>.
         /// Throws <see cref="ArgumentException"/> for no option, a repeated
         /// option id or a time to live that is not positive. The options are
-        /// copied, so the caller may change its list afterwards.
+        /// copied, so the caller may change its list afterwards. A long
+        /// poll waiting for a decision is released only after the line is
+        /// appended.
         /// </summary>
         public (DecisionRecord Record, string Token) Raise(DecisionKind kind, string? taskId, string? runId,
             string question, IReadOnlyList<DecisionOption> options, TimeSpan ttl, string? documentFingerprint = null)
@@ -102,11 +107,15 @@ namespace RevitCliBridge.Decisions
             if (ttl <= TimeSpan.Zero)
                 throw new ArgumentException("The time to live must be positive.", nameof(ttl));
 
+            DecisionRecord record;
+            string token;
+            DecisionEvent line;
+            TaskCompletionSource<bool> waiting;
             lock (_lock)
             {
                 DateTimeOffset now = _now();
-                var (token, hash) = DecisionToken.Issue();
-                var record = new DecisionRecord
+                (token, var hash) = DecisionToken.Issue();
+                record = new DecisionRecord
                 {
                     DecisionId = "d_" + Guid.NewGuid().ToString("N"),
                     TaskId = taskId,
@@ -121,13 +130,14 @@ namespace RevitCliBridge.Decisions
                     ExpiresAt = now + ttl
                 };
                 Add(record);
-                Append(DecisionEvent.Raised, record);
+                line = DecisionEvent.Of(DecisionEvent.Raised, record);
                 Prune(now);
-                var waiting = _raised;
+                waiting = _raised;
                 _raised = NewSignal();
-                waiting.TrySetResult(true);
-                return (Copy(record), token);
             }
+            Append(line);
+            waiting.TrySetResult(true);
+            return (Copy(record), token);
         }
 
         /// <summary>
@@ -249,9 +259,7 @@ namespace RevitCliBridge.Decisions
         /// decided with the answer, a used token is burned, a task grant on a
         /// destructive option of a task is stored for
         /// <see cref="TaskGrantLifetime"/>, and <c>decided</c> is appended.
-        /// A refusal is a choice like any other. The journal line is built
-        /// under the registry lock and appended once the lock is released,
-        /// so a slow journal never holds the lock a reader takes.
+        /// A refusal is a choice like any other.
         /// </summary>
         public DecideOutcome Decide(string decisionId, string choice, string? note, DecidedBy by, Channel channel,
             DecisionGrant grant = DecisionGrant.None, string? token = null, DateTimeOffset? now = null)
@@ -359,18 +367,18 @@ namespace RevitCliBridge.Decisions
         /// </summary>
         public int Expire(DateTimeOffset? now = null)
         {
+            var lines = new List<DecisionEvent>();
             lock (_lock)
             {
                 DateTimeOffset at = now ?? _now();
-                int expired = 0;
                 foreach (var record in _records.Where(record => record.State == DecisionState.Pending && at >= record.ExpiresAt))
                 {
                     record.State = DecisionState.Expired;
-                    Append(DecisionEvent.Expired, record);
-                    expired++;
+                    lines.Add(DecisionEvent.Of(DecisionEvent.Expired, record));
                 }
-                return expired;
             }
+            foreach (var line in lines) Append(line);
+            return lines.Count;
         }
 
         /// <summary>
@@ -381,18 +389,18 @@ namespace RevitCliBridge.Decisions
         /// </summary>
         public int CancelForTask(string taskId, DateTimeOffset? now = null)
         {
+            var lines = new List<DecisionEvent>();
             lock (_lock)
             {
                 DateTimeOffset at = now ?? _now();
-                int cancelled = 0;
                 foreach (var record in _records.Where(record => record.State == DecisionState.Pending && record.TaskId == taskId))
                 {
                     record.State = DecisionState.Cancelled;
-                    Append(DecisionEvent.Cancelled, record);
-                    cancelled++;
+                    lines.Add(DecisionEvent.Of(DecisionEvent.Cancelled, record));
                 }
-                return cancelled;
             }
+            foreach (var line in lines) Append(line);
+            return lines.Count;
         }
 
         /// <summary>
@@ -459,9 +467,6 @@ namespace RevitCliBridge.Decisions
             return !string.IsNullOrEmpty(taskId)
                 && _grants.Any(grant => grant.Covers(taskId!, documentFingerprint));
         }
-
-        private void Append(string @event, DecisionRecord record) =>
-            Append(DecisionEvent.Of(@event, record));
 
         private void Append(DecisionEvent line) =>
             _journal?.Append(line);

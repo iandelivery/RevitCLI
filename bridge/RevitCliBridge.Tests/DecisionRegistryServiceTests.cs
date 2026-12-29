@@ -82,6 +82,43 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Expire_AppendsAnExpiredLinePerLapsedRecord_AndNoneForALiveOne()
+        {
+            var journal = new DecisionJournal(_directory);
+            var clock = new Clock();
+            var registry = new DecisionRegistry(() => clock.Now, journal);
+            var (first, _) = registry.Raise(DecisionKind.Review, "t1", null, "First", new[] { Allow }, Ttl);
+            var (second, _) = registry.Raise(DecisionKind.Review, "t1", null, "Second", new[] { Allow }, Ttl);
+            var (live, _) = registry.Raise(DecisionKind.Review, "t2", null, "Live", new[] { Allow }, Ttl + TimeSpan.FromMinutes(1));
+            clock.Advance(Ttl);
+
+            Assert.Equal(2, registry.Expire());
+
+            Assert.Equal(new[] { DecisionEvent.Raised, DecisionEvent.Expired }, journal.EventsOf(first.DecisionId).Select(e => e.Event));
+            Assert.Equal(new[] { DecisionEvent.Raised, DecisionEvent.Expired }, journal.EventsOf(second.DecisionId).Select(e => e.Event));
+            Assert.Equal(new[] { DecisionEvent.Raised }, journal.EventsOf(live.DecisionId).Select(e => e.Event));
+        }
+
+        [Fact]
+        public void CancelForTask_AppendsACancelledLinePerPendingRecordOfThatTask_AndNoneForOtherTasks()
+        {
+            var journal = new DecisionJournal(_directory);
+            var registry = new DecisionRegistry(() => T0, journal);
+            var (first, _) = registry.Raise(DecisionKind.Review, "t1", null, "First", new[] { Allow }, Ttl);
+            var (second, _) = registry.Raise(DecisionKind.Review, "t1", null, "Second", new[] { Allow }, Ttl);
+            var (other, _) = registry.Raise(DecisionKind.Review, "t2", null, "Other", new[] { Allow }, Ttl);
+            var (decided, _) = registry.Raise(DecisionKind.Review, "t1", null, "Decided", new[] { Allow }, Ttl);
+            registry.Decide(decided.DecisionId, "allow", null, DecidedBy.Human, Channel.Revit);
+
+            Assert.Equal(2, registry.CancelForTask("t1"));
+
+            Assert.Equal(new[] { DecisionEvent.Raised, DecisionEvent.Cancelled }, journal.EventsOf(first.DecisionId).Select(e => e.Event));
+            Assert.Equal(new[] { DecisionEvent.Raised, DecisionEvent.Cancelled }, journal.EventsOf(second.DecisionId).Select(e => e.Event));
+            Assert.Equal(new[] { DecisionEvent.Raised }, journal.EventsOf(other.DecisionId).Select(e => e.Event));
+            Assert.Equal(new[] { DecisionEvent.Raised, DecisionEvent.Decided }, journal.EventsOf(decided.DecisionId).Select(e => e.Event));
+        }
+
+        [Fact]
         public void MarkLostOnStartup_CancelsInTheJournal_WhatACrashLeftOpen_AndNothingElse()
         {
             var journal = new DecisionJournal(_directory);
