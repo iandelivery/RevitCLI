@@ -66,6 +66,7 @@ namespace RevitCliBridge.Tests
         [Fact]
         public void Append_BehindAHeldMutex_GivesUpWithinHalfASecond_AndLogsTheSkippedLine()
         {
+            CliLogger.Shutdown();
             LogDirectoryField.SetValue(null, _directory);
             var journal = new DecisionJournal(_directory);
             var raised = DecisionEvent.Of(DecisionEvent.Raised,
