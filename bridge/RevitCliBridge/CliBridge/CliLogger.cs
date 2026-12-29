@@ -85,7 +85,14 @@ namespace RevitCliBridge
                     try
                     {
                         _fileMutex ??= OpenFileMutex();
-                        held = _fileMutex?.WaitOne(TimeSpan.FromSeconds(5)) ?? false;
+                        try
+                        {
+                            held = _fileMutex?.WaitOne(TimeSpan.FromSeconds(5)) ?? false;
+                        }
+                        catch (AbandonedMutexException)
+                        {
+                            held = true;
+                        }
                         _writer?.BaseStream?.Seek(0, SeekOrigin.End);
                         _writer?.WriteLine(logLine);
                         _writer?.Flush();
