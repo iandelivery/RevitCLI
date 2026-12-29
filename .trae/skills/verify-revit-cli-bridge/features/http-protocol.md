@@ -166,7 +166,8 @@
   under `total_commands` AND `total_errors` (plus
   `by_command.<name>.errors`) since PR #290 (live 2026-12-22:
   `offset_viewport` showed count 4 / errors 3 — refusals count; the
-  snapshot also carries `finalization_failures`). A page
+  snapshot also carries `finalization_failures` and, since PR #427,
+  `log_write_failures`, live 2026-12-29). A page
   whose rows weigh more than `max_page_size_bytes` (4 MiB) is cut and
   answers `has_more:true` (auth-and-config.md).
 - Rollback outcome (PR #299) — under `warning_policy: "rollback"` a
@@ -192,8 +193,11 @@
 - Read-only shapes — `/api/status`
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,
-  avg_duration_ms,active_tasks,by_command{<name>:{count,errors,
-  avg_duration_ms}}}`, `/api/documents`
+  avg_duration_ms,active_tasks,finalization_failures,
+  log_write_failures,by_command{<name>:{count,errors,
+  avg_duration_ms}}}` (live 2026-12-29 on a disposable Revit 2019 at
+  main 40bff05: eight keys in that order, both failure counters at 0),
+  `/api/documents`
   `{documents[{title,path,is_active}],active_path}` (live 2026-12-20:
   200, one `is_active:true` row, `active_path` set), `/api/llms.txt`
   plain text (Bearer, like every non-probe route; live 2026-12-20: 200

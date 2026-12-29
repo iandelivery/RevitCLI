@@ -252,7 +252,7 @@ python "<repo>\.trae\skills\verify-revit-cli\helpers\mock_bridge.py" `
 ```
 
 Mock ports default to the first free port in **25911-25919** (outside the
-real bridge ranges 5011-5049, so a mock can never be mistaken for Revit).
+real bridge ranges 5011-5070, so a mock can never be mistaken for Revit).
 The mock also writes a registry file `revit-2022-<pid>.json` so
 auto-discovery works. Parse the port from the listening line or the registry
 file — never assume.
