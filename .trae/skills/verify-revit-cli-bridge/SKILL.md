@@ -525,6 +525,37 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > header (401); take the pending id from `?state=pending`, not the
 > full listing; `rst_advanced` opens clean, the hold still needs the
 > golden nugget; drive under pwsh 7, not Windows PowerShell 5.1.
+> Maintained again 2026-12-29 against main `63f9767` (PR #418 merged,
+> the two-button window; scoped to decisions-and-holds: the feature
+> re-read from source at that head and re-driven live on a disposable
+> Revit 2019.3.1.0 whose deployed DLL SHA256 equaled the 63f9767 build,
+> 1329 unit + 41 arch tests green, client `v3.1.0-236-g63f9767`; the
+> other nine features were not re-driven in this pass, the b1e0496
+> entry above stands for them). Live, with measured values: a standalone
+> `doc_close --all` and a standalone `doc_sync --compact` each raise a
+> record with TWO options, `allow_once` and `decline`, and the window's
+> UIA buttons are exactly `Allow once`, `Decline` (the raw count of 5
+> includes the caption bar's Minimize, Maximize, Close);
+> `GET /api/decisions?state=pending`, the keyed health summary and the
+> blocking client's stdout waiting document (read 4 s into the park
+> through Start-Process `-RedirectStandardOutput`) list the same two;
+> `decide <id> allow_for_task` and a bare `allow` on a standalone record
+> answer HTTP 400 `unknown_choice`, exit 1, the record still pending and
+> the window still up, and a later `decline` settles it (the
+> 2026-12-21 "409" note is superseded). A `batch` of two `doc_sync
+> --compact` sub-commands raises ONE record with THREE options
+> (`allow_for_task` in the middle) bound to the ROOT batch task, the
+> window shows three buttons, `allow_for_task` stores `grant: task` and
+> the second sub-command passes under it (`destructive_gate …
+> decision_id=- choice=-`), the batch running both handlers into
+> "Document is not workshared"; the same batch answered `decline` asks
+> again for the second sub-command. Harness facts recorded in
+> decisions-and-holds.md: a Start-Job's redirected stdout is empty until
+> the job ends, UIA counts the caption buttons, a batch with
+> `rollback_on_error: false` whose sub-commands all fail still exits 0
+> with `failed: N`, and a deployed DLL that a foreign running Revit
+> 2019 keeps mapped has to be renamed before the mirror (Launch step
+> 3).
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing
@@ -591,7 +622,11 @@ any HTTP caller.
   `doc_sync` with `compact` or `relinquish`;
   `execute_raw` left the gate in PR #394 and `delete_element` in
   PR #407, both 2026-12-28)
-  runs only after a person allows it or a grant covers it; non-dry-run
+  runs only after a person allows it or a grant covers it (its record
+  offers `allow_once` and `decline`, plus `allow_for_task` only for a
+  batch sub-command, because only a task that can ask again gains from
+  a grant, PR #418; a decide naming an option the record lacks is 400
+  `unknown_choice`, live 2026-12-29); non-dry-run
   writes while a decision is pending are refused 409 pre-queue
   (`RefusedWhileWaiting`); after the wait the gate re-checks the active
   document and `read_only` once (live 2026-12-28: flipping read-only on
@@ -625,7 +660,9 @@ any HTTP caller.
   carries `event: waiting {"event":"waiting","task_id":…,
   "status":"waiting_for_user","decision":{decision_id,kind,question,
   options,created_at,expires_at,ttl_seconds}}` (the decision rides the
-  frame since PR #417; live 2026-12-29) until the
+  frame since PR #417; live 2026-12-29; `options` are two for a
+  standalone destructive ask and three inside a batch since PR #418,
+  the same ids and labels the window's buttons show) until the
   answer or the expiry resumes it. Task states: Pending → Running →
   Completed|Failed|Timeout, plus `waiting_for_user`, which the dialog
   hold (`DialogGate.HoldOpened`) and the decision gate
@@ -756,6 +793,17 @@ dotnet test "$REPO\bridge\RevitCliBridge.ArchTests\RevitCliBridge.ArchTests.cspr
 #    (schtasks /create /tn RevitCliDeploy /tr <deploy.cmd> /sc once /st 23:59 /f;
 #     schtasks /run /tn RevitCliDeploy; schtasks /delete /tn RevitCliDeploy /f)
 #    deploy.cmd: robocopy "<repo>\bridge\dist\Revit2019" "%APPDATA%\Autodesk\Revit\Addins\2019\RevitCliBridge" /MIR /XF cli_bridge_setting.json
+#    A running Revit 2019 that is NOT ours keeps RevitCliBridge.dll and
+#    RevitCliBridge.Abstractions.dll mapped, so the mirror fails on those
+#    two files and retries (live 2026-12-29: a foreign 2019 on port 5011
+#    held them). Rename each locked file to <name>.old-locked-by-<pid>
+#    first (Rename-Item works on a mapped image; the running process is
+#    not affected), then robocopy /MIR /XF cli_bridge_setting.json
+#    "*.old-locked-by-*" /R:1 /W:1. The renamed files stay until that
+#    Revit exits; a later mirror without the /XF would try to purge them.
+#    Newtonsoft.Json.dll is locked too; its size and timestamp equal the
+#    build's, so robocopy skips it (the hashes matched). Then VERIFY the
+#    hashes as below.
 (Get-FileHash "$env:APPDATA\Autodesk\Revit\Addins\2019\RevitCliBridge\RevitCliBridge.dll").Hash
 (Get-FileHash "$REPO\bridge\dist\Revit2019\RevitCliBridge.dll").Hash   # must match
 (Get-Item "$env:APPDATA\Autodesk\Revit\Addins\2019\RevitCliBridge\RevitCliBridge.dll").VersionInfo.FileVersion |
@@ -854,7 +902,10 @@ the same `Run` helper as the client skill. `$U = @('--pid','<NEWPID>')`.
    countdown line on the blocking client, the `read_back` exit 1 on a
    settled or expired decision (PR #412), the window closing from the
    gate after a CLI answer (PR #410, UIA enumeration before/during/
-   after), expiry under a hot-reloaded `decision_ttl_seconds`, and the
+   after), the two-button window of a standalone ask and the
+   three-button window inside a batch, `allow_for_task` refused 400
+   `unknown_choice` on a standalone record (PR #418, UIA button names),
+   expiry under a hot-reloaded `decision_ttl_seconds`, and the
    host state in `/api/health` + heartbeats (`decision` with
    `elapsed_seconds`/`remaining_seconds`).
 
