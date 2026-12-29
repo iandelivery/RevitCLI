@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RevitCliBridge.Hosting;
@@ -40,6 +42,8 @@ namespace RevitCliBridge.Tests
         private static readonly FieldInfo CurrentLogFileField =
             typeof(CliLogger).GetField("_currentLogFile",
                 BindingFlags.NonPublic | BindingFlags.Static)!;
+        private static readonly string FileMutexName = (string)typeof(CliLogger)
+            .GetField("MutexName", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
         private readonly string _tempDir;
 
@@ -73,6 +77,13 @@ namespace RevitCliBridge.Tests
         private static long LogWriteFailures() =>
             JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))
                 ["log_write_failures"]!.Value<long>();
+
+        private static void LogRepeatedly(string message, int count,
+            params (string key, object value)[] fields)
+        {
+            for (var i = 0; i < count; i++)
+                CliLogger.Info(message, fields);
+        }
 
         [Fact]
         public void LogDirectory_ReturnsConfiguredPathAfterInjection()
@@ -318,6 +329,53 @@ namespace RevitCliBridge.Tests
             {
                 Trace.Listeners.Remove(listener);
             }
+        }
+
+        [Fact]
+        public void Log_AfterFileMutexAbandoned_AdoptsItAndWritesTheLine()
+        {
+            MetricsCollector.Reset();
+            using (var fileMutex = new Mutex(false, FileMutexName))
+            {
+                var acquired = false;
+                var holder = new Thread(() => acquired = fileMutex.WaitOne(TimeSpan.FromSeconds(5)));
+                holder.Start();
+                Assert.True(holder.Join(TimeSpan.FromSeconds(5)));
+                Assert.True(acquired);
+
+                var write = new Thread(() => CliLogger.Info("line after an abandoned mutex"));
+                write.Start();
+                Assert.True(write.Join(TimeSpan.FromSeconds(2)),
+                    "the log call did not return within 2 s after the file mutex was abandoned");
+                CliLogger.Shutdown();
+            }
+
+            var content = File.ReadAllText(TodayLogFile());
+            Assert.Contains("[INFO] line after an abandoned mutex", content);
+            Assert.Equal(0, LogWriteFailures());
+        }
+
+        [Fact]
+        public async Task Info_FromTwoThreads_KeepsEachLinesFieldsIntact()
+        {
+            const string message = "concurrent_fields";
+            const string firstFields = "a_one=1 a_two=2 a_three=3";
+            const string secondFields = "b_one=x b_two=y b_three=z";
+            const int linesPerThread = 2000;
+
+            await Task.WhenAll(
+                Task.Run(() => LogRepeatedly(message, linesPerThread,
+                    ("a_one", 1), ("a_two", 2), ("a_three", 3))),
+                Task.Run(() => LogRepeatedly(message, linesPerThread,
+                    ("b_one", "x"), ("b_two", "y"), ("b_three", "z"))));
+            CliLogger.Shutdown();
+
+            var lines = File.ReadAllLines(TodayLogFile());
+            Assert.Equal(2 * linesPerThread, lines.Length);
+            Assert.All(lines, line => Assert.Matches(
+                @"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] \[INFO\] " + message + " ("
+                + firstFields + "|" + secondFields + ")$", line));
+            Assert.Equal(linesPerThread, lines.Count(l => l.EndsWith(" " + firstFields)));
         }
 
         [Fact]

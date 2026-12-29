@@ -37,7 +37,6 @@ namespace RevitCliBridge
         private static string? _currentLogFile;
         private static Mutex? _fileMutex;
         private static int _consecutiveFailures;
-        private static readonly StringBuilder _fieldBuffer = new StringBuilder(256);
 
         public static string LogDirectory
         {
@@ -85,7 +84,14 @@ namespace RevitCliBridge
                     try
                     {
                         _fileMutex ??= OpenFileMutex();
-                        held = _fileMutex?.WaitOne(TimeSpan.FromSeconds(5)) ?? false;
+                        try
+                        {
+                            held = _fileMutex?.WaitOne(TimeSpan.FromSeconds(5)) ?? false;
+                        }
+                        catch (AbandonedMutexException)
+                        {
+                            held = true;
+                        }
                         _writer?.BaseStream?.Seek(0, SeekOrigin.End);
                         _writer?.WriteLine(logLine);
                         _writer?.Flush();
@@ -124,14 +130,14 @@ namespace RevitCliBridge
             if (fields == null || fields.Length == 0)
                 return $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}";
 
-            _fieldBuffer.Clear();
-            _fieldBuffer.Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}");
+            var sb = new StringBuilder(256);
+            sb.Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}");
             foreach (var (key, value) in fields)
             {
-                _fieldBuffer.Append(' ').Append(key).Append('=');
-                AppendValue(_fieldBuffer, value);
+                sb.Append(' ').Append(key).Append('=');
+                AppendValue(sb, value);
             }
-            return _fieldBuffer.ToString();
+            return sb.ToString();
         }
 
         private static void AppendValue(StringBuilder sb, object value)
