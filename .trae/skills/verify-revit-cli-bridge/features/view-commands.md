@@ -315,8 +315,20 @@ schedules and browser rows fall to the generic refusal.
   image\r\nParameter name: options` (live 2026-12-10).
 - `export_element_snapshot --element_ids --view_id --output_path [--dpi
   --resolution --file_type --with_section_box]` → `{view_id,view_name,output_path,
-  file_size,isolated_count,section_box{min_x..max_z}|null}` (section_box
-  non-null only on a non-perspective 3D target). Template → `View 9599
+  file_size,isolated_count,isolation_transactions,section_box{min_x..max_z}|null}`
+  (section_box non-null only on a non-perspective 3D target). Since PR
+  #415 the isolation runs in ONE transaction: the handler hides
+  everything but the target set in a single bulk pass — the hide set is
+  filtered by `element.CanBeHidden(targetView)` first
+  (`ExportElementSnapshotHandler.cs:137-142`) — exports, and restores,
+  so `isolation_transactions` reads 1 (`:223-224`); it reads N when the
+  bulk pass fails and the per-element fallback runs, and 0 when there
+  is nothing else to hide. Live 2026-12-29 on main b1e0496: `--
+  element_ids 198694 --view_id 312` → "Element snapshot exported
+  successfully.", `isolated_count: 1`, `isolation_transactions: 1`,
+  `file_size` 12230 (the same 12,230-byte PNG as the 2026-12-19 drive,
+  so the single-transaction change left the image identical); the N and
+  0 branches are source-read. Template → `View 9599
   is a view template. Pass a view that is not a template.` with
   `rejection` {kind:"Product",reason:"Template"} and the same top-level
   `outcome:"not_started"` (live 2026-12-03; the

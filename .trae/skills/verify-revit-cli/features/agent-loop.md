@@ -44,8 +44,19 @@
   from the shared table (`nextaction/nextaction.go:117`), with its exit
   code.
 - `decide <id> <choice> [--note] [--grant once|task] [--token]` —
-  answers a pending decision; a 403 or 409 maps to exit **5**
-  (`builtin/decisions.go:114-123`).
+  answers a pending decision. Since PR #412 the exit comes from the
+  body's `error_code` FIRST (`decideExit`, `builtin/decisions.go:132-154`):
+  `decision_conflict`, `decision_expired` and `decision_cancelled`
+  (HTTP 409, a record nobody waits for any more) exit **1** with the
+  stderr line `next_action: read_back | revit-cli task -ti <task_id>`
+  (the run part is empty for a decision without a task); every other
+  403 or 409 still maps to exit **5** (a person is still owed). Live
+  2026-12-29 against the bridge on main b1e0496: `decide <id> decline`
+  exit 0, the same id `allow_once` → exit 1 with
+  `error_code decision_conflict` / `outcome conflict` and
+  `next_action: read_back | revit-cli task -ti 6b86e985-…`; an expired
+  id → exit 1 `decision_expired` / `outcome expired` with the same hint.
+  The client unit table pins both rows (`decisions_test.go:209-216`).
 - `wait --human [--wait <seconds>]` — blocks for the first decision a
   person owes (`decisions.go:185`).
 - `task answer <id> --button <b>` — answers a held dialog through
@@ -141,6 +152,21 @@ Run "wait-nohuman" @("--url","http://127.0.0.1:$PORT","wait")
 Run "task-answer-404" @("--url","http://127.0.0.1:$PORT","task","answer","mock-task-1","--button","ok")
 # exit 1; the mock has no answer route, so this only proves the subform exists
 # against a real bridge a 409 (nothing held) is exit 5
+# REAL BRIDGE (live 2026-12-29, main b1e0496; the mock cannot raise a decision):
+Run "decide-decline" @("--pid","<PID>","decide","<pending d_…>","decline")
+# exit 0: {"decision":{…state:"decided",choice:"decline",decided_by:"human",channel:"cli"…},"outcome":"decided"}
+Run "decide-settled" @("--pid","<PID>","decide","<same d_…>","allow_once")
+# exit 1; stdout {"decision":{…choice:"decline"…},"error":"Decision 'd_…' was already answered
+#   with 'decline'. The first answer stands.","error_code":"decision_conflict","outcome":"conflict"}
+#   stderr: next_action: read_back | revit-cli task -ti <task_id>
+# an EXPIRED id answers exit 1 the same way with error_code decision_expired,
+#   outcome "expired", message "…expired before the answer arrived."
+Run "next-parked" @("--pid","<PID>","next")
+# exit 5: {"exit_code":5,"facts":{"ui_state":"waiting_for_user","decision_id":"d_…",
+#   "decision_kind":"destructive","decision_options":[…],"instance_count":N,"pinned":true},
+#   "next_action":{"do":"human_decides","run":"revit-cli decide d_… <choice>"}}
+#   (instance_count is every registered instance on the box — 2 here because a
+#   second disposable Revit was running; pinned:true is what `--pid` buys)
 ```
 
 Hint lines on the failure exits (mock `--slow-command ping` +
@@ -167,6 +193,9 @@ Hint lines on the failure exits (mock `--slow-command ping` +
   against a real bridge (bridge skill, `features/decisions-and-holds.md`);
   against the mock `decide` proves only the 404→1 mapping (the mock's
   404 body on stdout, live 2026-12-20) and `wait` without `--human`
-  only the usage exit 1.
+  only the usage exit 1. The exit-1 rows of PR #412 (`decision_conflict`
+  / `decision_expired` / `decision_cancelled`) are likewise real-bridge
+  only; the client's own table (`builtin/decisions_test.go:209-216`) is
+  the offline proof, the 2026-12-29 bridge drive the live one.
 - Contract-flag validation precedes URL resolution: a bad `--run` on a
   dead port reports the flag error, not the connection error.

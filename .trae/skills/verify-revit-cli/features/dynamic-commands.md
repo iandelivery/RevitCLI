@@ -98,8 +98,25 @@
   (`arghelper.go:81-96`) cuts it into `--units mass`
   plus a command named `kg`.) Units errors beat required-flag errors.
 - SSE execution — `accepted` (task_id on stderr) → `progress` →
-  `heartbeat` (ignored) → `completed` (result on stdout, exit 0) |
+  `heartbeat` → `completed` (result on stdout, exit 0) |
   `failed` (stderr; exit 4, or 3 for the exact timeout message).
+  Since PR #417 a `waiting` frame is NOT silent (`sseclient.go:428-431`,
+  `:456-467`, `printDecision` `:475`): the client prints the frame's
+  `decision` ONCE on STDOUT as one JSON doc
+  `{"decision":{decision_id,created_at,expires_at,kind,options,question,
+  ttl_seconds},"event":"waiting","status":"waiting_for_user","task_id":…}`
+  (once per `decision_id`; a client that attached mid-park prints it
+  from the first heartbeat that carries a decision), and every
+  heartbeat with a decision rewrites one STDERR line with a leading CR
+  and no newline, `waiting for a person: <remaining> s left of <ttl> s`;
+  the next heartbeat without a decision, or the terminal frame's
+  leading `\n`, ends it. Live 2026-12-29 against the bridge on main
+  b1e0496: a `doc_sync --compact true` park printed the doc, then
+  `waiting for a person: 284 s left of 300 s` at the first 15 s beat,
+  then the declined result on stderr with exit 4 and
+  `next_action: fix_input | revit-cli failures`; a 15 s dialog hold
+  printed `12 s left of 15 s`. A heartbeat without a decision stays
+  silent unless it has to end a countdown line.
 - `--no-wait` — sends `async:true`, drops the SSE Accept, prints
   `task_id:` on STDOUT and exits 0; `task -ti <id>` is a single
   `GET /api/task/{id}` (no polling loop). `task` also takes

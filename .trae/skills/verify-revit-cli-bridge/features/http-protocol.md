@@ -302,9 +302,13 @@
   (`:244-248`, handler `:877`). Host state: `GET /api/host`
   (`:265-268`, handler `:1109-1119`) serves the same snapshot as
   `/api/health` and answers 503 while the bridge is stopping;
-  `GET /api/host/dialog.png` (`:269-272`, handler `:1126-1150`) renders
-  the held dialog — 404 `No dialog is open.`, 504 on a render timeout,
-  success `image/png` with `Cache-Control: no-store`. Behavior in
+  `GET /api/host/dialog.png` (`:269-272`, handler `:1120-1144`; line
+  numbers source-read at main b1e0496) renders the held dialog — 404
+  `No dialog is open.`, 504 `The window did not render in time. Try
+  again.` when the single in-flight capture (3000 ms, PR #414) yields
+  nothing, success `image/png` with `Cache-Control: no-store`. Live
+  2026-12-29: no dialog → 404, no key → 401, during the golden-nugget
+  hold → 200 `image/png` 121,482 bytes. Behavior in
   decisions-and-holds.md.
 - Failure journal — `GET /api/failures[?since=<RFC 3339 with
   offset>&command=<name>&outcome=<committed|rolled_back|dry_run|failed|refused>
