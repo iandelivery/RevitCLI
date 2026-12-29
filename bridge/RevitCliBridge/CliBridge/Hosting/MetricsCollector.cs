@@ -19,6 +19,7 @@ namespace RevitCliBridge.Hosting
         private static long _totalDurationMs;
         private static int _activeTasks;
         private static long _finalizationFailures;
+        private static long _logWriteFailures;
         private static readonly ConcurrentDictionary<string, CommandStats> _byCommand = new();
 
         /// <summary>
@@ -58,6 +59,12 @@ namespace RevitCliBridge.Hosting
         public static void RecordFinalizationFailure() => Interlocked.Increment(ref _finalizationFailures);
 
         /// <summary>
+        /// Counts log lines the file logger could not write. The line is
+        /// lost, so the metric is the only durable signal.
+        /// </summary>
+        public static void RecordLogWriteFailure() => Interlocked.Increment(ref _logWriteFailures);
+
+        /// <summary>
         /// Returns a snapshot suitable for JSON serialization. Reads are
         /// eventually-consistent (atomic reads of each counter).
         /// </summary>
@@ -88,6 +95,7 @@ namespace RevitCliBridge.Hosting
                 avg_duration_ms = total > 0 ? (int)(totalMs / total) : 0,
                 active_tasks = active,
                 finalization_failures = Interlocked.CompareExchange(ref _finalizationFailures, 0, 0),
+                log_write_failures = Interlocked.CompareExchange(ref _logWriteFailures, 0, 0),
                 by_command = byCommand
             };
         }
@@ -102,6 +110,7 @@ namespace RevitCliBridge.Hosting
             Interlocked.Exchange(ref _totalDurationMs, 0);
             Interlocked.Exchange(ref _activeTasks, 0);
             Interlocked.Exchange(ref _finalizationFailures, 0);
+            Interlocked.Exchange(ref _logWriteFailures, 0);
             _byCommand.Clear();
         }
 

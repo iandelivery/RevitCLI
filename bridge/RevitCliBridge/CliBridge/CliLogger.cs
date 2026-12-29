@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Threading;
+using RevitCliBridge.Hosting;
 
 namespace RevitCliBridge
 {
@@ -21,6 +22,11 @@ namespace RevitCliBridge
     /// (measured on .NET Framework 4.8.1 with four processes: the mutex
     /// alone lost about three quarters of the lines, seek plus write plus
     /// flush inside the mutex kept all 8000).
+    /// A failed open, write or flush drops the writer and counts the lost
+    /// line in <c>MetricsCollector.log_write_failures</c>. The next call
+    /// opens the file again. The first failure after a written line also
+    /// goes to <see cref="System.Diagnostics.Trace"/>, because the log
+    /// file itself is the path that failed.
     /// </summary>
     public static class CliLogger
     {
@@ -30,6 +36,7 @@ namespace RevitCliBridge
         private static StreamWriter? _writer;
         private static string? _currentLogFile;
         private static Mutex? _fileMutex;
+        private static int _consecutiveFailures;
         private static readonly StringBuilder _fieldBuffer = new StringBuilder(256);
 
         public static string LogDirectory
@@ -87,9 +94,15 @@ namespace RevitCliBridge
                     {
                         if (held) _fileMutex?.ReleaseMutex();
                     }
+                    _consecutiveFailures = 0;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    CloseWriter();
+                    MetricsCollector.RecordLogWriteFailure();
+                    if (_consecutiveFailures++ == 0)
+                        System.Diagnostics.Trace.WriteLine(
+                            FormatLine("WARN", "log_write_failed error=" + ex.Message, null));
                 }
             }
         }
@@ -168,15 +181,20 @@ namespace RevitCliBridge
         {
             lock (_lock)
             {
-                try
-                {
-                    _writer?.Flush();
-                    _writer?.Dispose();
-                }
-                catch { }
-                _writer = null;
-                _currentLogFile = null;
+                CloseWriter();
             }
+        }
+
+        private static void CloseWriter()
+        {
+            try
+            {
+                _writer?.Flush();
+                _writer?.Dispose();
+            }
+            catch { }
+            _writer = null;
+            _currentLogFile = null;
         }
     }
 }

@@ -290,7 +290,10 @@ namespace RevitCliBridge.Tests
             Trace.Listeners.Add(listener);
             try
             {
-                using (var holder = new FileStream(TodayLogFile(), FileMode.CreateNew,
+                CliLogger.Info("healthy line");
+                CliLogger.Shutdown();
+
+                using (var holder = new FileStream(TodayLogFile(), FileMode.Open,
                     FileAccess.ReadWrite, FileShare.None))
                 {
                     CliLogger.Info("locked line one");
@@ -353,6 +356,8 @@ namespace RevitCliBridge.Tests
         private sealed class CapturingListener : TraceListener
         {
             public readonly List<string> Lines = new List<string>();
+
+            public override void Write(string? message) { }
 
             public override void WriteLine(string? message) => Lines.Add(message ?? string.Empty);
         }
