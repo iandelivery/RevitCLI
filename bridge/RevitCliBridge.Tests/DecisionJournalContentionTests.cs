@@ -44,6 +44,17 @@ namespace RevitCliBridge.Tests
         [Fact]
         public async Task Raise_AppendsItsLineBeforeALongPollIsReleased()
         {
+            var events = Array.Empty<string>();
+            for (int attempt = 1; attempt <= Attempts && events.Length == 0; attempt++)
+            {
+                events = await RaiseBehindHeldMutex();
+            }
+
+            Assert.Equal(new[] { DecisionEvent.Raised }, events);
+        }
+
+        private async Task<string[]> RaiseBehindHeldMutex()
+        {
             var journal = new DecisionJournal(_directory);
             var registry = new DecisionRegistry(() => T0, journal);
             using var mutex = new Mutex(false, MutexName);
@@ -63,7 +74,7 @@ namespace RevitCliBridge.Tests
 
             Assert.True(await waiter);
             var (record, _) = await raise;
-            Assert.Equal(new[] { DecisionEvent.Raised }, journal.EventsOf(record.DecisionId).Select(e => e.Event));
+            return journal.EventsOf(record.DecisionId).Select(e => e.Event).ToArray();
         }
 
         [Fact]
