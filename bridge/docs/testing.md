@@ -15,7 +15,7 @@ If a linked file starts depending on the Revit API, remove it from the
 `<ItemGroup>` in `RevitCliBridge.Tests.csproj` and refactor the pure logic into
 `RevitCliBridge.Abstractions` instead.
 
-**1334 tests** in `RevitCliBridge.Tests` and **44** in `RevitCliBridge.ArchTests`.
+**1336 tests** in `RevitCliBridge.Tests` and **44** in `RevitCliBridge.ArchTests`.
 All tests are deterministic, independent, and free of network or
 Revit-process dependencies, so they run identically locally and in CI/CD.
 The suite tables below list part of the unit suites; the totals come from the
@@ -49,7 +49,7 @@ summary line of each `dotnet test` run under [Running](#running).
 
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
-| CliLogger | `CliLoggerTests.cs` | 18 | `[INFO]`/`[WARN]`/`[ERROR]` prefix, structured field rendering (empty/non-empty arrays), daily-rollover file naming, thread-safe concurrent logging, message-without-fields plain rendering, logging resuming after a failed open behind a file another process holds exclusive, the failure count in `/api/metrics` and the trace notice on the first failure only |
+| CliLogger | `CliLoggerTests.cs` | 20 | `[INFO]`/`[WARN]`/`[ERROR]` prefix, structured field rendering (empty/non-empty arrays), daily-rollover file naming, thread-safe concurrent logging, message-without-fields plain rendering, logging resuming after a failed open behind a file another process holds exclusive, the failure count in `/api/metrics` and the trace notice on the first failure only |
 | TaskInfo | `TaskInfoTests.cs` | 21 | `OnSseEvent` broadcast to multiple subscribers, `ClearSseSubscribers` teardown, default property values (`Status` = `Pending`, `Progress` = 0), thread-safe `Status` read/write under concurrent readers & writers, subscriber-exception propagation |
 | DialogTracker + HostStateTracker | `HostStateTests.cs` | 27 | The event naming a dialog before any window exists, the probe enriching it with handle, text and buttons, excluded windows skipped, an unseen window kept one tick then cleared, an event-only dialog kept twelve ticks, a new window replacing the old one, the destructive caption test, the four composed states with their precedence, a task parked on a person with no dialog reading `waiting_for_user` then `running` when it resumes, `since` moving only on a change, the injected hang threshold, the wire names and the payload keys |
 | HostMonitor | `HostMonitorTests.cs` | 15 | A disabled main window making the topmost window the dialog, an enabled one making no window a dialog, a modal window the probe cannot read still needing a person, progress and the settings window never the dialog, the decision window's exact title excluded and nothing else of the bridge's, a parked task reading `waiting_for_user` without any dialog, pump silence reaching `unresponsive` at the threshold and recovering, no main window being no evidence, silence without a task staying `idle`, the event dialog held until the window appears, the hang threshold read from the setting with its fallback, `since`, a new instance GUID per monitor, `Start`/`Stop` publishing snapshots and ending the thread |
@@ -234,7 +234,7 @@ The suite is CI-safe by construction:
   the unit tests with `--no-build`, against the bridge the solution build
   produced.
 - **Deterministic** — no `DateTime.Now` assertions, no `Thread.Sleep` racing.
-- **Fast** — 1334 unit tests and 44 architecture tests; runs on every PR
+- **Fast** — 1336 unit tests and 44 architecture tests; runs on every PR
   without gating.
 - **Independent** — tests can run in any order and in parallel (except the
   `[Collection(StaticState)]` group, which xUnit serializes automatically).
