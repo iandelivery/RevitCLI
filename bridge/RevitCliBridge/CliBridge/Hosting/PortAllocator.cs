@@ -7,12 +7,12 @@ namespace RevitCliBridge.Hosting
     /// <summary>
     /// Allocates ports for bridge instances based on Revit version.
     /// Port scheme: base_port = 5000 + (version - 2018) * 10 + 1
-    ///   Revit 2019 → 5011-5019
-    ///   Revit 2020 → 5021-5029
-    ///   Revit 2021 → 5031-5039
-    ///   Revit 2022 → 5041-5049
-    ///   Revit 2023 → 5051-5059
-    ///   Revit 2024 → 5061-5069
+    ///   Revit 2019 → 5011-5020
+    ///   Revit 2020 → 5021-5030
+    ///   Revit 2021 → 5031-5040
+    ///   Revit 2022 → 5041-5050
+    ///   Revit 2023 → 5051-5060
+    ///   Revit 2024 → 5061-5070
     /// Port 5000 is reserved as a legacy fallback.
     /// </summary>
     public static class PortAllocator
