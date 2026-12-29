@@ -161,12 +161,12 @@ Server-side config is read from `.config/cli_bridge_setting.json`:
 
 Port allocation scheme (when `auto_port` is true):
 
-- Revit 2019 → 5011-5019
-- Revit 2020 → 5021-5029
-- Revit 2021 → 5031-5039
-- Revit 2022 → 5041-5049
-- Revit 2023 → 5051-5059
-- Revit 2024 → 5061-5069
+- Revit 2019 → 5011-5020
+- Revit 2020 → 5021-5030
+- Revit 2021 → 5031-5040
+- Revit 2022 → 5041-5050
+- Revit 2023 → 5051-5060
+- Revit 2024 → 5061-5070
 
 Port 5000 is reserved as a legacy fallback; if a version's range is exhausted, the bridge falls back to the configured port or an ephemeral OS-assigned port.
 

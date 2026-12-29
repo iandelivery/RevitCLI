@@ -143,12 +143,12 @@ When `auto_port` is enabled (default), the bridge automatically selects an avail
 
 | Revit Version | Base Port | Range |
 |---------------|-----------|-------|
-| 2019 | 5011 | 5011-5019 |
-| 2020 | 5021 | 5021-5029 |
-| 2021 | 5031 | 5031-5039 |
-| 2022 | 5041 | 5041-5049 |
-| 2023 | 5051 | 5051-5059 |
-| 2024 | 5061 | 5061-5069 |
+| 2019 | 5011 | 5011-5020 |
+| 2020 | 5021 | 5021-5030 |
+| 2021 | 5031 | 5031-5040 |
+| 2022 | 5041 | 5041-5050 |
+| 2023 | 5051 | 5051-5060 |
+| 2024 | 5061 | 5061-5070 |
 
 This allows multiple Revit instances (including different versions) to run simultaneously without port conflicts. Port 5000 is reserved as a legacy fallback.
 

@@ -6,7 +6,7 @@ Symptom-first table for bridge and CLI failures, consolidated from production ru
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `ping` fails / no connection | Bridge not running: add-in not loaded or AI Mode toggled off | `revit-cli.exe list` to see registered instances; check the Ribbon toggle button; verify port range for the Revit version (2020 → 5021-5029); target explicitly with `--pid`/`--revit`/`--url` |
+| `ping` fails / no connection | Bridge not running: add-in not loaded or AI Mode toggled off | `revit-cli.exe list` to see registered instances; check the Ribbon toggle button; verify port range for the Revit version (2020 → 5021-5030); target explicitly with `--pid`/`--revit`/`--url` |
 | Connection lost mid-session | Revit restarted → bridge re-registered on a new port | Re-run `revit-cli.exe list` and reconnect; raw mode also resets to the `allow_raw_execution` config value after restart |
 | HTTP 401 / raw execution rejected | Raw execution is toggled off | `revit-cli.exe raw-mode --enable`; note the toggle is in-memory only — Revit restart resets it to `allow_raw_execution` in `cli_bridge_setting.json` (enabled by default) |
 | `Invalid JSON` from the bridge | `\r` (CRLF) or non-ASCII characters leaked into the payload | Enforce the ASCII + LF asserts BEFORE writing/sending the script file (constraints 1-2 in csharp-scripting.md); regenerate the file |
