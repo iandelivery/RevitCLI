@@ -238,6 +238,12 @@ releases before v1.12.0 live on the
   blocks for longer is skipped and logged as
   `decision_journal_write_failed` rather than stalling the Revit UI
   thread that raises, expires or cancels.
+- **Each decision journal folder has its own mutex.** The journal's mutex
+  had one name for the whole machine, so a bridge writing the journal
+  under one `REVIT_CLI_DATA_DIR` waited behind a write under another and
+  skipped its line as `decision_journal_write_failed` when the wait
+  outlasted 200 ms. The mutex is now named for the journal's folder, so
+  only bridges that write the same day file contend.
 
 ### The agent contract in the client
 
