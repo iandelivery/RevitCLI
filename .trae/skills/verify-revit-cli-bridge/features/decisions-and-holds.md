@@ -56,9 +56,81 @@
   198694 (`--no-wait`) parked on the pending decision `d_ec97a1f8…`
   with the same question, then declined (historical: delete_element
   left the gate in PR #407).
-  A `allow_for_task` answer grants task+document and covers later
-  calls in the same task (a batch binds its synthetic sub-commands to
-  the running root, `Hosting\DecisionHost.cs:96`).
+  The options a destructive record offers depend on whether the task can
+  ask again (PR #418, merged 2026-12-29; source-read at main 63f9767).
+  `DecisionGate.DestructiveOptions(language, canAskAgain)`
+  (`DecisionGate.cs:49-56`) always lists `allow_once` then `decline`, and
+  inserts `allow_for_task` between them only when `canAskAgain` is true.
+  `DecisionHost.AuthorizeDestructive` passes `canAskAgain: root != taskId`
+  (`Hosting\DecisionHost.cs:97-103`): a standalone command's task id IS
+  the root, so its record offers TWO options; a batch runs its
+  sub-commands under synthetic ids `<root>_<i>` the task registry does
+  not know (`Handlers\Batch\BatchHandler.cs:79-88`), so the root is the
+  batch task and every destructive sub-command's record offers THREE.
+  The window builds one button per option (`DecisionWindow.cs:80-92`,
+  labels `UiText.cs:128-130`), so the standalone window shows exactly
+  **Allow once** and **Decline**, the batch window **Allow once**,
+  **Allow for this task** and **Decline**. An `allow_for_task` answer
+  stores a grant for task+document (`DecisionRegistry.cs:335-336`,
+  `TaskGrantLifetime` 300 s at `:47`) that the gate checks before the
+  next raise (`DecisionGate.cs:138`, `HasGrant(root, fingerprint)`), so a
+  batch's later destructive sub-commands run without a second question.
+  A standalone record never offers it, and `decide <id> allow_for_task`
+  on it is refused 400 `unknown_choice` (the routes bullet below).
+  Live 2026-12-29 on a disposable Revit 2019.3.1.0 whose deployed DLL
+  SHA256 equaled the 63f9767 build, client `v3.1.0-236-g63f9767`:
+  (1) a standalone `doc_close --all --no-wait` with two documents open
+  raised `d_0ed33f79…` asking "Command 'doc_close' will close 1 other
+  open document: 'model'. Allow it?" with `options` `[allow_once (Allow
+  once, destructive true), decline (Decline, false)]`; the UIA
+  enumeration during the park showed 4 top-level windows and a
+  `Revit CLI Bridge Decision` window whose headline read "A destructive
+  command of task 5478bd07-… needs your permission" and whose content
+  buttons were exactly `Allow once`, `Decline` (the raw BUTTON COUNT 5
+  includes the caption bar's Minimize, Maximize and Close); keyed
+  health carried the same two options with `pending_decisions 1`.
+  (2) The same shape on a standalone `doc_sync --compact true` park:
+  the blocking client's stdout waiting document, read 4 s after launch
+  with the process still alive, listed `ids=[allow_once, decline]
+  labels=[Allow once, Decline]`, the window's buttons and the pending
+  listing the same two.
+  (3) `decide <id> allow_for_task` on both standalone records (client
+  exit 1; the raw `POST /api/decisions/{id}/decide` twin on the
+  `doc_close` record answered status 400) and a bare `decide <id>
+  allow` on a third standalone `doc_sync --compact` park (exit 1, raw
+  400) printed stdout
+  `{"decision":{…"state":"pending"…}, "error":"The choice is not one of
+  the decision's options; nothing changed.","error_code":"unknown_choice",
+  "outcome":"unknown_choice"}` and NO `next_action:` line (400 maps to
+  exit 1 without a hint); the record stayed `state: "pending"`,
+  `choice: null` in `GET /api/decisions?state=pending` and
+  `GET /api/decisions/{id}`, the window stayed up, the log gained
+  `decision_decide … outcome=unknownchoice choice=- decided_by=-
+  channel=- grant=none`, and a later `decline` on the same id settled
+  it (exit 0, task `not_started` / `declined_by_human`).
+  (4) A `batch` of two `doc_sync --compact` sub-commands
+  (`rollback_on_error: false`, both on the non-workshared scratch copy)
+  raised ONE question with `options` `[allow_once, allow_for_task (Allow
+  for this task, destructive true), decline]`, window buttons
+  `Allow once | Allow for this task | Decline`, and a record whose
+  `task_id` and window headline named the ROOT batch task `a63f921f-…`,
+  never `<root>_0`; `decide d_49fcba2c… allow_for_task` answered exit 0
+  with `grant: "task"`, both sub-commands then ran the handler
+  ("Document is not workshared. Synchronize with central requires a
+  workshared document." twice), the log wrote two `destructive_gate`
+  lines for that root, `verdict=allowed decision_id=d_49fcba2c…
+  choice=allow_for_task` then `verdict=allowed decision_id=- choice=-`,
+  the decisions listing held exactly one record for the batch task, and
+  the batch ended `status: "success"`, `failed: 2`, client exit 0.
+  (5) The same batch answered `decline` twice asked AGAIN: a second
+  three-option record `d_6afd8d44…` for the same root, both
+  sub-results "Command 'doc_sync' was declined by a person. Decision
+  d_…", two waiting documents on the client's stdout (one per decision
+  id), batch `status: "success"`, `failed: 2`.
+  (6) `decide d_074b7d81… allow_once` on a standalone `doc_sync
+  --compact` record answered exit 0, the handler ran into "Document is
+  not workshared…", the client exited 4 with `next_action: fix_input |
+  revit-cli failures`, and the window was gone 300 ms after the answer.
   The decision window closes from the GATE, not from the window: since
   PR #410 `AuthorizeDestructive` calls `window.ForceClose()`
   (`DecisionWindow.cs:168`) on the record's window as soon as the wait
@@ -83,10 +155,19 @@
   `GET /api/decisions/{id}` (`CliHttpServer.cs:244-248`). Unanswered
   decisions expire after `decision_ttl_seconds` (default 300) — a
   command waiting on one answers `decision_expired`. The client's
-  decide choice is the OPTION id verbatim: `allow_once`,
-  `allow_for_task` or `decline` (`decisions.go:66-69`); a bare
-  `allow` answers 409 `unknown_choice` "The choice is not one of the
-  decision's options; nothing changed." (live 2026-12-21).
+  decide choice must be the id of one of THE RECORD's options: the
+  option lookup runs before the state check (`DecisionRegistry.cs:302-304`),
+  so `allow_once` or `decline` on any destructive record, `allow_for_task`
+  only on a batch's (PR #418, the gate bullet above). A choice the record
+  does not list, a bare `allow` or `allow_for_task` on a standalone
+  record, answers **400** `unknown_choice` with the unchanged record,
+  `outcome: "unknown_choice"` and "The choice is not one of the
+  decision's options; nothing changed." (`DecisionHttp.cs:145,161`,
+  message `CliHttpServer.cs:910`; live 2026-12-29 on both forms,
+  client exit 1 with no `next_action:` line, the record still pending
+  and a later `decline` settling it. The 2026-12-21 note that read 409
+  is superseded: the mapping has been 400 since the route landed in
+  9ae8c58).
   A second answer on a settled record answers 409 with the outcome and
   `error_code` of the first answer (`DecisionHttp.ErrorCodeOf`,
   `DecisionHttp.cs:155-165`: `conflict` → `decision_conflict`,
@@ -190,7 +271,12 @@
 
 A destructive command, or a Revit dialog a command cannot answer alone,
 stops the task and raises a decision; a person answers from the client
-(`decide`, `task answer`) or HTTP, and the task resumes.
+(`decide`, `task answer`) or HTTP, and the task resumes. A destructive
+command run on its own offers two choices, Allow once and Decline; a
+destructive sub-command inside a batch offers a third, Allow for this
+task, whose grant covers the batch's later asks (PR #418). The window,
+`GET /api/decisions`, the keyed health summary and the blocking client's
+waiting document list the same options.
 
 ## Driving it with the terminal + client
 
@@ -242,6 +328,8 @@ journeys deterministic:
 revit-cli --pid <PID> doc_sync --compact true --no-wait
 #   task accepted -> parks waiting_for_user with the decision
 #   "Command 'doc_sync' can destroy or overwrite work in 'model'. Allow it?"
+#   options: allow_once, decline (TWO since PR #418; allow_for_task is offered
+#   only inside a batch, see TWO OR THREE OPTIONS below)
 #   GET /api/decisions (Bearer) shows it pending; keyed /api/health pending_decisions 1
 #   (live 2026-12-28: decision d_5d962a58…, pending_decisions 1)
 revit-cli --pid <PID> create_wall ...        # 409 refused-while-waiting -> exit 4
@@ -285,6 +373,48 @@ revit-cli --pid <PID> wait --human --wait 3  # held for the pending decision
 # Enumeration: [System.Windows.Automation.AutomationElement]::RootElement
 #   .FindAll(Children, PropertyCondition(ProcessIdProperty, <PID>)) — run
 #   it unsandboxed, pwsh 7, UIAutomationClient + UIAutomationTypes loaded.
+
+# TWO OR THREE OPTIONS (PR #418; live 2026-12-29 on build 2019.3.1.0 of
+# main 63f9767). Park a STANDALONE command and enumerate the window:
+revit-cli --pid <PID> doc_open --path "$SCRATCH\model-second.rvt"    # two documents
+revit-cli --pid <PID> doc_close --all --no-wait                      # parks at once
+$did = ((curl.exe -s -H "Authorization: Bearer $key" "$base/api/decisions?state=pending") | ConvertFrom-Json).decisions[0].decision_id
+#   .options -> allow_once (Allow once, destructive true), decline (Decline, false): TWO
+# UIA, unsandboxed, pwsh 7, UIAutomationClient + UIAutomationTypes loaded:
+$tops = [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children',
+    (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, <PID>)))
+$w = $tops | Where-Object { $_.Current.Name -eq 'Revit CLI Bridge Decision' }
+$w.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) |
+    Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' } | ForEach-Object { $_.Current.Name }
+#   Minimize, Maximize, Close, Allow once, Decline  (the first three are the caption bar,
+#   so the raw count is 5; a standalone doc_sync --compact park read the same two)
+#   The Edit descendant (TextBox) carries the question; a TextBlock reads "A destructive
+#   command of task <root task id> needs your permission"; another reads "N s left".
+#   helpers\capture-window.ps1 -Hwnd <NativeWindowHandle> -OutPng <png> works (540x221).
+revit-cli --pid <PID> decide $did allow_for_task
+# exit 1: error_code unknown_choice, outcome unknown_choice, the record still pending,
+#   the window still up; `decide $did decline` then settles it (exit 0, task
+#   not_started / declined_by_human, window gone 300 ms later)
+# THE BATCH WINDOW HAS THREE BUTTONS: the blocking client in a background job, raw -j:
+#   {"command":"batch","parameters":{"name":"two-gated","rollback_on_error":false,
+#    "operations":[{"command":"doc_sync","parameters":{"compact":true}},
+#                  {"command":"doc_sync","parameters":{"compact":true}}]}}
+#   stdout: ONE waiting document whose decision.options has allow_once, allow_for_task,
+#   decline and whose task_id is the ROOT batch task; UIA buttons: Allow once, Allow for
+#   this task, Decline; `decide <id> allow_for_task` -> exit 0, grant task; the batch
+#   then runs both handlers ("Document is not workshared" x2 on a scratch copy, status
+#   success, failed 2, exit 0) and the log writes `destructive_gate ... verdict=allowed
+#   decision_id=<id> choice=allow_for_task` then `destructive_gate ... verdict=allowed
+#   decision_id=- choice=-` for the same root. Answered `decline` instead, the second
+#   sub-command asks AGAIN (a second three-option record, same root task id) and the
+#   client prints a second waiting document.
+# THE WAITING DOCUMENT WHILE PARKED: a Start-Job's `1> $out` redirect shows the
+#   stdout only after the job ends. For a command whose args need no quoting use
+#   Start-Process -FilePath $cli -ArgumentList @('--pid',"$NEWPID",'doc_sync','--compact','true') `
+#     -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+#   ($PID is PowerShell's own process id; keep the Revit pid in $NEWPID) and
+#   read out.txt 4 s later: the waiting document with options [allow_once, decline],
+#   the same ids and labels as the window's buttons and the pending listing.
 
 # EXPIRY (live 2026-12-29): hot-reload `decision_ttl_seconds` to 8 in the
 # deployed .config\cli_bridge_setting.json (the log prints
@@ -394,3 +524,24 @@ revit-cli --pid <PID> task answer <ended task id> --button ok -> exit 5 "Task '<
   strips the inner quotes of `raw -j '{"command":"ping"}'` and wraps
   stderr as `NativeCommandError` records under `2>&1`; run the drive
   scripts under pwsh 7 and route stderr through a temp file.
+- Harness traps met on 2026-12-29 while enumerating the window: (1) UIA
+  counts the caption bar. The decision window's Button descendants are
+  Minimize, Maximize and Close plus one per option (live: 5 for a
+  standalone ask, 6 inside a batch), so read the names or drop the
+  three caption names, never the count alone. (2) Inside a
+  double-quoted string `$Target:` is a parser error in pwsh 7 ("':'
+  was not followed by a valid variable name character"); write
+  `${Target}:`. (3) A background job's redirected stdout is not
+  observable while the job runs: `Start-Job { & $cli @a 1> $out 2> $err }`
+  left `$out` empty 4 s into a park and complete only after the job
+  ended. `Start-Process` with `-RedirectStandardOutput` writes the
+  child's bytes straight to the file, so the waiting document is
+  readable while the client is parked; it joins `-ArgumentList` with
+  spaces without quoting, so it is safe only for args without spaces
+  or quotes (the `raw -j` batch body still needs the job).
+- A batch with `rollback_on_error: false` whose sub-commands all fail
+  before their transaction opens (two declined `doc_sync` asks, or two
+  "Document is not workshared" refusals) still answers `status:
+  "success"` with `failed: N` and the client exits 0 (live 2026-12-29:
+  "Batch 'two-gated-decline' completed: 0/2 succeeded."). Judge a batch
+  by `data.failed` and the per-operation rows, not by the exit code.
