@@ -1,6 +1,4 @@
-using System;
-using System.Net;
-using System.Net.Sockets;
+using System.Collections.Generic;
 using Xunit;
 using RevitCliBridge.Hosting;
 
@@ -10,7 +8,8 @@ namespace RevitCliBridge.Tests
     /// Tests for PortAllocator — the deterministic version→port mapping
     /// (GetBasePort) and the runtime port allocation workflow (AllocatePort).
     /// GetBasePort is a public contract shared with the Go client; AllocatePort
-    /// is the production startup's port-discovery routine.
+    /// is the production startup's port-discovery routine. Every AllocatePort
+    /// test injects the port probe, so no test here binds a chosen port.
     /// </summary>
     public class PortAllocatorTests
     {
@@ -51,116 +50,58 @@ namespace RevitCliBridge.Tests
             Assert.True(PortAllocator.GetBasePort(version) < PortAllocator.GetBasePort(2019));
         }
 
-        /// <summary>
-        /// Helper: try to bind a TcpListener on localhost at the given port
-        /// without blocking. Disposes the listener before returning.
-        /// </summary>
-        private static bool TryBind(int port)
+        [Fact]
+        public void AllocatePort_FirstCandidateFree_ReturnsBasePort()
         {
-            try
+            var probed = new List<int>();
+
+            int allocated = PortAllocator.AllocatePort(2022, 65500, port =>
             {
-                var listener = new TcpListener(IPAddress.Loopback, port);
-                listener.Start();
-                listener.Stop();
+                probed.Add(port);
                 return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+            });
 
-        /// <summary>
-        /// Helper: hold a TcpListener open until disposed.
-        /// </summary>
-        private sealed class PortHolder : IDisposable
-        {
-            private readonly TcpListener _listener;
-            public int Port { get; }
-            public PortHolder(int port)
-            {
-                Port = port;
-                _listener = new TcpListener(IPAddress.Loopback, port);
-                _listener.Start();
-            }
-            public void Dispose()
-            {
-                try { _listener.Stop(); } catch { }
-            }
+            Assert.Equal(5041, allocated);
+            Assert.Equal(new[] { 5041 }, probed);
         }
 
         [Fact]
-        public void AllocatePort_ReturnsBindablePort()
+        public void AllocatePort_FirstCandidateTaken_ReturnsNextFreeCandidate()
         {
-            int farFutureVersion = 2099;
-            int port = PortAllocator.AllocatePort(farFutureVersion, fallbackPort: 65500);
+            var probed = new List<int>();
 
-            Assert.InRange(port, 1, 65535);
-            Assert.True(TryBind(port),
-                $"AllocatePort returned {port} but it cannot be re-bound immediately");
-        }
-
-        [Fact]
-        public void AllocatePort_AvoidsPortHeldByAnotherProcess()
-        {
-            int farFutureVersion = 2098;
-            int basePort = PortAllocator.GetBasePort(farFutureVersion);
-
-            using (var holder = new PortHolder(basePort))
+            int allocated = PortAllocator.AllocatePort(2022, 65500, port =>
             {
-                int allocated = PortAllocator.AllocatePort(farFutureVersion, fallbackPort: 65500);
-                Assert.NotEqual(basePort, allocated);
-            }
+                probed.Add(port);
+                return port != 5041;
+            });
+
+            Assert.Equal(5042, allocated);
+            Assert.Equal(new[] { 5041, 5042 }, probed);
         }
 
         [Fact]
         public void AllocatePort_AllBasePortsHeld_FallsBackToConfiguredPort()
         {
-            int farFutureVersion = 2097;
-            int basePort = PortAllocator.GetBasePort(farFutureVersion);
-            int fallbackPort = 65501;
+            var probed = new List<int>();
 
-            if (!TryBind(fallbackPort))
-                return;
+            int allocated = PortAllocator.AllocatePort(2022, 65501, port =>
+            {
+                probed.Add(port);
+                return port == 65501;
+            });
 
-            using var h1 = new PortHolder(basePort + 0);
-            using var h2 = new PortHolder(basePort + 1);
-            using var h3 = new PortHolder(basePort + 2);
-            using var h4 = new PortHolder(basePort + 3);
-            using var h5 = new PortHolder(basePort + 4);
-            using var h6 = new PortHolder(basePort + 5);
-            using var h7 = new PortHolder(basePort + 6);
-            using var h8 = new PortHolder(basePort + 7);
-            using var h9 = new PortHolder(basePort + 8);
-            using var h10 = new PortHolder(basePort + 9);
-
-            int allocated = PortAllocator.AllocatePort(farFutureVersion, fallbackPort);
-            Assert.Equal(fallbackPort, allocated);
+            Assert.Equal(65501, allocated);
+            Assert.Equal(new[] { 5041, 5042, 5043, 5044, 5045, 5046, 5047, 5048, 5049, 5050, 65501 }, probed);
         }
 
         [Fact]
         public void AllocatePort_FallbackPortHeld_ReturnsEphemeralPort()
         {
-            int farFutureVersion = 2096;
-            int basePort = PortAllocator.GetBasePort(farFutureVersion);
-            int fallbackPort = 65502;
-
-            using var h1 = new PortHolder(basePort + 0);
-            using var h2 = new PortHolder(basePort + 1);
-            using var h3 = new PortHolder(basePort + 2);
-            using var h4 = new PortHolder(basePort + 3);
-            using var h5 = new PortHolder(basePort + 4);
-            using var h6 = new PortHolder(basePort + 5);
-            using var h7 = new PortHolder(basePort + 6);
-            using var h8 = new PortHolder(basePort + 7);
-            using var h9 = new PortHolder(basePort + 8);
-            using var h10 = new PortHolder(basePort + 9);
-            using var fb = new PortHolder(fallbackPort);
-
-            int allocated = PortAllocator.AllocatePort(farFutureVersion, fallbackPort);
+            int allocated = PortAllocator.AllocatePort(2022, 65502, _ => false);
 
             Assert.InRange(allocated, 1, 65535);
-            Assert.True(allocated < basePort || allocated > basePort + 9,
+            Assert.True(allocated < 5041 || allocated > 5050,
                 $"Ephemeral port {allocated} unexpectedly fell in the base range");
         }
     }

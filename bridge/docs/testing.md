@@ -15,9 +15,11 @@ If a linked file starts depending on the Revit API, remove it from the
 `<ItemGroup>` in `RevitCliBridge.Tests.csproj` and refactor the pure logic into
 `RevitCliBridge.Abstractions` instead.
 
-**1066 tests** in the suites below run in **under 20 s** on a developer
-workstation. All tests are deterministic, independent, and free of network or
+**1336 tests** in `RevitCliBridge.Tests` and **44** in `RevitCliBridge.ArchTests`.
+All tests are deterministic, independent, and free of network or
 Revit-process dependencies, so they run identically locally and in CI/CD.
+The suite tables below list part of the unit suites; the totals come from the
+summary line of each `dotnet test` run under [Running](#running).
 
 ## Suites
 
@@ -25,55 +27,56 @@ Revit-process dependencies, so they run identically locally and in CI/CD.
 
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
-| CommandNameResolver | `CommandNameResolverTests.cs` | 21 | Exact match, domain-path suffix, underscore reversal, alias fallback, empty/null input, `SplitVersion` (single/multiple `@`, no `@`), versioned domain-path resolution, versioned underscore reversal, re-attached version suffix |
-| TaskStateMachine | `TaskStateMachineTests.cs` | 46 | Status transitions (Pending→Running→Completed/Failed/Timeout), timestamp stamping (`StartedAt`/`CompletedAt`), SSE broadcast payload shape & ordering, TCS one-shot completion, double-set idempotency, null-progress-message handling, the late outcome and its signal after a timeout, `OutcomeSignal` per status |
-| TaskOutcome | `TaskOutcomeTests.cs` | 18 | The legal status and outcome pairs through `CanTransition`, `waiting_for_user` and its resume, the refused timeout from a waiting task, `lost` from every open state, the pending and running timeout outcomes and the request id release, the outcome a failed task takes from its caller and from a response field, the outcome inside `late_outcome`, the wire names |
-| ParameterBinder | `ParameterBinderTests.cs` | 22 | Required/default/optional, `List<object>`→`int[]`, nullable value types, string→numeric conversion, snake_case binding, `MissingParameterException` & `ParameterTypeException` with `ParameterName`, missing key vs null value |
-| CommandResponse | `CommandResponseTests.cs` | 58 | `Success`/`Error` factory methods, default status values, `task_id` propagation (including null), stable JSON key ordering (`task_id`→`status`→`message`→`data`), complex payload nesting, `IsError` true for every error factory and false for a success or for text that is not a JSON object, `MessageOf` returning the top-level `message` of an error or a success and null for a response without one or for text that is not a JSON object, `WithResolvedFailures` adding the field and the suffix to a success and leaving every other input unchanged, `RolledBackByPolicy` listing each text once and counting them, `ApplyWarningPolicy` turning a success into that error and leaving an error, an empty list, and non-JSON unchanged |
+| CommandNameResolver | `CommandNameResolverTests.cs` | 36 | Exact match, domain-path suffix, underscore reversal, alias fallback, empty/null input, `SplitVersion` (single/multiple `@`, no `@`), versioned domain-path resolution, versioned underscore reversal, re-attached version suffix |
+| TaskStateMachine | `TaskStateMachineTests.cs` | 51 | Status transitions (Pending→Running→Completed/Failed/Timeout), timestamp stamping (`StartedAt`/`CompletedAt`), SSE broadcast payload shape & ordering, TCS one-shot completion, double-set idempotency, null-progress-message handling, the late outcome and its signal after a timeout, `OutcomeSignal` per status |
+| TaskOutcome | `TaskOutcomeTests.cs` | 25 | The legal status and outcome pairs through `CanTransition`, `waiting_for_user` and its resume, the refused timeout from a waiting task, `lost` from every open state, the pending and running timeout outcomes and the request id release, the outcome a failed task takes from its caller and from a response field, the outcome inside `late_outcome`, the wire names |
+| ParameterBinder | `ParameterBinderTests.cs` | 35 | Required/default/optional, `List<object>`→`int[]`, nullable value types, string→numeric conversion, snake_case binding, `MissingParameterException` & `ParameterTypeException` with `ParameterName`, missing key vs null value |
+| CommandResponse | `CommandResponseTests.cs` | 42 | `Success`/`Error` factory methods, default status values, `task_id` propagation (including null), stable JSON key ordering (`task_id`→`status`→`message`→`data`), complex payload nesting, `IsError` true for every error factory and false for a success or for text that is not a JSON object, `MessageOf` returning the top-level `message` of an error or a success and null for a response without one or for text that is not a JSON object, `WithResolvedFailures` adding the field and the suffix to a success and leaving every other input unchanged, `RolledBackByPolicy` listing each text once and counting them, `ApplyWarningPolicy` turning a success into that error and leaving an error, an empty list, and non-JSON unchanged |
 | WarningCapture | `WarningCaptureTests.cs` | 6 | Nested scopes keeping their own lists, line-break flattening, deleted warnings, resolved errors, policy-rollback failures kept apart, a write without an open scope dropped |
-| PortAllocator | `PortAllocatorTests.cs` | 9 | `GetBasePort` deterministic mapping by Revit version, version-range slots, fallback port chain, runtime `AllocatePort` with preferred-port-held and ephemeral fallback, port exhaustion behavior |
-| CliBridgeConfigAuth | `CliBridgeConfigAuthTests.cs` | 11 | API key validation, Bearer prefix stripping, constant-time comparison, empty/whitespace-key edge cases, `IsEnabled` semantics, `GenerateKey` URL-safe output & 200-iteration uniqueness |
-| PagedResultBuilder | `PagedResultBuilderTests.cs` | 57 | `GetPagingParams` defaults, accepted forms (int, long, whole double, numeric string), and the error for a `limit` outside 1 to the caller's maximum, a negative `offset`, or a value that is not an integer; `PagingParameters` publishing the caller's default, maximum, and byte budget; `Build` slicing with `TotalCount` for a cut page, a partial last page, and an offset past the end, one enumeration of the source, `HasMore` boundary detection (exactly-N and N+1), custom `IEnumerable<T>` sources; `TrimToByteBudget` leaving an under-budget page alone, dropping last rows and setting `HasMore` over budget, keeping the first row when one row is over budget, weighing UTF-8 bytes, weighing exactly the serialized row's bytes for ascii, CJK and accents, and emoji with a lone surrogate, `WithPageNote` on a partial and a full page; `ToEnvelope` writing the six wire fields under the caller's items property, defaulting it to `items`, taking extra caller fields, the parse → build → trim → envelope → success recipe answering snake_case, `PagedResult<T>` serialized directly with snake_case names |
+| PortAllocator | `PortAllocatorTests.cs` | 13 | `GetBasePort` deterministic mapping by Revit version and version-range slots; `AllocatePort` through an injected port probe: the base port when the first candidate is free, the next candidate after a taken one with the probe asked in order, the configured fallback when every slot in the range is taken, and the ephemeral port when the fallback is taken too |
+| CliBridgeConfigAuth | `CliBridgeConfigAuthTests.cs` | 20 | API key validation, Bearer prefix stripping, constant-time comparison, empty/whitespace-key edge cases, `IsEnabled` semantics, `GenerateKey` URL-safe output & 200-iteration uniqueness |
+| PagedResultBuilder | `PagedResultBuilderTests.cs` | 58 | `GetPagingParams` defaults, accepted forms (int, long, whole double, numeric string), and the error for a `limit` outside 1 to the caller's maximum, a negative `offset`, or a value that is not an integer; `PagingParameters` publishing the caller's default, maximum, and byte budget; `Build` slicing with `TotalCount` for a cut page, a partial last page, and an offset past the end, one enumeration of the source, `HasMore` boundary detection (exactly-N and N+1), custom `IEnumerable<T>` sources; `TrimToByteBudget` leaving an under-budget page alone, dropping last rows and setting `HasMore` over budget, keeping the first row when one row is over budget, weighing UTF-8 bytes, weighing exactly the serialized row's bytes for ascii, CJK and accents, and emoji with a lone surrogate, `WithPageNote` on a partial and a full page; `ToEnvelope` writing the six wire fields under the caller's items property, defaulting it to `items`, taking extra caller fields, the parse → build → trim → envelope → success recipe answering snake_case, `PagedResult<T>` serialized directly with snake_case names |
 
 ### Unit tests — DTOs and attributes
 
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
-| SchemaDtoContract | `SchemaDtoContractTests.cs` | 18 | JSON field names & `NullValueHandling.Ignore` for `CommandDef`, `CommandParamSchema`, `CommandSchema`, `CommandCatalog`, `CatalogEntry`, `ServerInfo`, `ServerFeatures`, `QueuedCommand`. Default values, non-null required fields, array-vs-list serialization. |
-| ParamAttribute | `ParamAttributeTests.cs` | 8 | `[Param(Required = true)]` flag, default `Description`/`ShortFlag`/`Default` nullability, exception message format for `MissingParameterException` & `ParameterTypeException` |
-| CliBridgeConfigDefaults | `CliBridgeConfigDefaultsTests.cs` | 33 | Constructor default of every config key (`Enabled`, `Port`, `TimeoutSeconds`, `MaxCommandQueueSize`, `MaxRequestBodySizeBytes`, `MaxPageSizeBytes`, `WarningPolicy`, auth and plugin keys), every property overridable, JSON key names `read_only`, `max_page_size_bytes` and `warning_policy`, the derived `RollbackOnFailures` flag staying out of the serialized JSON, `ValidateSizeLimits` falling back to the default for a file value of 0 or less and keeping a positive value, `ValidateWarningPolicy` keeping `rollback` in any case, keeping `suppress`, resolving a misspelled value to `rollback` and a blank one to the default |
+| SchemaDtoContract | `SchemaDtoContractTests.cs` | 26 | JSON field names & `NullValueHandling.Ignore` for `CommandDef`, `CommandParamSchema`, `CommandSchema`, `CommandCatalog`, `CatalogEntry`, `ServerInfo`, `ServerFeatures`, `QueuedCommand`. Default values, non-null required fields, array-vs-list serialization. |
+| ParamAttribute | `ParamAttributeTests.cs` | 11 | `[Param(Required = true)]` flag, default `Description`/`ShortFlag`/`Default` nullability, exception message format for `MissingParameterException` & `ParameterTypeException` |
+| CliBridgeConfigDefaults | `CliBridgeConfigDefaultsTests.cs` | 37 | Constructor default of every config key (`Enabled`, `Port`, `TimeoutSeconds`, `MaxCommandQueueSize`, `MaxRequestBodySizeBytes`, `MaxPageSizeBytes`, `WarningPolicy`, auth and plugin keys), every property overridable, JSON key names `read_only`, `max_page_size_bytes` and `warning_policy`, the derived `RollbackOnFailures` flag staying out of the serialized JSON, `ValidateSizeLimits` falling back to the default for a file value of 0 or less and keeping a positive value, `ValidateWarningPolicy` keeping `rollback` in any case, keeping `suppress`, resolving a misspelled value to `rollback` and a blank one to the default |
 
 ### Unit tests — observability and runtime state
 
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
-| CliLogger | `CliLoggerTests.cs` | 19 | `[INFO]`/`[WARN]`/`[ERROR]` prefix, structured field rendering (empty/non-empty arrays), daily-rollover file naming, thread-safe concurrent logging, message-without-fields plain rendering, logging resuming after a failed open behind a file another process holds exclusive, the failure count in `/api/metrics` and the trace notice on the first failure only |
-| TaskInfo | `TaskInfoTests.cs` | 9 | `OnSseEvent` broadcast to multiple subscribers, `ClearSseSubscribers` teardown, default property values (`Status` = `Pending`, `Progress` = 0), thread-safe `Status` read/write under concurrent readers & writers, subscriber-exception propagation |
+| CliLogger | `CliLoggerTests.cs` | 20 | `[INFO]`/`[WARN]`/`[ERROR]` prefix, structured field rendering (empty/non-empty arrays), daily-rollover file naming, thread-safe concurrent logging, message-without-fields plain rendering, logging resuming after a failed open behind a file another process holds exclusive, the failure count in `/api/metrics` and the trace notice on the first failure only |
+| TaskInfo | `TaskInfoTests.cs` | 21 | `OnSseEvent` broadcast to multiple subscribers, `ClearSseSubscribers` teardown, default property values (`Status` = `Pending`, `Progress` = 0), thread-safe `Status` read/write under concurrent readers & writers, subscriber-exception propagation |
 | DialogTracker + HostStateTracker | `HostStateTests.cs` | 27 | The event naming a dialog before any window exists, the probe enriching it with handle, text and buttons, excluded windows skipped, an unseen window kept one tick then cleared, an event-only dialog kept twelve ticks, a new window replacing the old one, the destructive caption test, the four composed states with their precedence, a task parked on a person with no dialog reading `waiting_for_user` then `running` when it resumes, `since` moving only on a change, the injected hang threshold, the wire names and the payload keys |
 | HostMonitor | `HostMonitorTests.cs` | 15 | A disabled main window making the topmost window the dialog, an enabled one making no window a dialog, a modal window the probe cannot read still needing a person, progress and the settings window never the dialog, the decision window's exact title excluded and nothing else of the bridge's, a parked task reading `waiting_for_user` without any dialog, pump silence reaching `unresponsive` at the threshold and recovering, no main window being no evidence, silence without a task staying `idle`, the event dialog held until the window appears, the hang threshold read from the setting with its fallback, `since`, a new instance GUID per monitor, `Start`/`Stop` publishing snapshots and ending the thread |
 | Dialog ladder | `DialogLadderTests.cs` | 41 | Button captions, accelerators, command links and numeric codes resolving to result codes; the request validator naming a refused wait, an unknown button and an empty key; the deny list on id and message; rules loaded from a file with unknown buttons dropped and a broken file yielding none; rules found by id and by message fragment; the deny list winning over a rule and a declared answer; a rule answering by id or by text; a destructive rule falling to the hold; a declared answer beating the hold and a destructive one not; the hold using the requested length, the default, or nothing at zero; a nested dialog getting the deny list and the rules only; declared answers mapped from the queued command; the first common caption of a result code, and no caption for a code the table does not name |
-| Decision record, token and journal | `DecisionRecordTests.cs`, `DecisionTokenTests.cs`, `DecisionJournalTests.cs` | 37 | The record in the wire form with every key present and the enumerations as wire names, a copy through JSON, an unknown value failing the read; the token's length, alphabet, hash and constant-time match; the journal appending one line per event with the timestamp shape, reading the events of one decision and the newest across all, skipping torn and blank lines, purging old days and a write behind a held mutex |
-| Decision registry | `DecisionRegistryTests.cs`, `DecisionRegistryServiceTests.cs` | 23 | Raising with a token hash and copied options, the first answer winning and the second answering conflict with the recorded choice, token rejection, counting and burning, a bad choice spending no token, expiry, cancellation, a rule refused a destructive option without a grant and allowed with one, the task grant bound to the task and the fingerprint for its lifetime; the pending decision of a task, the oldest pending, the count, expiry and cancellation, the journal recovery that cancels what a crash left open and nothing else, the wait that wakes on a raise and times out, and the pruning of ended records after a day |
-| Decision HTTP and fingerprint | `DecisionHttpTests.cs` | 29 | The status and error code of every outcome, the public payload keeping every wire field but the token hash and the failure count, the decide body read with the body token winning over the bearer and refused for a blank choice or an unknown key, the raise body validated field by field and an unknown key refused by the serializer; the fingerprint's shape, its change with the title or the path, and the shape the validator accepts |
-| Decision gate | `DecisionGateTests.cs` | 18 | The destructive decision raised with allow once, allow for this task and decline, the task parked before the wait and resumed after, a person's answer applied, decline and expiry with their refusal codes and outcome, a task grant letting the next command through without a decision and covering only its task and document, a lost record, a wait without a fingerprint, the question texts, the grant of each option, the hold options matching the button table and none destructive, the window's words in every language and a headline for every kind, and the pending wait |
+| Decision record, token, journal and journal contention | `DecisionRecordTests.cs`, `DecisionTokenTests.cs`, `DecisionJournalTests.cs`, `DecisionJournalContentionTests.cs` | 50 | The record in the wire form with every key present and the enumerations as wire names, a copy through JSON, an unknown value failing the read; the token's length, alphabet, hash and constant-time match; the journal appending one line per event with the timestamp shape, reading the events of one decision and the newest across all, skipping torn and blank lines, purging old days; the contention tests, which hold the journal's named mutex from the test process: a raise that appends its line before it releases a long poll, and an append behind the held mutex that gives up within half a second and logs the skipped line (from #423) |
+| Decision registry | `DecisionRegistryTests.cs`, `DecisionRegistryServiceTests.cs` | 25 | Raising with a token hash and copied options, the first answer winning and the second answering conflict with the recorded choice, token rejection, counting and burning, a bad choice spending no token, expiry, cancellation, a rule refused a destructive option without a grant and allowed with one, the task grant bound to the task and the fingerprint for its lifetime; the pending decision of a task, the oldest pending, the count, expiry and cancellation, the journal recovery that cancels what a crash left open and nothing else, the wait that wakes on a raise and times out, and the pruning of ended records after a day |
+| Decision HTTP and fingerprint | `DecisionHttpTests.cs` | 32 | The status and error code of every outcome, the public payload keeping every wire field but the token hash and the failure count, the decide body read with the body token winning over the bearer and refused for a blank choice or an unknown key, the raise body validated field by field and an unknown key refused by the serializer; the fingerprint's shape, its change with the title or the path, and the shape the validator accepts |
+| Decision gate | `DecisionGateTests.cs`, `DecisionGateQuestionTests.cs` | 26 | The destructive decision raised with allow once, allow for this task and decline, the task parked before the wait and resumed after, a person's answer applied, decline and expiry with their refusal codes and outcome, a task grant letting the next command through without a decision and covering only its task and document, a lost record, a wait without a fingerprint, the question texts, the grant of each option, the hold options matching the button table and none destructive, the window's words in every language and a headline for every kind, and the pending wait |
 | Decision notifier | `DecisionNotifierTests.cs` | 4 | The hook receiving the record without the token hash on stdin and the id and kind in its environment, a hook that does not finish killed after the timeout, no hook and a blank hook doing nothing, a hook that cannot start logged and never thrown |
 
 ### Integration tests — end-to-end workflows
 
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
-| IntegrationTests | `IntegrationTests.cs` | 14 | Multi-component workflows that mirror production HTTP handler flows: command dispatch (resolve → bind → respond), pagination (parse query → build page → serialize), SSE event stream (Pending → Running → Progress → Completed/Failed), auth gate + dispatch, schema generation + serialization, missing-parameter and wrong-type error paths |
-| ScalabilityIntegrationTests | `IntegrationTests.cs` | 13 | Same workflows exercised against a registry of **150 registered commands** spanning bare, versioned (`@v1`), and domain-prefixed name patterns. Guards against O(n²) regressions in `CommandNameResolver`, schema serialization size growth, catalog-vs-full-schema size ratio, pagination overlap/gap coverage across 6 pages, and auth-gate O(1) behavior. |
+| IntegrationTests | `IntegrationTests.cs` | 15 | Multi-component workflows that mirror production HTTP handler flows: command dispatch (resolve → bind → respond), pagination (parse query → build page → serialize), SSE event stream (Pending → Running → Progress → Completed/Failed), auth gate + dispatch, schema generation + serialization, missing-parameter and wrong-type error paths |
+| ScalabilityIntegrationTests | `IntegrationTests.cs` | 15 | Same workflows exercised against a registry of **150 registered commands** spanning bare, versioned (`@v1`), and domain-prefixed name patterns. Guards against O(n²) regressions in `CommandNameResolver`, schema serialization size growth, catalog-vs-full-schema size ratio, pagination overlap/gap coverage across 6 pages, and auth-gate O(1) behavior. |
 
 ### Test infrastructure
 
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
 | StaticStateTestCollection | `StaticStateTestCollection.cs` | — | xUnit `ICollectionFixture` that serializes tests touching static state (e.g., `CliLogger`'s static log file path). Prevents parallel-execution races without disabling parallelism for the whole suite. |
+| PortBindingGuard | `PortBindingGuardTests.cs` | 1 | Source guard for the test project: no test constructs a `TcpListener` on a port other than 0 or calls `Bind`, so a live bridge or a shared runner holding a port cannot fail the suite. A test that needs a real listener binds port 0 and reads the assigned port. |
 
 ### Architecture tests
 
-`RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil) reads the compiled
+`RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil, 44 tests) reads the compiled
 `RevitCliBridge.dll` as metadata. The assembly is never loaded, so the
 Revit-typed types never enter the test host and the suite runs in CI without
 Revit. The project builds the bridge in `Debug R19` after itself and copies the
@@ -172,8 +175,11 @@ name says exactly what contract was violated.
   only `NotNull` / ordering, not exact values.
 - **No filesystem state**: `CliLoggerTests` write to a unique temp path per test
   method and clean up in a `try/finally`. No test reads from a hardcoded path.
-- **No network**: `PortAllocatorTests` hold ports with `TcpListener` sockets
-  released in `using` blocks; no test calls out to a real HTTP server.
+- **No network**: no test listens on a chosen port. `PortAllocatorTests` inject
+  the port probe into `AllocatePort`, and `PortBindingGuardTests` fails on a
+  `TcpListener` constructed on a port other than 0 or on any `Bind` call in
+  the test sources. A test that needs a real listener binds port 0 and reads
+  the port the OS assigned. No test calls out to a real HTTP server.
 - **No parallel races on static state**: tests touching static fields
   (`CliLogger`'s path) are decorated with `[Collection(StaticState)]` so xUnit
   runs them sequentially.
@@ -190,8 +196,8 @@ name says exactly what contract was violated.
 Tests minimize setup cost:
 
 - No `IClassFixture` for per-class state — each `[Fact]` is self-contained.
-- `using` blocks (not `IDisposable` fixtures) manage port holders and temp
-  files, so teardown cost scales with the test, not the suite.
+- `using` blocks (not `IDisposable` fixtures) manage temp files, so teardown
+  cost scales with the test, not the suite.
 - The only collection-level fixture is `StaticStateTestCollection`, used solely
   to serialize static-state tests, not to share mutable state.
 
@@ -228,7 +234,8 @@ The suite is CI-safe by construction:
   the unit tests with `--no-build`, against the bridge the solution build
   produced.
 - **Deterministic** — no `DateTime.Now` assertions, no `Thread.Sleep` racing.
-- **Fast** — 292 tests in ~700 ms; runs on every PR without gating.
+- **Fast** — 1336 unit tests and 44 architecture tests; runs on every PR
+  without gating.
 - **Independent** — tests can run in any order and in parallel (except the
   `[Collection(StaticState)]` group, which xUnit serializes automatically).
 
@@ -251,9 +258,9 @@ dotnet test bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj \
    that. Linked-source files in the `.csproj` must remain Revit-free.
 4. **Test edge cases** — null input, empty collections, boundary values
    (exactly N, N+1, N-1), type-coercion failures, double-application.
-5. **Document the contract in the assertion comments** — a failing test should
-   explain what production contract was violated, not just what value was
-   expected. See `TaskStateMachineTests.cs` for the commenting style.
+5. **Put the contract in the test name**: the naming convention above is the
+   place a contract lives. A failing test's name says what was violated, and
+   the repository allows no code comments except API comments.
 6. **If the test touches static state**, decorate it with
    `[Collection(StaticState)]` and document why.
 
