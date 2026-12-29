@@ -556,6 +556,30 @@ description: Drive the RevitCliBridge add-in (bridge/) — build, deploy, C# tes
 > with `failed: N`, and a deployed DLL that a foreign running Revit
 > 2019 keeps mapped has to be renamed before the mirror (Launch step
 > 3).
+> Maintained again 2026-12-29 against main `40bff05` (PRs #423 and
+> #427 merged; scoped to http-protocol and the port allocation facts
+> in SKILL.md and the client skill: the `/api/metrics` shape and the
+> ten-port range re-read from source at that head and re-driven live
+> on a disposable Revit 2019.3.1.0 whose deployed DLL SHA256 equaled
+> the 40bff05 build, 13 PortAllocatorTests green; the other nine
+> features were not re-driven in this pass, the 63f9767 entry above
+> stands for them). Live, with measured values: `GET /api/metrics`
+> answered 200 with eight keys in this order, `uptime_seconds,
+> total_commands, total_errors, avg_duration_ms, active_tasks,
+> finalization_failures, log_write_failures, by_command`, both
+> failure counters at 0; the instance registered as
+> `revit-2019-<pid>.json` on port 5011, the base of the 2019 range,
+> with 112 commands, `health` ok and `ping` success. Source-read at
+> main `2dcd7ae`, not driven live: PR #423's journal-after-lock
+> ordering on `Raise`, `Expire` and `CancelForTask` and the 200 ms
+> `MutexWait` (decisions-and-holds.md, whose `Decide` line numbers
+> were refreshed from `:256` to `:264-275` after that PR moved them);
+> PR #427's log retry on a failed write (http-protocol.md) and the
+> `CliLogger.cs` daily-file line, now `:165` (http-protocol.md and
+> sse-and-tasks.md); PR #429's injectable `isPortAvailable` seam and
+> the shifted `PortAllocator.cs` lines (auth-and-config.md). Not yet
+> driven live: PR #434's abandoned-mutex adoption and per-line format
+> buffer, which no feature file describes.
 
 The app under test is the C# add-in in `bridge\`: an HTTP server
 (HttpListener via http.sys, loopback-only) running inside Revit, executing

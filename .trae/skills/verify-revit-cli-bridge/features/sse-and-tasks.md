@@ -611,7 +611,7 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
 - Retention means "poll much later" journeys fail with 404 — that is the
   contract, record it as such.
 - The live log is the daily file `cli_bridge_<yyyy-MM-dd>.log` under
-  `%LOCALAPPDATA%\RevitCliBridge\Logs` (`CliLogger.cs:146`).
+  `%LOCALAPPDATA%\RevitCliBridge\Logs` (`CliLogger.cs:165` at main 2dcd7ae).
   `bridge-log.txt` in this skill is only the evidence copy (live
   2026-12-13: the `request_dedup request_id=maint1-dedup` line sat in
   `cli_bridge_2026-12-13.log`).
