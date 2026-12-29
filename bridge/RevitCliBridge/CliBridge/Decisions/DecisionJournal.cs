@@ -83,6 +83,8 @@ namespace RevitCliBridge.Decisions
         public const int RetentionDays = 30;
         public const int DefaultLimit = 50;
 
+        internal static readonly TimeSpan MutexWait = TimeSpan.FromMilliseconds(200);
+
         private const string MutexName = "Global\\RevitCliBridge.Decisions";
         private const string DayFormat = "yyyy-MM-dd";
 
@@ -107,9 +109,9 @@ namespace RevitCliBridge.Decisions
         /// Appends <paramref name="line"/> to today's file and returns it.
         /// The file is never rewritten: a file that does not end in a line
         /// break gets one first, so a torn line stays alone on its line.
-        /// Returns null when the write failed; the failure is logged as
-        /// <c>decision_journal_write_failed</c> and a wait for the mutex
-        /// longer than five seconds is given up silently.
+        /// Returns null when the mutex could not be taken within
+        /// <see cref="MutexWait"/> or the write failed; either is logged
+        /// as <c>decision_journal_write_failed</c> and the line is skipped.
         /// </summary>
         public DecisionEvent? Append(DecisionEvent line)
         {
@@ -121,10 +123,10 @@ namespace RevitCliBridge.Decisions
                 bool held = false;
                 try
                 {
-                    try { held = mutex.WaitOne(TimeSpan.FromSeconds(5)); }
+                    try { held = mutex.WaitOne(MutexWait); }
                     catch (AbandonedMutexException) { held = true; }
                     if (!held)
-                        return null;
+                        throw new TimeoutException("The journal mutex stayed held for " + MutexWait.TotalMilliseconds + " ms.");
 
                     using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
                         FileShare.ReadWrite | FileShare.Delete);
