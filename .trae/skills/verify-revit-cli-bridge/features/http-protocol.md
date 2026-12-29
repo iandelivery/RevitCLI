@@ -166,9 +166,14 @@
   under `total_commands` AND `total_errors` (plus
   `by_command.<name>.errors`) since PR #290 (live 2026-12-22:
   `offset_viewport` showed count 4 / errors 3 — refusals count; the
-  snapshot also carries `finalization_failures`). A page
-  whose rows weigh more than `max_page_size_bytes` (4 MiB) is cut and
-  answers `has_more:true` (auth-and-config.md).
+  snapshot also carries `finalization_failures` and, since PR #427,
+  `log_write_failures`, live 2026-12-29). A failed open, write or flush
+  of the daily log drops the writer, counts the line in
+  `log_write_failures` and opens the file again on the next call; the
+  first failure after a written line also goes to `Trace` (PR #427,
+  `CliLogger.cs:105-112`, source-read at main 2dcd7ae, not driven
+  live). A page whose rows weigh more than `max_page_size_bytes`
+  (4 MiB) is cut and answers `has_more:true` (auth-and-config.md).
 - Rollback outcome (PR #299) — under `warning_policy: "rollback"` a
   write Revit warned about answers `status:"error"` with
   `Rolled back by warning_policy=rollback: N warning(s): <texts>` and
@@ -192,8 +197,11 @@
 - Read-only shapes — `/api/status`
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,
-  avg_duration_ms,active_tasks,by_command{<name>:{count,errors,
-  avg_duration_ms}}}`, `/api/documents`
+  avg_duration_ms,active_tasks,finalization_failures,
+  log_write_failures,by_command{<name>:{count,errors,
+  avg_duration_ms}}}` (live 2026-12-29 on a disposable Revit 2019 at
+  main 40bff05: eight keys in that order, both failure counters at 0),
+  `/api/documents`
   `{documents[{title,path,is_active}],active_path}` (live 2026-12-20:
   200, one `is_active:true` row, `active_path` set), `/api/llms.txt`
   plain text (Bearer, like every non-probe route; live 2026-12-20: 200
@@ -392,7 +400,8 @@ $A = @("-H","Authorization: Bearer $key")
 - `X-Request-Id` is echoed on every response (from header or minted) —
   useful to correlate client transcripts with the daily bridge log
   `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_<yyyy-MM-dd>.log`
-  (`CliLogger.cs:146`; `bridge-log.txt` is only the evidence copy name,
+  (`CliLogger.cs:165` at main 2dcd7ae; `bridge-log.txt` is only the
+  evidence copy name,
   live 2026-12-13).
 - The listener binds BOTH `localhost` and `127.0.0.1` prefixes; either
   spelling works.

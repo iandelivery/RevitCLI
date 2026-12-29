@@ -116,11 +116,14 @@
   the listener port when `auto_port` is false or the version is unknown,
   and the fallback when all ten range ports are busy, and if that port
   is busy too the listener binds a random EPHEMERAL port
-  (`PortAllocator.cs:58-66`) — the final tier of the chain. The deployed
+  (`PortAllocator.cs:60-68`) — the final tier of the chain. The deployed
   base port is `5000+(year-2018)*10+1`
   (`bridge\RevitCliBridge\CliBridge\Hosting\CliBridgeStateManager.cs:179-181`,
   formula at `PortAllocator.cs:25-28`, range scan
-  `PortAllocator.cs:37-56`). The config HOT-RELOADS: a FileSystemWatcher
+  `PortAllocator.cs:38-58` at main 2dcd7ae; since PR #429 the scan
+  probes through an injectable `isPortAvailable` that defaults to the
+  loopback bind, source-read, not driven live). The config
+  HOT-RELOADS: a FileSystemWatcher
   detector with a 250 ms trailing debounce
   (`ConfigReloadCoordinator.cs:85-89`, the default at `:21`;
   `config_watch_started detector=fsw

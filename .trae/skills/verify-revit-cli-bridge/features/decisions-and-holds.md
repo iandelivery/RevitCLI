@@ -185,12 +185,23 @@
   `decide <expired id> allow_once` printed `"error_code":
   "decision_expired","outcome":"expired"`, exit 1, same hint. The
   read-back task is `GET /api/task/{id}` (exit 0 by HTTP status).
-  Registry order, source-read at main b1e0496 (PR #411): `Decide`
-  folds the answer under the registry lock (`DecisionRegistry.cs:256`,
-  `Fold` `:275`) and appends the journal line only AFTER the lock is
-  released (`:463-466`), so two racing answers journal in the order
-  they were folded, never interleaved; the lock timing is not
-  observable from a drive.
+  Registry order, source-read at main 2dcd7ae (PR #411, line
+  numbers refreshed after PR #423 moved `Decide`): `Decide`
+  folds the answer under the registry lock
+  (`DecisionRegistry.cs:264-275`, the fold call at `:271`, `Fold`
+  `:283-347`) and appends the journal line only AFTER the lock is
+  released (`:273`, the append at `:471-472`), so two racing answers
+  journal in the order they were
+  folded, never interleaved; the lock timing is not observable from a
+  drive. PR #423 (source-read at the same head, not driven live):
+  `Raise` builds its `raised` line under the lock, appends it, and only
+  then releases the long poll (`:132-139`), and `Expire` and
+  `CancelForTask` collect their lines under the lock and append them
+  after it (`:368-382`, `:390-404`). `DecisionJournal.Append` waits at
+  most 200 ms for the named mutex (`MutexWait`, `DecisionJournal.cs:86`,
+  `WaitOne` at `:126`); a line it cannot write in time throws at
+  `:128-129`, is logged as `decision_journal_write_failed` (`:148-149`)
+  and returns null, so it never blocks a reader.
 - Dialog holds — a Revit dialog raised inside a command goes through
   the ladder (`DialogLadder.Resolve`): the deny list first
   (`DialogDenyList`: DataFile/Data_File/Save/Discard/Overwrite —
