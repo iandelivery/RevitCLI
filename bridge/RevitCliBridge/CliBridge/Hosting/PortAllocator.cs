@@ -33,15 +33,17 @@ namespace RevitCliBridge.Hosting
         /// </summary>
         /// <param name="revitVersion">Revit version year (e.g. 2022)</param>
         /// <param name="fallbackPort">Port to use if auto-allocation fails (from config)</param>
+        /// <param name="isPortAvailable">Reports whether a candidate port can be bound. Defaults to a loopback bind attempt; tests inject their own.</param>
         /// <returns>An available port number</returns>
-        public static int AllocatePort(int revitVersion, int fallbackPort)
+        public static int AllocatePort(int revitVersion, int fallbackPort, Func<int, bool>? isPortAvailable = null)
         {
+            isPortAvailable ??= IsPortAvailable;
             int basePort = GetBasePort(revitVersion);
 
             for (int offset = 0; offset < PortRangeSize; offset++)
             {
                 int candidatePort = basePort + offset;
-                if (IsPortAvailable(candidatePort))
+                if (isPortAvailable(candidatePort))
                 {
                     CliLogger.Info($"Auto-allocated port {candidatePort} for Revit {revitVersion}");
                     return candidatePort;
@@ -49,7 +51,7 @@ namespace RevitCliBridge.Hosting
                 CliLogger.Info($"Port {candidatePort} is in use, trying next...");
             }
 
-            if (IsPortAvailable(fallbackPort))
+            if (isPortAvailable(fallbackPort))
             {
                 CliLogger.Info($"Version range exhausted, using configured port {fallbackPort}");
                 return fallbackPort;
