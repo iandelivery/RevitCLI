@@ -386,6 +386,10 @@ directory. Each line is grep-filterable:
 - **Levels**: `Info`, `Warn`, `Error` — each accepts `params (string, object)[]`
   fields rendered as `key=value` pairs.
 - **Daily rotation**: file name includes `yyyy-MM-dd`; new day → new file.
+- **Write failures**: a failed open, write or flush drops the writer and
+  counts the lost line in `MetricsCollector.log_write_failures`; the next
+  line opens the file again. The first failure after a written line goes
+  to `System.Diagnostics.Trace`.
 
 ### MetricsCollector
 
@@ -397,6 +401,8 @@ under concurrent Revit-event execution:
 - per-command `CommandStats { Count, Errors, TotalDurationMs }` keyed by bare
   command name (so `create_wall@v1` and `create_wall@v2` aggregate together)
 - `active_tasks` snapshot from `TaskRegistry`
+- `finalization_failures` and `log_write_failures`: responses the finalizer
+  could not stamp and log lines the file logger could not write
 
 `GetSnapshot()` returns a JSON-serializable DTO; see
 [api-reference.md](api-reference.md#metrics-response--get-apimetrics) for the

@@ -80,6 +80,17 @@ releases before v1.12.0 live on the
 - The client gains `revit-cli failures` with the same filters and a
   `--json` flag.
 
+### Logging
+
+- **The bridge log no longer goes silent for the rest of the session
+  after one failed write.** When the day rolled over and another program
+  held the new log file without sharing write access, the open failed,
+  left a disposed writer in place, and every later line was dropped. A
+  failed open, write or flush now drops the writer, so the next line
+  opens the file again. `GET /api/metrics` counts each lost line in
+  `log_write_failures`, and the first failure after a written line also
+  goes to `System.Diagnostics.Trace`.
+
 ### Task truth and the operation ledger
 
 - **Every task carries an `outcome`** — `applied`, `rolled_back`,
