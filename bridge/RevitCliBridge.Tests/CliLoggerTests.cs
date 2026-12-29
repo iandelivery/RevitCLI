@@ -1,8 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RevitCliBridge.Hosting;
 using Xunit;
 
 namespace RevitCliBridge.Tests
@@ -12,7 +17,10 @@ namespace RevitCliBridge.Tests
     /// buffered file logger. CliLogger was previously untested despite being
     /// the bridge's sole observability surface; these tests cover log line
     /// formatting, structured field rendering, daily rollover, Shutdown
-    /// flushing, and the LogDirectory path contract.
+    /// flushing, the LogDirectory path contract, and recovery from a log
+    /// file another process holds exclusive. A directory switch stands in
+    /// for the day rolling over, the one path that drops a live writer and
+    /// then opens the file.
     ///
     /// Tests use reflection to redirect <c>_logDirectory</c> to a unique
     /// temp folder per test so the real LocalAppData log file is never
@@ -61,6 +69,10 @@ namespace RevitCliBridge.Tests
             Path.Combine(
                 (string)LogDirectoryField.GetValue(null)!,
                 $"cli_bridge_{DateTime.Now:yyyy-MM-dd}.log");
+
+        private static long LogWriteFailures() =>
+            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))
+                ["log_write_failures"]!.Value<long>();
 
         [Fact]
         public void LogDirectory_ReturnsConfiguredPathAfterInjection()
@@ -247,6 +259,68 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Log_AfterRolloverOpenFails_ResumesOnceTheLockIsReleased()
+        {
+            MetricsCollector.Reset();
+            var nextDir = Path.Combine(_tempDir, "next");
+            Directory.CreateDirectory(nextDir);
+            CliLogger.Info("written through the first writer");
+
+            LogDirectoryField.SetValue(null, nextDir);
+            using (var holder = new FileStream(TodayLogFile(), FileMode.CreateNew,
+                FileAccess.ReadWrite, FileShare.None))
+            {
+                CliLogger.Info("locked line one");
+                CliLogger.Info("locked line two");
+            }
+
+            CliLogger.Info("line after release");
+            CliLogger.Shutdown();
+
+            var content = File.ReadAllText(TodayLogFile());
+            Assert.Contains("[INFO] line after release", content);
+            Assert.Equal(2, LogWriteFailures());
+        }
+
+        [Fact]
+        public void Log_ConsecutiveWriteFailures_ReportsOnlyTheFirstUntilAWriteSucceeds()
+        {
+            MetricsCollector.Reset();
+            var listener = new CapturingListener();
+            Trace.Listeners.Add(listener);
+            try
+            {
+                CliLogger.Info("healthy line");
+                CliLogger.Shutdown();
+
+                using (var holder = new FileStream(TodayLogFile(), FileMode.Open,
+                    FileAccess.ReadWrite, FileShare.None))
+                {
+                    CliLogger.Info("locked line one");
+                    CliLogger.Info("locked line two");
+                }
+
+                CliLogger.Info("line after release");
+                CliLogger.Shutdown();
+
+                using (var holder = new FileStream(TodayLogFile(), FileMode.Open,
+                    FileAccess.ReadWrite, FileShare.None))
+                {
+                    CliLogger.Info("locked line three");
+                    CliLogger.Info("locked line four");
+                }
+                CliLogger.Shutdown();
+
+                Assert.Equal(2, listener.Lines.Count(l => l.Contains("log_write_failed")));
+                Assert.Equal(4, LogWriteFailures());
+            }
+            finally
+            {
+                Trace.Listeners.Remove(listener);
+            }
+        }
+
+        [Fact]
         public void LogLine_PrefixedWithTimestampAndLevel()
         {
             CliLogger.Info("timestamped");
@@ -277,6 +351,15 @@ namespace RevitCliBridge.Tests
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "RevitCliBridge", "Logs");
             Assert.NotEqual(productionPath, CliLogger.LogDirectory);
+        }
+
+        private sealed class CapturingListener : TraceListener
+        {
+            public readonly List<string> Lines = new List<string>();
+
+            public override void Write(string? message) { }
+
+            public override void WriteLine(string? message) => Lines.Add(message ?? string.Empty);
         }
     }
 }
