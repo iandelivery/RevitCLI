@@ -1,4 +1,8 @@
+using System.Collections.Generic;
 using System.Linq;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using RevitCliBridge.Tasks;
 using Xunit;
 
@@ -79,5 +83,52 @@ namespace RevitCliBridge.Tests
 
             Assert.Contains("\"receipt\":{\"commit_status\":\"committed\",\"transaction_name\":\"Create Wall\",\"dry_run\":false,\"document_title\":\"rac\",\"created\":[12345]", json);
         }
+
+        [Fact]
+        public void RecordChange_HundredThousandIds_CountsEveryId_AndKeepsTheFirstTwoHundred()
+        {
+            var scope = WriteReceiptCapture.Open();
+            WriteReceiptCapture.RecordChange(HundredThousandIds(), new long[0], new long[0]);
+
+            string json = JsonConvert.SerializeObject(scope.Receipt);
+            var wire = JObject.Parse(json);
+
+            int bytes = Encoding.UTF8.GetByteCount(json);
+            Assert.True(bytes < 65_536, $"the receipt is {bytes} bytes");
+            Assert.Equal((long?)100_000, (long?)wire["created_count"]);
+            Assert.Equal(200, ((JArray)wire["created"]!).Count);
+            Assert.Equal(HundredThousandIds().Take(200), scope.Receipt.Created);
+            Assert.False(scope.Receipt.IsEmpty);
+            WriteReceiptCapture.Restore(null);
+        }
+
+        [Fact]
+        public void Receipt_WithoutAChange_SerializesZeroCounts_AndIsEmpty()
+        {
+            var scope = WriteReceiptCapture.Open();
+
+            string json = JsonConvert.SerializeObject(scope.Receipt);
+
+            Assert.Contains("\"created\":[],\"deleted\":[],\"modified\":[],\"created_count\":0,\"deleted_count\":0,\"modified_count\":0", json);
+            Assert.True(scope.Receipt.IsEmpty);
+            WriteReceiptCapture.Restore(null);
+        }
+
+        [Fact]
+        public void RecordCommit_RolledBack_ClearsTheCountsOfACappedReceipt()
+        {
+            var scope = WriteReceiptCapture.Open();
+            WriteReceiptCapture.RecordChange(HundredThousandIds(), Enumerable.Range(1, 300).Select(i => (long)i), new[] { 7L });
+
+            WriteReceiptCapture.RecordCommit("Create Wall", false, WriteReceipt.RolledBack, "rac", null);
+
+            Assert.Contains("\"created_count\":0,\"deleted_count\":0,\"modified_count\":0", JsonConvert.SerializeObject(scope.Receipt));
+            Assert.Empty(scope.Receipt.Created);
+            Assert.True(scope.Receipt.IsEmpty);
+            WriteReceiptCapture.Restore(null);
+        }
+
+        private static IEnumerable<long> HundredThousandIds() =>
+            Enumerable.Range(1, 100_000).Select(i => (long)i);
     }
 }

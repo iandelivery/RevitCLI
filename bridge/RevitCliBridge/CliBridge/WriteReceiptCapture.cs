@@ -13,9 +13,10 @@ namespace RevitCliBridge
         /// <summary>
         /// One command's receipt in the making. Ids accumulate across the
         /// command's transactions. The commit fields describe the last
-        /// commit, and a rolled back commit clears the ids, because a
-        /// rollback also raises DocumentChanged for the reverted elements
-        /// and a receipt must never claim a change that did not stick.
+        /// commit, and a rolled back commit clears the ids and the counts,
+        /// because a rollback also raises DocumentChanged for the reverted
+        /// elements and a receipt must never claim a change that did not
+        /// stick.
         /// </summary>
         public sealed class Scope
         {
@@ -26,10 +27,14 @@ namespace RevitCliBridge
                 string? documentTitle, string? documentPath)
             {
                 AnyCommit = true;
-                if (status == WriteReceipt.RolledBack)                {
+                if (status == WriteReceipt.RolledBack)
+                {
                     Receipt.Created.Clear();
                     Receipt.Deleted.Clear();
                     Receipt.Modified.Clear();
+                    Receipt.CreatedCount = 0;
+                    Receipt.DeletedCount = 0;
+                    Receipt.ModifiedCount = 0;
                 }
                 Receipt.TransactionName = transactionName;
                 Receipt.DryRun = dryRun;
@@ -49,15 +54,33 @@ namespace RevitCliBridge
 
         /// <summary>
         /// Adds the ids of one DocumentChanged event to the open scope.
+        /// Every id counts, and each list keeps ids only up to
+        /// <see cref="WriteReceipt.MaxIdsPerList"/>.
         /// </summary>
         public static void RecordChange(IEnumerable<long> added, IEnumerable<long> deleted,
             IEnumerable<long> modified)
         {
             var receipt = _current?.Receipt;
             if (receipt is null) return;
-            receipt.Created.AddRange(added);
-            receipt.Deleted.AddRange(deleted);
-            receipt.Modified.AddRange(modified);
+            receipt.CreatedCount += AppendCapped(receipt.Created, added);
+            receipt.DeletedCount += AppendCapped(receipt.Deleted, deleted);
+            receipt.ModifiedCount += AppendCapped(receipt.Modified, modified);
+        }
+
+        /// <summary>
+        /// Appends to <paramref name="ids"/> while the list is under
+        /// <see cref="WriteReceipt.MaxIdsPerList"/> and returns how many ids
+        /// arrived.
+        /// </summary>
+        private static int AppendCapped(List<long> ids, IEnumerable<long> incoming)
+        {
+            int arrived = 0;
+            foreach (var id in incoming)
+            {
+                arrived++;
+                if (ids.Count < WriteReceipt.MaxIdsPerList) ids.Add(id);
+            }
+            return arrived;
         }
 
         /// <summary>
