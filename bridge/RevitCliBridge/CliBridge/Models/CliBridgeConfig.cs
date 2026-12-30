@@ -323,7 +323,7 @@ namespace RevitCliBridge.Models
                     ? LoadFromFile(configPath, null)
                     : new CliBridgeConfig();
                 EnsureApiKey(config, configPath);
-                var snapshot = new ConfigSnapshot(config);
+                var snapshot = new ConfigSnapshot(config, fileConfig: config.Clone());
                 Store.Publish(snapshot);
                 return snapshot;
             }
@@ -541,9 +541,10 @@ namespace RevitCliBridge.Models
         }
 
         /// <summary>
-        /// Drops a runtime override so the next file reload (or an edit made
-        /// through the settings window) governs the key again. The values
-        /// stay as they are until that reload publishes.
+        /// Drops an instance value so the file governs the key again: the
+        /// key's value returns to the file's value in the same publication,
+        /// and the next file reload (or an edit made through the settings
+        /// window) governs it from there.
         /// </summary>
         public static void ClearRuntimeOverride(string key)
         {
@@ -552,30 +553,38 @@ namespace RevitCliBridge.Models
         }
 
         /// <summary>
-        /// Enable or disable raw execution at runtime without restarting the bridge.
-        /// Publishes a copy of the current snapshot with the key marked as a
-        /// runtime override; the next file reload keeps the override until the
-        /// file itself changes this key.
+        /// Sets an instance-level key for this running Revit instance.
+        /// Publishes a copy of the current snapshot with the key marked as
+        /// an instance value; the next file reload keeps it on top of the
+        /// file, nothing is written to the file, and it is gone when Revit
+        /// exits. Throws <see cref="ArgumentException"/> naming the key when
+        /// the row is <see cref="SettingLevel.Plugin"/>.
         /// </summary>
-        public static void SetAllowRawExecution(bool enabled)
+        public static void SetInstanceValue(SettingDefinition definition, string value)
         {
+            if (definition.Level != SettingLevel.Instance)
+                throw new ArgumentException($"Setting '{definition.Key}' is a plugin-level setting and cannot be set per instance.", definition.Key);
             _ = Config;
-            Store.Apply(previous => previous.WithRuntimeOverride(AllowRawExecutionKey,
-                config => config.AllowRawExecution = enabled));
+            Store.Apply(previous => previous.WithRuntimeOverride(definition.Key, config => definition.Write(config, value)));
         }
 
         /// <summary>
-        /// Turn the read-only lock on or off at runtime without restarting the bridge.
-        /// Publishes a copy of the current snapshot with the key marked as a
-        /// runtime override; the next file reload keeps the override until the
-        /// file itself changes this key.
+        /// Turn raw execution on or off for this Revit instance without
+        /// restarting the bridge. The value is an instance value: the next
+        /// file reload keeps it on top of the file until Revit exits, and
+        /// nothing is written to the file.
         /// </summary>
-        public static void SetReadOnly(bool enabled)
-        {
-            _ = Config;
-            Store.Apply(previous => previous.WithRuntimeOverride(ReadOnlyKey,
-                config => config.ReadOnly = enabled));
-        }
+        public static void SetAllowRawExecution(bool enabled) =>
+            SetInstanceValue(Settings.AllowRawExecution, enabled ? "true" : "false");
+
+        /// <summary>
+        /// Turn the read-only lock on or off for this Revit instance without
+        /// restarting the bridge. The value is an instance value: the next
+        /// file reload keeps it on top of the file until Revit exits, and
+        /// nothing is written to the file.
+        /// </summary>
+        public static void SetReadOnly(bool enabled) =>
+            SetInstanceValue(Settings.ReadOnly, enabled ? "true" : "false");
 
         /// <summary>
         /// Returns true if API key authentication is active (api_key is set).

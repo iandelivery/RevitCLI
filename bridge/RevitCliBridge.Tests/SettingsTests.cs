@@ -65,11 +65,25 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void OnlyTheTwoToggleKeys_CanBeOverriddenAtRuntime()
+        public void InstanceLevel_IsEveryKeyExceptTheTwoInstallationKeys()
         {
             Assert.Equal(
-                new[] { "allow_raw_execution", "read_only" },
-                Settings.All.Where(setting => setting.CanBeOverriddenAtRuntime).Select(setting => setting.Key).OrderBy(key => key).ToList());
+                new[]
+                {
+                    "allow_raw_execution", "auto_port", "decision_ttl_seconds", "default_timeout_seconds",
+                    "dialog_wait_seconds", "hang_threshold_seconds", "max_command_queue_size", "max_page_size_bytes",
+                    "max_request_body_size_bytes", "notify_command", "port", "read_only", "require_expected_document",
+                    "task_retention_seconds", "warning_policy"
+                },
+                Settings.All.Where(setting => setting.Level == SettingLevel.Instance).Select(setting => setting.Key).OrderBy(key => key).ToList());
+        }
+
+        [Fact]
+        public void PluginLevel_IsTheTwoInstallationKeys()
+        {
+            Assert.Equal(
+                new[] { "allow_unsigned_plugins", "trusted_publishers" },
+                Settings.All.Where(setting => setting.Level == SettingLevel.Plugin).Select(setting => setting.Key).OrderBy(key => key).ToList());
         }
 
         [Fact]
@@ -103,17 +117,29 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void WithoutRuntimeOverride_DropsOnlyThatKey_AndKeepsTheValues()
+        public void WithoutRuntimeOverride_ReturnsTheKeyToTheFileValue_KeepsTheRest_AndReturnsTheSameSnapshotWhenTheKeyWasNotOverridden()
         {
+            var fileConfig = new CliBridgeConfig { ReadOnly = false, AllowRawExecution = false };
             var config = new CliBridgeConfig { ReadOnly = true, AllowRawExecution = false };
-            var snapshot = new ConfigSnapshot(config, 3, new[] { "read_only", "allow_raw_execution" });
+            var snapshot = new ConfigSnapshot(config, 3, new[] { "read_only", "allow_raw_execution" }, fileConfig);
 
             var next = snapshot.WithoutRuntimeOverride("read_only");
 
+            Assert.False(next.Config.ReadOnly);
+            Assert.False(next.Config.AllowRawExecution);
             Assert.Equal(new[] { "allow_raw_execution" }, next.RuntimeOverrides);
             Assert.Equal(3, next.Generation);
-            Assert.True(next.Config.ReadOnly);
+            Assert.Same(fileConfig, next.FileConfig);
             Assert.Same(snapshot, snapshot.WithoutRuntimeOverride("port"));
+
+            var withoutFile = new ConfigSnapshot(new CliBridgeConfig { ReadOnly = true }, 1, new[] { "read_only" });
+            Assert.True(withoutFile.WithoutRuntimeOverride("read_only").Config.ReadOnly);
+        }
+
+        [Fact]
+        public void SetInstanceValue_RefusesAPluginLevelKey()
+        {
+            Assert.Throws<ArgumentException>(() => CliBridgeConfigLoader.SetInstanceValue(Settings.Find("allow_unsigned_plugins")!, "true"));
         }
     }
 

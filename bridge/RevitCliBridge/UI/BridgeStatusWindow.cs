@@ -420,7 +420,7 @@ namespace RevitCliBridge
 
             try
             {
-                if (definition.CanBeOverriddenAtRuntime)
+                if (definition.Level == SettingLevel.Instance)
                     CliBridgeConfigLoader.ClearRuntimeOverride(definition.Key);
                 CliBridgeConfigLoader.WriteSettings(CliBridgeConfigLoader.ResolveConfigPath(),
                     new Dictionary<string, JToken?> { [definition.Key] = Token(definition, text) });

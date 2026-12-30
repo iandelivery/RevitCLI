@@ -19,8 +19,8 @@ namespace RevitCliBridge.Models
 
         /// <summary>
         /// The values the file carried for this generation, before runtime
-        /// overrides and restart-only keys were applied. Null for a
-        /// snapshot that did not come from a reload.
+        /// overrides and restart-only keys were applied. Null for a snapshot
+        /// built without one.
         /// </summary>
         public CliBridgeConfig? FileConfig { get; }
 
@@ -30,7 +30,10 @@ namespace RevitCliBridge.Models
         /// <summary>FNV-1a hash over every mapped value of <see cref="Config"/>.</summary>
         public long Checksum { get; }
 
-        /// <summary>Keys whose values were set at runtime and differ from the file.</summary>
+        /// <summary>
+        /// The keys this Revit instance set at runtime. A reload keeps their
+        /// values on top of the file's until Revit exits.
+        /// </summary>
         public IReadOnlyList<string> RuntimeOverrides { get; }
 
         public ConfigSnapshot(CliBridgeConfig config, int generation = 0, IReadOnlyList<string>? runtimeOverrides = null,
@@ -66,13 +69,22 @@ namespace RevitCliBridge.Models
         /// <summary>
         /// The same values without <paramref name="key"/> in the runtime
         /// overrides; the snapshot itself when the key was not overridden.
+        /// When the file's values are known and the key has a row, the key
+        /// returns to the file's value in this snapshot; otherwise the
+        /// value stays as it is.
         /// </summary>
         public ConfigSnapshot WithoutRuntimeOverride(string key)
         {
             if (!RuntimeOverrides.Contains(key))
                 return this;
             var overrides = RuntimeOverrides.Where(item => item != key).ToList();
-            return new ConfigSnapshot(Config, Generation, overrides, FileConfig);
+            var fileConfig = FileConfig;
+            var definition = fileConfig is null ? null : Settings.Find(key);
+            if (definition is null || fileConfig is null)
+                return new ConfigSnapshot(Config, Generation, overrides, fileConfig);
+            var config = Config.Clone();
+            definition.Write(config, definition.Read(fileConfig));
+            return new ConfigSnapshot(config, Generation, overrides, fileConfig);
         }
 
         public static long ComputeChecksum(CliBridgeConfig config)

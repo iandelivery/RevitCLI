@@ -236,8 +236,9 @@ namespace RevitCliBridge.Hosting
 
         /// <summary>
         /// Builds the next snapshot. The four restart-only keys keep the
-        /// values Revit started with, and every runtime override stays on
-        /// top of the file until Revit exits; a file change never clears one.
+        /// values Revit started with, and every instance value set at
+        /// runtime stays on top of the file until Revit exits; a file
+        /// change never clears one.
         /// </summary>
         private static ConfigSnapshot? Merge(ConfigSnapshot previous, CliBridgeConfig candidate, int generation,
             CliBridgeConfig fileValues)
@@ -252,10 +253,10 @@ namespace RevitCliBridge.Hosting
 
             foreach (var key in previous.RuntimeOverrides)
             {
-                var value = ReadOverride(previous.Config, key);
-                if (value is null)
+                var definition = Settings.Find(key);
+                if (definition is null || definition.Level != SettingLevel.Instance)
                     continue;
-                WriteOverride(candidate, key, value.Value);
+                definition.Write(candidate, definition.Read(previous.Config));
             }
             return new ConfigSnapshot(candidate, generation, previous.RuntimeOverrides, fileValues);
         }
@@ -268,25 +269,6 @@ namespace RevitCliBridge.Hosting
                 return;
             CliLogger.Info("config_key_deferred", ("key", key), ("reason", "restart_required"));
             write(candidate, value);
-        }
-
-        private static bool? ReadOverride(CliBridgeConfig config, string key)
-        {
-            switch (key)
-            {
-                case CliBridgeConfigLoader.ReadOnlyKey: return config.ReadOnly;
-                case CliBridgeConfigLoader.AllowRawExecutionKey: return config.AllowRawExecution;
-                default: return null;
-            }
-        }
-
-        private static void WriteOverride(CliBridgeConfig config, string key, bool value)
-        {
-            switch (key)
-            {
-                case CliBridgeConfigLoader.ReadOnlyKey: config.ReadOnly = value; break;
-                case CliBridgeConfigLoader.AllowRawExecutionKey: config.AllowRawExecution = value; break;
-            }
         }
 
         private static string DescribeOverrides(ConfigSnapshot snapshot) =>
