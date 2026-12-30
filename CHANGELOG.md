@@ -110,7 +110,8 @@ releases before v1.12.0 live on the
   takes and adopts one a process abandoned, so a line logged behind a
   held mutex lands after the release instead of being dropped. A line
   that does not fit the queue is dropped and counted in
-  `log_write_failures`. On open, a file that does not end in a line
+  `log_write_failures`, and the first line written after a loss states
+  how many were lost, so a gap in a day file explains itself. On open, a file that does not end in a line
   break gets one first, so a line torn by a crash stays alone on its
   line, the file carries no byte order mark, and the day files older
   than 30 days are deleted. A bridge that ends loses at most the lines

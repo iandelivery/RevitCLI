@@ -437,10 +437,32 @@ namespace RevitCliBridge.Tests
             CliLogger.Shutdown();
 
             var lines = SharedLines();
-            int dropped = total - lines.Length;
+            var summary = Assert.Single(lines, l => l.Contains("[WARN] log_lines_dropped count="));
+            int dropped = int.Parse(summary.Substring(summary.IndexOf("count=", StringComparison.Ordinal) + "count=".Length));
             Assert.InRange(dropped, 1, extra);
             Assert.Equal(dropped, LogWriteFailures());
+            Assert.Equal(total - dropped + 1, lines.Length);
             Assert.Contains(lines, l => l.Contains("[INFO] queued line 0"));
+        }
+
+        [Fact]
+        public void Shutdown_FromTwoThreadsBehindAHeldMutex_BothReturnAfterTheRelease()
+        {
+            CliLogger.Info("queued before two shutdowns");
+            using (var mutex = new Mutex(false, FileMutexName))
+            {
+                Assert.True(mutex.WaitOne(TimeSpan.FromSeconds(5)));
+                var first = new Thread(CliLogger.Shutdown);
+                var second = new Thread(CliLogger.Shutdown);
+                first.Start();
+                second.Start();
+                Thread.Sleep(100);
+                mutex.ReleaseMutex();
+                Assert.True(first.Join(Settle) && second.Join(Settle),
+                    "a Shutdown call did not return after the mutex was released");
+            }
+
+            Assert.Contains("[INFO] queued before two shutdowns", File.ReadAllText(TodayLogFile()));
         }
 
         [Fact]

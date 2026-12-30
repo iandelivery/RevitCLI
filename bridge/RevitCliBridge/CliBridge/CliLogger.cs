@@ -33,11 +33,13 @@ namespace RevitCliBridge
     /// line in <c>MetricsCollector.log_write_failures</c>. The next line
     /// opens the file again. The first failure after a written line also
     /// goes to <see cref="System.Diagnostics.Trace"/>, because the log
-    /// file itself is the path that failed. On open, a file that does not
-    /// end in a line break gets one first, so a line torn by a crash stays
+    /// file itself is the path that failed, and the first line written
+    /// after a loss states how many were lost, so a gap in the day file
+    /// explains itself. On open, a file that does not end in a line break
+    /// gets one first, so a line torn by a crash or a failed write stays
     /// alone on its line, and the day files older than 30 days are purged.
-    /// <see cref="Shutdown"/> waits until every queued line is written and
-    /// closes the file.
+    /// <see cref="Shutdown"/> waits up to 2 s for every queued line to be
+    /// written and the file closed.
     /// </summary>
     public static class CliLogger
     {
@@ -58,14 +60,25 @@ namespace RevitCliBridge
         private static Mutex? _fileMutex;
         private static string? _fileMutexName;
         private static int _consecutiveFailures;
+        private static int _lostSinceLastWritten;
         private static Thread? _writerThread;
-        private static ManualResetEventSlim? _drained;
+
+        private sealed class DrainRequest
+        {
+            public volatile bool Done;
+        }
 
         private readonly struct Entry
         {
-            public Entry(string? line) => Line = line;
+            public Entry(string? line, DrainRequest? drain = null)
+            {
+                Line = line;
+                Drain = drain;
+            }
 
             public string? Line { get; }
+
+            public DrainRequest? Drain { get; }
         }
 
         /// <summary>
@@ -133,51 +146,75 @@ namespace RevitCliBridge
                 var entry = _entries.Take();
                 if (entry.Line is null)
                 {
-                    CloseWriter();
-                    Interlocked.Exchange(ref _drained, null)?.Set();
+                    UnderFileMutex(CloseWriter);
+                    entry.Drain!.Done = true;
                     continue;
                 }
-                Write(entry.Line);
+                if (!Write(entry.Line)) continue;
+                int lost = Interlocked.Exchange(ref _lostSinceLastWritten, 0);
+                if (lost > 0)
+                    Write(FormatLine("WARN", "log_lines_dropped", new[] { ("count", (object)lost) }));
             }
         }
 
-        private static void Write(string logLine)
+        /// <summary>
+        /// Writes one line under the log mutex and closes the writer on a
+        /// failed open, write or flush, so no byte ever leaves this process
+        /// outside the mutex. Returns whether the line was written.
+        /// </summary>
+        private static bool Write(string logLine)
         {
+            bool written = false;
+            UnderFileMutex(() =>
+            {
+                EnsureWriter();
+                _writer?.BaseStream?.Seek(0, SeekOrigin.End);
+                _writer?.WriteLine(logLine);
+                _writer?.Flush();
+                written = true;
+            });
+            if (written)
+                Interlocked.Exchange(ref _consecutiveFailures, 0);
+            return written;
+        }
+
+        /// <summary>
+        /// Runs one file operation under the log mutex, which the writer
+        /// thread waits for without a bound and adopts when another process
+        /// abandoned it. A failed operation closes the writer inside the
+        /// mutex and counts the lost line.
+        /// </summary>
+        private static void UnderFileMutex(Action operation)
+        {
+            Mutex? mutex = FileMutexFor(MutexName);
+            if (mutex == null)
+            {
+                DropLine("the log mutex could not be opened");
+                return;
+            }
+            bool held = false;
             try
             {
-                Mutex? mutex = FileMutexFor(MutexName);
-                if (mutex == null)
-                {
-                    DropLine("the log mutex could not be opened");
-                    return;
-                }
-                bool held = false;
-                try
-                {
-                    try { mutex.WaitOne(); }
-                    catch (AbandonedMutexException) { }
-                    held = true;
-                    EnsureWriter();
-                    _writer?.BaseStream?.Seek(0, SeekOrigin.End);
-                    _writer?.WriteLine(logLine);
-                    _writer?.Flush();
-                }
-                finally
-                {
-                    if (held) mutex.ReleaseMutex();
-                }
-                Interlocked.Exchange(ref _consecutiveFailures, 0);
+                try { mutex.WaitOne(); }
+                catch (AbandonedMutexException) { }
+                held = true;
+                operation();
             }
             catch (Exception ex)
             {
                 CloseWriter();
                 DropLine(ex.Message);
             }
+            finally
+            {
+                if (held) mutex.ReleaseMutex();
+            }
         }
 
         private static void DropLine(string reason)
         {
             MetricsCollector.RecordLogWriteFailure();
+            Interlocked.Increment(ref _lostSinceLastWritten);
             if (Interlocked.Increment(ref _consecutiveFailures) == 1)
                 System.Diagnostics.Trace.WriteLine(
                     FormatLine("WARN", "log_write_failed error=" + reason, null));
@@ -186,7 +223,8 @@ namespace RevitCliBridge
         /// <summary>
         /// The cached mutex of the log folder, reopened when the folder the
         /// caller names differs from the one the cached mutex was opened
-        /// for, or again when the open failed before.
+        /// for, or again when the open failed before. Called by the writer
+        /// thread only.
         /// </summary>
         private static Mutex? FileMutexFor(string name)
         {
@@ -298,27 +336,30 @@ namespace RevitCliBridge
                 : null;
 
         /// <summary>
-        /// Waits until the writer has written every queued line, then
-        /// closes the file. A line logged after this call opens the file
+        /// Queues a close behind every line already waiting, then waits up
+        /// to 2 s for the writer to write them and close the file. Returns
+        /// early when the queue stays full or the writer stays blocked;
+        /// the lines then queued are written by the writer until the
+        /// process ends. A line logged after this call opens the file
         /// again. Call on bridge shutdown so no log line is lost.
         /// </summary>
         public static void Shutdown()
         {
-            var drained = new ManualResetEventSlim();
             lock (_lock)
             {
                 EnsureWriterThread();
-                _drained = drained;
             }
 
+            var request = new DrainRequest();
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            while (!_entries.TryAdd(new Entry(null)))
+            while (!_entries.TryAdd(new Entry(null, request)))
             {
                 var left = ShutdownWait - watch.Elapsed;
                 if (left <= TimeSpan.Zero) return;
                 Thread.Sleep(10);
             }
-            drained.Wait(ShutdownWait - watch.Elapsed);
+            while (!request.Done && watch.Elapsed < ShutdownWait)
+                Thread.Sleep(10);
         }
 
         private static void CloseWriter()

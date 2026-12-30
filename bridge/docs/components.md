@@ -413,7 +413,9 @@ directory. Each line is grep-filterable:
 - **Write failures**: a failed open, write or flush drops the writer and
   counts the lost line in `MetricsCollector.log_write_failures`; the next
   line opens the file again. The first failure after a written line goes
-  to `System.Diagnostics.Trace`.
+  to `System.Diagnostics.Trace`, and the first line written after a loss
+  is a `log_lines_dropped count=N` line, so a gap in a day file explains
+  itself.
 
 ### MetricsCollector
 

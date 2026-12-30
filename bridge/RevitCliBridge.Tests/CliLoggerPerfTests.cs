@@ -135,7 +135,8 @@ namespace RevitCliBridge.Tests
         }
 
         private int CountLines() =>
-            File.ReadAllLines(Directory.GetFiles(_directory, "cli_bridge_*.log").Single()).Length;
+            File.ReadAllLines(Directory.GetFiles(_directory, "cli_bridge_*.log").Single())
+                .Count(l => !l.Contains("[WARN] log_lines_dropped"));
 
         private static long LogWriteFailures() =>
             JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))["log_write_failures"]!.Value<long>();
