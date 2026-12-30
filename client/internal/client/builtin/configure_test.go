@@ -35,7 +35,7 @@ func startHealthInstance(t *testing.T, srvURL, apiKey string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := map[string]interface{}{
+	entry := map[string]any{
 		"pid":      os.Getpid(),
 		"version":  2019,
 		"port":     port,
@@ -125,11 +125,11 @@ func TestPerf_StatusCommandWallTime(t *testing.T) {
 	srv := recordingServer(t, 200, body, nil)
 	startHealthInstance(t, srv.URL, "health-key")
 
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		_ = ConfigureHandler{}.Handle(context.Background(), []string{"check"}, noopSend)
 	}
 	samples := make([]float64, 0, 15)
-	for i := 0; i < 15; i++ {
+	for range 15 {
 		start := time.Now()
 		_ = ConfigureHandler{}.Handle(context.Background(), []string{"check"}, noopSend)
 		samples = append(samples, float64(time.Since(start).Milliseconds()))
