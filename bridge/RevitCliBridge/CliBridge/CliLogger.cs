@@ -33,6 +33,9 @@ namespace RevitCliBridge
     /// </summary>
     public static class CliLogger
     {
+        /// <summary>How many lines wait for the writer before a new one is dropped.</summary>
+        internal const int QueueCapacity = 10_000;
+
         private static readonly object _lock = new object();
         private static string? _logDirectory;
         private static StreamWriter? _writer;

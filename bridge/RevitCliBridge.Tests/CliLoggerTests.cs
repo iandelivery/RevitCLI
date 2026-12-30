@@ -15,14 +15,15 @@ using Xunit;
 namespace RevitCliBridge.Tests
 {
     /// <summary>
-    /// Tests for <see cref="CliLogger"/> — the structured, daily-rotated,
-    /// buffered file logger. CliLogger was previously untested despite being
-    /// the bridge's sole observability surface; these tests cover log line
-    /// formatting, structured field rendering, daily rollover, Shutdown
-    /// flushing, the LogDirectory path contract, and recovery from a log
-    /// file another process holds exclusive. A directory switch stands in
-    /// for the day rolling over, the one path that drops a live writer and
-    /// then opens the file.
+    /// Tests for <see cref="CliLogger"/> — the structured, daily-rotated
+    /// file logger behind one writer thread. Every caller hands its line to
+    /// a bounded queue and returns; the writer owns the file, the mutex,
+    /// the torn-line repair and the purge. These tests cover log line
+    /// formatting, structured field rendering, daily rollover, the drain
+    /// on Shutdown, the LogDirectory path contract, the queue's behavior
+    /// behind a held mutex, and recovery from a log file another process
+    /// holds exclusive. A directory switch stands in for the day rolling
+    /// over, the one path that drops a live writer and then opens the file.
     ///
     /// Tests use reflection to redirect <c>_logDirectory</c> to a unique
     /// temp folder per test so the real LocalAppData log file is never
@@ -43,6 +44,7 @@ namespace RevitCliBridge.Tests
             typeof(CliLogger).GetField("_currentLogFile",
                 BindingFlags.NonPublic | BindingFlags.Static)!;
         private static string FileMutexName => CliLogger.MutexName;
+        private static readonly TimeSpan Settle = TimeSpan.FromSeconds(5);
 
         private readonly string _tempDir;
 
@@ -76,6 +78,28 @@ namespace RevitCliBridge.Tests
         private static long LogWriteFailures() =>
             JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))
                 ["log_write_failures"]!.Value<long>();
+
+        /// <summary>
+        /// The day file's complete lines, read while the writer may hold
+        /// the file open for writing.
+        /// </summary>
+        private static string[] SharedLines()
+        {
+            using var stream = new FileStream(TodayLogFile(), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        private static bool WaitUntil(Func<bool> condition, TimeSpan limit)
+        {
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed < limit)
+            {
+                if (condition()) return true;
+                Thread.Sleep(10);
+            }
+            return condition();
+        }
 
         private static void LogRepeatedly(string message, int count,
             params (string key, object value)[] fields)
@@ -248,6 +272,7 @@ namespace RevitCliBridge.Tests
                 "foreign process appended this line and padded it so any stale-position "
                 + "overwrite would corrupt it xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
             CliLogger.Info("cli line one");
+            CliLogger.Shutdown();
 
             using (var foreign = new FileStream(TodayLogFile(), FileMode.Append,
                 FileAccess.Write, FileShare.ReadWrite))
@@ -275,6 +300,7 @@ namespace RevitCliBridge.Tests
             var nextDir = Path.Combine(_tempDir, "next");
             Directory.CreateDirectory(nextDir);
             CliLogger.Info("written through the first writer");
+            CliLogger.Shutdown();
 
             LogDirectoryField.SetValue(null, nextDir);
             using (var holder = new FileStream(TodayLogFile(), FileMode.CreateNew,
@@ -282,6 +308,8 @@ namespace RevitCliBridge.Tests
             {
                 CliLogger.Info("locked line one");
                 CliLogger.Info("locked line two");
+                Assert.True(WaitUntil(() => LogWriteFailures() >= 2, Settle),
+                    "the two lines behind the exclusive holder were not counted as failed writes");
             }
 
             CliLogger.Info("line after release");
@@ -308,6 +336,8 @@ namespace RevitCliBridge.Tests
                 {
                     CliLogger.Info("locked line one");
                     CliLogger.Info("locked line two");
+                    Assert.True(WaitUntil(() => LogWriteFailures() >= 2, Settle),
+                        "the first pair behind the exclusive holder was not counted");
                 }
 
                 CliLogger.Info("line after release");
@@ -318,6 +348,8 @@ namespace RevitCliBridge.Tests
                 {
                     CliLogger.Info("locked line three");
                     CliLogger.Info("locked line four");
+                    Assert.True(WaitUntil(() => LogWriteFailures() >= 4, Settle),
+                        "the second pair behind the exclusive holder was not counted");
                 }
                 CliLogger.Shutdown();
 
@@ -355,24 +387,107 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void Log_BehindAHeldMutex_DropsTheLineWithinHalfASecond()
+        public void Log_BehindAHeldMutex_ReturnsAtOnce_AndTheLineLandsAfterRelease()
         {
             MetricsCollector.Reset();
+            var caller = new Thread(() => CliLogger.Info("line behind a held mutex"));
+            var watch = Stopwatch.StartNew();
             using (var mutex = new Mutex(false, FileMutexName))
             {
                 Assert.True(mutex.WaitOne(TimeSpan.FromSeconds(5)));
-
-                var write = new Thread(() => CliLogger.Info("line behind a held mutex"));
-                write.Start();
-                Assert.True(write.Join(TimeSpan.FromMilliseconds(500)),
+                caller.Start();
+                Assert.True(caller.Join(TimeSpan.FromMilliseconds(500)),
                     "the log call did not return within 500 ms behind a held mutex");
+                watch.Stop();
                 mutex.ReleaseMutex();
             }
             CliLogger.Shutdown();
 
-            if (File.Exists(TodayLogFile()))
-                Assert.DoesNotContain("line behind a held mutex", File.ReadAllText(TodayLogFile()));
+            Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(200),
+                $"Log returned after {watch.Elapsed.TotalMilliseconds:F0} ms behind a held mutex.");
+            Assert.Contains("[INFO] line behind a held mutex", File.ReadAllText(TodayLogFile()));
+            Assert.Equal(0, LogWriteFailures());
+        }
+
+        [Fact]
+        public void Log_WhenTheQueueIsFull_BehindAHeldMutex_DropsTheOverflowAndCountsIt()
+        {
+            MetricsCollector.Reset();
+            var watch = Stopwatch.StartNew();
+            using (var mutex = new Mutex(false, FileMutexName))
+            {
+                Assert.True(mutex.WaitOne(TimeSpan.FromSeconds(5)));
+                try
+                {
+                    for (int i = 0; i < CliLogger.QueueCapacity; i++)
+                        CliLogger.Info("queued line " + i);
+                    CliLogger.Info("the line over the capacity");
+                }
+                finally
+                {
+                    mutex.ReleaseMutex();
+                }
+            }
+            watch.Stop();
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2),
+                $"{CliLogger.QueueCapacity + 1} log calls took {watch.Elapsed.TotalMilliseconds:F0} ms while the writer was blocked.");
+            Assert.True(WaitUntil(() => File.Exists(TodayLogFile()) && SharedLines().Length >= CliLogger.QueueCapacity, TimeSpan.FromSeconds(15)),
+                "the queued lines did not reach the file after the mutex was released.");
+            CliLogger.Shutdown();
+
             Assert.Equal(1, LogWriteFailures());
+            var content = File.ReadAllText(TodayLogFile());
+            Assert.Contains("[INFO] queued line 0", content);
+            Assert.DoesNotContain("the line over the capacity", content);
+        }
+
+        [Fact]
+        public void Log_WithoutShutdown_LandsInTheFileWithinASecond()
+        {
+            CliLogger.Info("written by the writer thread");
+
+            Assert.True(WaitUntil(() => File.Exists(TodayLogFile())
+                && SharedLines().Any(l => l.Contains("[INFO] written by the writer thread")), Settle),
+                "the line did not reach the file without a Shutdown.");
+        }
+
+        [Fact]
+        public void Log_AfterATornLastLine_StartsANewLine()
+        {
+            File.WriteAllBytes(TodayLogFile(), Encoding.UTF8.GetBytes("torn fragment without a line break"));
+
+            CliLogger.Info("the line after the fragment");
+            CliLogger.Shutdown();
+
+            var lines = SharedLines();
+            Assert.Equal("torn fragment without a line break", lines[0]);
+            Assert.Contains("[INFO] the line after the fragment", lines[1]);
+        }
+
+        [Fact]
+        public void Log_WritesNoByteOrderMark()
+        {
+            CliLogger.Info("the first line of a fresh file");
+            CliLogger.Shutdown();
+
+            var bytes = File.ReadAllBytes(TodayLogFile());
+            Assert.Equal((byte)'[', bytes[0]);
+        }
+
+        [Fact]
+        public void FirstWriteOfADay_PurgesDayFilesOlderThanThirtyDays()
+        {
+            var old = Path.Combine(_tempDir, "cli_bridge_" + DateTime.Today.AddDays(-31).ToString("yyyy-MM-dd") + ".log");
+            var kept = Path.Combine(_tempDir, "cli_bridge_" + DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd") + ".log");
+            File.WriteAllText(old, "old");
+            File.WriteAllText(kept, "kept");
+
+            CliLogger.Info("the first line of today");
+            CliLogger.Shutdown();
+
+            Assert.False(File.Exists(old));
+            Assert.True(File.Exists(kept));
+            Assert.True(File.Exists(TodayLogFile()));
         }
 
         [Fact]
@@ -411,15 +526,17 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void EnsureWriter_OnSameDay_ReusesExistingWriter()
+        public void EnsureWriter_OnTheSameDay_WritesEveryLineToTheOneDayFile()
         {
             CliLogger.Info("first line");
-            var firstFile = (string?)CurrentLogFileField.GetValue(null);
             CliLogger.Info("second line");
-            var secondFile = (string?)CurrentLogFileField.GetValue(null);
+            CliLogger.Shutdown();
 
-            Assert.NotNull(firstFile);
-            Assert.Equal(firstFile, secondFile);
+            var files = Directory.GetFiles(_tempDir, "cli_bridge_*.log");
+            Assert.Single(files);
+            var content = File.ReadAllText(files[0]);
+            Assert.Contains("[INFO] first line", content);
+            Assert.Contains("[INFO] second line", content);
         }
 
         [Fact]
