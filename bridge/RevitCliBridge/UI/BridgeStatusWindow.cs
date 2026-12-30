@@ -730,9 +730,8 @@ namespace RevitCliBridge
         }
 
         /// <summary>
-        /// The values a row shows. A row on the Instance tab reads the live
-        /// values, instance value included; a row on the Plugin tab reads
-        /// the file's values, for every scope.
+        /// The values a row shows: an instance row reads the live values,
+        /// instance value included; a plugin row reads the file's values.
         /// </summary>
         private static CliBridgeConfig Source(SettingRow row, ConfigSnapshot snapshot) =>
             row.Tab == SettingLevel.Instance ? snapshot.Config : snapshot.FileConfig ?? snapshot.Config;

@@ -843,8 +843,8 @@ The settings window (the ribbon button **Settings**) has two tabs.
 returns the file to its defaults and drops every instance value.
 **Instance** shows the 15 instance-level rows with this instance's live
 values, marks a key that carries an instance value, and its reset button
-returns every instance value to the plugin default without touching the
-file. Rows carry the UI Automation ids `setting:<key>` on the Plugin tab
+returns every instance value to the value it has on the Plugin tab without
+touching the file. Rows carry the UI Automation ids `setting:<key>` on the Plugin tab
 and `instance:<key>` on the Instance tab; the tabs carry
 `setting:tab.plugin` and `setting:tab.instance`.
 

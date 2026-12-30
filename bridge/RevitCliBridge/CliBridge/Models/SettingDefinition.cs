@@ -78,12 +78,8 @@ namespace RevitCliBridge.Models
     /// renders <see cref="All"/>; <see cref="Hidden"/> lists the keys that
     /// have no row and why. The coverage test fails when a key of the
     /// config is in neither list. A row's <see cref="SettingDefinition.Level"/>
-    /// says who owns its value: the two plugin rows, <c>trusted_publishers</c>
-    /// and <c>allow_unsigned_plugins</c>, are <see cref="SettingLevel.Plugin"/>,
-    /// the installed add-in's policy that every Revit instance shares and
-    /// no instance sets; every other row is <see cref="SettingLevel.Instance"/>,
-    /// a value the running Revit instance owns in memory and that is gone
-    /// when it exits.
+    /// says who owns its value, the installed add-in or the running Revit
+    /// instance.
     /// </summary>
     public static class Settings
     {
