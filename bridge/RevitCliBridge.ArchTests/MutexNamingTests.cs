@@ -9,19 +9,16 @@ using Xunit;
 namespace RevitCliBridge.ArchTests
 {
     /// <summary>
-    /// The mutex names of the journals, read from the compiled assembly:
-    /// the only literal that starts with the mutex prefix sits in
-    /// <c>JournalFile</c>, so every journal names its mutex for its folder
-    /// through <c>JournalFile.MutexNameFor</c> and no journal can drift
-    /// back to a name of its own. <c>CliLogger</c> is allowlisted until its
-    /// mutex follows the same rule.
+    /// The mutex names of the journals and the log, read from the compiled
+    /// assembly: the only literal that starts with the mutex prefix sits in
+    /// <c>JournalFile</c>, so every writer names its mutex for its folder
+    /// through <c>JournalFile.MutexNameFor</c> and no writer can drift
+    /// back to a name of its own.
     /// </summary>
     public class MutexNamingTests
     {
         private const string Prefix = "Global\\RevitCliBridge";
         private const string Owner = "RevitCliBridge.JournalFile";
-
-        private static readonly string[] Allowlisted = { "RevitCliBridge.CliLogger" };
 
         [Fact]
         public void MutexNameLiterals_LiveOnlyInJournalFile()
@@ -36,7 +33,7 @@ namespace RevitCliBridge.ArchTests
                     {
                         if (instruction.OpCode != OpCodes.Ldstr || instruction.Operand is not string text) continue;
                         if (!text.StartsWith(Prefix, StringComparison.Ordinal)) continue;
-                        if (type.FullName == Owner || Allowlisted.Contains(type.FullName)) continue;
+                        if (type.FullName == Owner) continue;
                         offenders.Add($"{type.FullName}.{method.Name} loads \"{text}\"");
                     }
                 }
