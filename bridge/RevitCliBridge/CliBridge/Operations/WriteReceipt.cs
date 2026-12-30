@@ -14,6 +14,14 @@ namespace RevitCliBridge
         public const string Committed = "committed";
         public const string RolledBack = "rolled_back";
 
+        /// <summary>
+        /// How many ids <see cref="Created"/>, <see cref="Deleted"/> and
+        /// <see cref="Modified"/> keep. The counts carry the full numbers,
+        /// so a ledger line stays inside the 64 KB tail the next append
+        /// reads.
+        /// </summary>
+        public const int MaxIdsPerList = 200;
+
         [JsonProperty("commit_status")]
         public string CommitStatus { get; set; } = string.Empty;
 
@@ -39,9 +47,33 @@ namespace RevitCliBridge
         public List<long> Modified { get; set; } = new();
 
         /// <summary>
-        /// True when no element was created, deleted or modified.
+        /// How many elements the write created. Complete, while
+        /// <see cref="Created"/> keeps the first <see cref="MaxIdsPerList"/>
+        /// ids.
+        /// </summary>
+        [JsonProperty("created_count")]
+        public long CreatedCount { get; set; }
+
+        /// <summary>
+        /// How many elements the write deleted.
+        /// </summary>
+        [JsonProperty("deleted_count")]
+        public long DeletedCount { get; set; }
+
+        /// <summary>
+        /// How many elements the write modified.
+        /// </summary>
+        [JsonProperty("modified_count")]
+        public long ModifiedCount { get; set; }
+
+        /// <summary>
+        /// True when no count and no list names an element. A receipt the
+        /// capture filled decides by its counts. A ledger line written
+        /// before the counts existed has only its lists.
         /// </summary>
         [JsonIgnore]
-        public bool IsEmpty => Created.Count == 0 && Deleted.Count == 0 && Modified.Count == 0;
+        public bool IsEmpty =>
+            CreatedCount == 0 && DeletedCount == 0 && ModifiedCount == 0
+            && Created.Count == 0 && Deleted.Count == 0 && Modified.Count == 0;
     }
 }

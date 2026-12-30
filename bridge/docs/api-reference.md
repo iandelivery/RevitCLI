@@ -270,15 +270,22 @@ A write carries a `receipt` once the task ends:
   "document_title": "rac_basic_sample_project.rvt",
   "created": [123456],
   "deleted": [],
-  "modified": [311]
+  "modified": [311],
+  "created_count": 1,
+  "deleted_count": 0,
+  "modified_count": 1
 }
 ```
 
-`commit_status` describes the command's last transaction. A rolled back
-commit clears the id lists, because a rollback also raises `DocumentChanged`
-for the reverted elements. `modified` lists the elements Revit reported as
-changed in the transaction. A read, a refusal before the handler ran, or a
-command without a transaction carries no `receipt`.
+`commit_status` describes the command's last transaction. `created`,
+`deleted` and `modified` keep the first 200 element ids of each kind.
+`created_count`, `deleted_count` and `modified_count` carry the full
+numbers, so the ledger line of a bulk write stays under 64 KB. A rolled
+back commit clears the id lists and the counts, because a rollback also
+raises `DocumentChanged` for the reverted elements. `modified` holds the
+elements Revit reported as changed in the transaction. A read, a refusal
+before the handler ran, or a command without a transaction carries no
+`receipt`.
 
 ## Host state — `GET /api/host`
 
