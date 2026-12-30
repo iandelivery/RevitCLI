@@ -115,7 +115,11 @@ releases before v1.12.0 live on the
   break gets one first, so a line torn by a crash stays alone on its
   line, the file carries no byte order mark, and the day files older
   than 30 days are deleted. A bridge that ends loses at most the lines
-  still in the queue; `Shutdown` drains them for up to 2 s.
+  still in the queue; `Shutdown` drains them for up to 2 s. A log value
+  or message that carries a line break, a tab, a backslash or a quote is
+  escaped so one event stays one physical line; a reader that split
+  quoted values on `\"` alone now also meets `\\\\`, `\\r`, `\\n` and
+  `\\t`.
 
 ### Task truth and the operation ledger
 

@@ -446,6 +446,50 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Log_AValueWithALineBreak_StaysOnePhysicalLine()
+        {
+            CliLogger.Info("multiline_value", ("error", "line one\nline two\rline three"));
+            CliLogger.Shutdown();
+
+            var lines = SharedLines();
+            var line = Assert.Single(lines, l => l.Contains("[INFO] multiline_value"));
+            Assert.Contains("error=\"line one\\nline two\\rline three\"", line);
+        }
+
+        [Fact]
+        public void Log_AMessageWithALineBreak_StaysOnePhysicalLine()
+        {
+            CliLogger.Info("event one\nevent two\tevent three");
+            CliLogger.Shutdown();
+
+            var lines = SharedLines();
+            var line = Assert.Single(lines, l => l.Contains("event one"));
+            Assert.Contains("[INFO] event one\\nevent two\\tevent three", line);
+        }
+
+        [Fact]
+        public void Log_AValueWithQuoteOrBackslash_IsQuotedAndEscaped()
+        {
+            CliLogger.Info("escaping", ("path", "C:\\temp\\a \"quoted\" b"));
+            CliLogger.Shutdown();
+
+            var lines = SharedLines();
+            var line = Assert.Single(lines, l => l.Contains("[INFO] escaping"));
+            Assert.Contains("path=\"C:\\\\temp\\\\a \\\"quoted\\\" b\"", line);
+        }
+
+        [Fact]
+        public void Log_APlainTokenValue_StaysUnquoted()
+        {
+            CliLogger.Info("plain", ("id", "abc123"), ("count", 7));
+            CliLogger.Shutdown();
+
+            var lines = SharedLines();
+            var line = Assert.Single(lines, l => l.Contains("[INFO] plain"));
+            Assert.Contains("id=abc123 count=7", line);
+        }
+
+        [Fact]
         public void Shutdown_FromTwoThreadsBehindAHeldMutex_BothReturnAfterTheRelease()
         {
             CliLogger.Info("queued before two shutdowns");
