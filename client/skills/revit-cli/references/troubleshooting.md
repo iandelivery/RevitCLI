@@ -20,6 +20,7 @@ Symptom-first table for bridge and CLI failures, consolidated from production ru
 | "Fixed" script still reports the same error | Stale payload file: assertion fired after the file write, so the old file was sent | Re-order generator: assert ASCII/LF BEFORE `json.dump`/write (constraint 10); delete the stale output and regenerate |
 | Edits succeed on a "read-only" document | Bridge writes are not blocked by the read-only flag | Verify the target document before any write session; confirm before save (safety rules in SKILL.md) |
 | `skill uninstall`/`update` reports a location as `deregistered` | A leftover install manifest sat next to `revit-cli.exe` itself (release files, not a real install) | Nothing to fix — the tracking was removed and all files kept; that directory is the skill source, never an install target |
+| `configure check` prints `journal write failures` with a nonzero counter | Journal or log lines were dropped (a held mutex or a write error); each of `decisions`, `failures`, `operations`, `log` counts the lines its writer could not persist | Open the folders `configure check` prints: the `Log directory:` for dropped log lines, the data directory (`Data directory:`) for lost decisions, failures and ledger lines; counters stay visible on `GET /api/health` `journals.write_failures` |
 
 ## Escalation Path
 
