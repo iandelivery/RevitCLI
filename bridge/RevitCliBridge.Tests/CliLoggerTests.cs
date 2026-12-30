@@ -413,15 +413,16 @@ namespace RevitCliBridge.Tests
         public void Log_WhenTheQueueIsFull_BehindAHeldMutex_DropsTheOverflowAndCountsIt()
         {
             MetricsCollector.Reset();
+            const int extra = 2;
+            int total = CliLogger.QueueCapacity + extra;
             var watch = Stopwatch.StartNew();
             using (var mutex = new Mutex(false, FileMutexName))
             {
                 Assert.True(mutex.WaitOne(TimeSpan.FromSeconds(5)));
                 try
                 {
-                    for (int i = 0; i < CliLogger.QueueCapacity; i++)
+                    for (int i = 0; i < total; i++)
                         CliLogger.Info("queued line " + i);
-                    CliLogger.Info("the line over the capacity");
                 }
                 finally
                 {
@@ -430,15 +431,16 @@ namespace RevitCliBridge.Tests
             }
             watch.Stop();
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2),
-                $"{CliLogger.QueueCapacity + 1} log calls took {watch.Elapsed.TotalMilliseconds:F0} ms while the writer was blocked.");
+                $"{total} log calls took {watch.Elapsed.TotalMilliseconds:F0} ms while the writer was blocked.");
             Assert.True(WaitUntil(() => File.Exists(TodayLogFile()) && SharedLines().Length >= CliLogger.QueueCapacity, TimeSpan.FromSeconds(15)),
                 "the queued lines did not reach the file after the mutex was released.");
             CliLogger.Shutdown();
 
-            Assert.Equal(1, LogWriteFailures());
-            var content = File.ReadAllText(TodayLogFile());
-            Assert.Contains("[INFO] queued line 0", content);
-            Assert.DoesNotContain("the line over the capacity", content);
+            var lines = SharedLines();
+            int dropped = total - lines.Length;
+            Assert.InRange(dropped, 1, extra);
+            Assert.Equal(dropped, LogWriteFailures());
+            Assert.Contains(lines, l => l.Contains("[INFO] queued line 0"));
         }
 
         [Fact]

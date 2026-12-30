@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -8,41 +10,63 @@ namespace RevitCliBridge
 {
     /// <summary>
     /// Simple structured logger for CLI bridge operations. Writes to daily
-    /// log files under %LOCALAPPDATA%/RevitCliBridge/Logs with a 4KB buffered
-    /// StreamWriter (flushed on Shutdown or daily rollover). Log lines use a
+    /// log files under %LOCALAPPDATA%/RevitCliBridge/Logs. Log lines use a
     /// key=value structured format so they can be grep-filtered by field.
-    /// Multiple Revit processes share one daily file, so every append holds
-    /// a global named mutex around the whole seek, write and flush sequence;
-    /// without it, concurrent bridges interleave buffered chunks and garble
-    /// each other's lines (observed 2026-11-12 with 2019 and 2022 bridges
+    /// Every caller formats its line, hands it to a bounded queue and
+    /// returns; one background thread takes the lines and owns the file, so
+    /// no Revit thread waits on the disk. A line that does not fit the
+    /// queue is dropped and counted, never waited for. Multiple Revit
+    /// processes share one daily file, so the writer holds a named mutex
+    /// around the whole seek, write and flush sequence; without it,
+    /// concurrent bridges interleave buffered chunks and garble each
+    /// other's lines (observed 2026-11-12 with 2019 and 2022 bridges
     /// running side by side). The seek inside the mutex is what makes the
     /// shared file safe: an Append-mode FileStream positions its own handle
     /// once at open and other processes' writes never move it, so writing
     /// without seeking overwrites whatever was appended in between
     /// (measured on .NET Framework 4.8.1 with four processes: the mutex
     /// alone lost about three quarters of the lines, seek plus write plus
-    /// flush inside the mutex kept all 8000).
+    /// flush inside the mutex kept all 8000). The writer waits for the
+    /// mutex without a bound, since nobody waits for the writer, and a
+    /// mutex another process abandoned is adopted.
     /// A failed open, write or flush drops the writer and counts the lost
-    /// line in <c>MetricsCollector.log_write_failures</c>. The next call
+    /// line in <c>MetricsCollector.log_write_failures</c>. The next line
     /// opens the file again. The first failure after a written line also
     /// goes to <see cref="System.Diagnostics.Trace"/>, because the log
-    /// file itself is the path that failed. A line whose mutex is still
-    /// held after the 200 ms wait, or whose mutex cannot be opened, is
-    /// dropped and counted in <c>log_write_failures</c> without being
-    /// written.
+    /// file itself is the path that failed. On open, a file that does not
+    /// end in a line break gets one first, so a line torn by a crash stays
+    /// alone on its line, and the day files older than 30 days are purged.
+    /// <see cref="Shutdown"/> waits until every queued line is written and
+    /// closes the file.
     /// </summary>
     public static class CliLogger
     {
         /// <summary>How many lines wait for the writer before a new one is dropped.</summary>
         internal const int QueueCapacity = 10_000;
 
+        /// <summary>How many days of day files the log folder keeps.</summary>
+        public const int RetentionDays = 30;
+
+        private const string DayFilePrefix = "cli_bridge_";
+        private const string DayFormat = "yyyy-MM-dd";
+        private static readonly TimeSpan ShutdownWait = TimeSpan.FromSeconds(2);
         private static readonly object _lock = new object();
+        private static readonly BlockingCollection<Entry> _entries = new(QueueCapacity);
         private static string? _logDirectory;
         private static StreamWriter? _writer;
         private static string? _currentLogFile;
         private static Mutex? _fileMutex;
         private static string? _fileMutexName;
         private static int _consecutiveFailures;
+        private static Thread? _writerThread;
+        private static ManualResetEventSlim? _drained;
+
+        private readonly struct Entry
+        {
+            public Entry(string? line) => Line = line;
+
+            public string? Line { get; }
+        }
 
         /// <summary>
         /// The mutex of the day file under <see cref="LogDirectory"/>,
@@ -89,47 +113,72 @@ namespace RevitCliBridge
 
             lock (_lock)
             {
-                try
-                {
-                    Mutex? mutex = FileMutexFor(MutexName);
-                    if (mutex == null)
-                    {
-                        DropLine("the log mutex could not be opened");
-                        return;
-                    }
-                    bool held = false;
-                    try
-                    {
-                        try { held = mutex.WaitOne(JournalFile.MutexWait); }
-                        catch (AbandonedMutexException) { held = true; }
-                        if (!held)
-                        {
-                            DropLine("the log mutex stayed held for " + (int)JournalFile.MutexWait.TotalMilliseconds + " ms");
-                            return;
-                        }
-                        EnsureWriter();
-                        _writer?.BaseStream?.Seek(0, SeekOrigin.End);
-                        _writer?.WriteLine(logLine);
-                        _writer?.Flush();
-                    }
-                    finally
-                    {
-                        if (held) mutex.ReleaseMutex();
-                    }
-                    _consecutiveFailures = 0;
-                }
-                catch (Exception ex)
+                EnsureWriterThread();
+            }
+            if (!_entries.TryAdd(new Entry(logLine)))
+                DropLine("the log queue is full");
+        }
+
+        private static void EnsureWriterThread()
+        {
+            if (_writerThread is { IsAlive: true }) return;
+            _writerThread = new Thread(WriteLoop) { IsBackground = true, Name = "RevitCliBridge.LogWriter" };
+            _writerThread.Start();
+        }
+
+        private static void WriteLoop()
+        {
+            while (true)
+            {
+                var entry = _entries.Take();
+                if (entry.Line is null)
                 {
                     CloseWriter();
-                    DropLine(ex.Message);
+                    Interlocked.Exchange(ref _drained, null)?.Set();
+                    continue;
                 }
+                Write(entry.Line);
+            }
+        }
+
+        private static void Write(string logLine)
+        {
+            try
+            {
+                Mutex? mutex = FileMutexFor(MutexName);
+                if (mutex == null)
+                {
+                    DropLine("the log mutex could not be opened");
+                    return;
+                }
+                bool held = false;
+                try
+                {
+                    try { mutex.WaitOne(); }
+                    catch (AbandonedMutexException) { }
+                    held = true;
+                    EnsureWriter();
+                    _writer?.BaseStream?.Seek(0, SeekOrigin.End);
+                    _writer?.WriteLine(logLine);
+                    _writer?.Flush();
+                }
+                finally
+                {
+                    if (held) mutex.ReleaseMutex();
+                }
+                Interlocked.Exchange(ref _consecutiveFailures, 0);
+            }
+            catch (Exception ex)
+            {
+                CloseWriter();
+                DropLine(ex.Message);
             }
         }
 
         private static void DropLine(string reason)
         {
             MetricsCollector.RecordLogWriteFailure();
-            if (_consecutiveFailures++ == 0)
+            if (Interlocked.Increment(ref _consecutiveFailures) == 1)
                 System.Diagnostics.Trace.WriteLine(
                     FormatLine("WARN", "log_write_failed error=" + reason, null));
         }
@@ -192,39 +241,83 @@ namespace RevitCliBridge
         }
 
         /// <summary>
-        /// Lazily opens the StreamWriter for today's log file. If the date has
-        /// rolled over since the last write, flushes and closes the old writer
-        /// before opening a new one.
+        /// Opens the StreamWriter for today's log file as UTF-8 without a
+        /// byte order mark. If the date has rolled over since the last
+        /// write, flushes and closes the old writer before opening the new
+        /// one, closes a torn last line and purges the expired day files.
         /// </summary>
         private static void EnsureWriter()
         {
-            string today = $"cli_bridge_{DateTime.Now:yyyy-MM-dd}.log";
-            string targetFile = Path.Combine(LogDirectory, today);
+            string targetFile = Path.Combine(LogDirectory, DayFilePrefix + DateTime.Now.ToString(DayFormat, CultureInfo.InvariantCulture) + ".log");
 
             if (_writer != null && _currentLogFile == targetFile)
                 return;
 
-            _writer?.Flush();
-            _writer?.Dispose();
+            CloseWriter();
 
-            var stream = new FileStream(targetFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-            _writer = new StreamWriter(stream, Encoding.UTF8)
+            var stream = new FileStream(targetFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
+            if (stream.Length > 0)
+            {
+                stream.Position = stream.Length - 1;
+                if (stream.ReadByte() != '\n')
+                {
+                    stream.WriteByte((byte)'\n');
+                    stream.Flush();
+                }
+            }
+            _writer = new StreamWriter(stream, new UTF8Encoding(false))
             {
                 AutoFlush = true
             };
             _currentLogFile = targetFile;
+            PurgeOldDayFiles();
         }
 
+        private static void PurgeOldDayFiles()
+        {
+            try
+            {
+                var oldestDay = DateTime.Today.AddDays(-RetentionDays);
+                foreach (var path in Directory.GetFiles(LogDirectory, DayFilePrefix + "*.log"))
+                {
+                    if (DayOf(path) is { } day && day < oldestDay)
+                        File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine(
+                    FormatLine("WARN", "log_purge_failed error=" + ex.Message, null));
+            }
+        }
+
+        private static DateTime? DayOf(string path) =>
+            DateTime.TryParseExact(Path.GetFileNameWithoutExtension(path).Substring(DayFilePrefix.Length), DayFormat,
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+                ? day
+                : null;
+
         /// <summary>
-        /// Flushes the buffered writer and closes the file. Call on bridge
-        /// shutdown to ensure no log lines are lost.
+        /// Waits until the writer has written every queued line, then
+        /// closes the file. A line logged after this call opens the file
+        /// again. Call on bridge shutdown so no log line is lost.
         /// </summary>
         public static void Shutdown()
         {
+            var drained = new ManualResetEventSlim();
             lock (_lock)
             {
-                CloseWriter();
+                EnsureWriterThread();
+                _drained = drained;
             }
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (!_entries.TryAdd(new Entry(null)))
+            {
+                if (watch.Elapsed > ShutdownWait) return;
+                Thread.Sleep(10);
+            }
+            drained.Wait(ShutdownWait);
         }
 
         private static void CloseWriter()
