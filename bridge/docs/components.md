@@ -62,6 +62,17 @@ so a resend reads the late outcome. The Revit thread can start the task between
 the deadline firing and the attempt; the task still ends, as `unknown`. A task
 that waits for a user is never ended by a deadline.
 
+**Operation ledger**: `OperationLedger` writes every task's arrival and
+every status transition as one line in `operations\<date>.jsonl` under
+the data directory, through `JournalFile` under a mutex named for the
+folder, and flushes the line to disk before the bridge reports the
+transition. The arrival line, which an HTTP thread writes under
+`SubmitLock`, waits 5 s for the mutex; when it cannot be written the task
+is refused with 503 and nothing runs. A transition, which the Revit thread
+writes under the task lock, waits 200 ms; a failed write is logged as
+`operation_ledger_write_failed` and the task still reports. The lost lines
+of a startup wait 5 s like the arrival line.
+
 **Task lifecycle**: `pending → running → completed | failed | timeout`
 
 **TaskInfo** (all mutable fields `lock`-protected; `Tcs` is `[JsonIgnore]`):
@@ -177,9 +188,9 @@ cancels, answers the pending count and the oldest pending decision, and
 wakes a long poll on every raise once the raised line has been written
 or skipped, and builds every journal line under the registry lock and
 appends it once the lock is released. `DecisionJournal` appends one
-line per event under a named mutex it waits at most 200 ms for; a line
-it cannot write in time is skipped and logged as
-`decision_journal_write_failed`. `DecisionToken` hashes the token so
+line per event under a mutex named for its folder, waits at most 200 ms
+for it, and skips and logs as `decision_journal_write_failed` a line it
+cannot write in time. `DecisionToken` hashes the token so
 the registry never stores it. `DecisionHttp` maps every outcome to a status
 and an error code, strips the token hash from the record a client reads,
 and validates the raise and decide bodies. `DecisionGate` is the
@@ -261,12 +272,14 @@ policy rollback, then a handler's error, then a dry run, then a commit; a
 refusal before the handler ran journals `refused` before those rules run. The journal is one JSON Lines file per local day in the
 `failures` folder of the revit-cli data directory
 (`%LOCALAPPDATA%\revit-cli\failures\` unless `REVIT_CLI_DATA_DIR` is set),
-appended under a named mutex and never rewritten, so a crash leaves at most a
-torn last line that readers skip. `CliBridgeStateManager` deletes the day
+appended under a mutex named for its folder, waited for at most 200 ms,
+and never rewritten, so a crash leaves at most a torn last line that
+readers skip. `CliBridgeStateManager` deletes the day
 files older than 30 days when the bridge starts, and `GET /api/failures`
 reads the journal through `FailureJournal.Query`, newest first. A journal
-write that fails is logged as `failure_journal_write_failed` and never
-reaches the command's result. See
+write that fails, including a wait for the mutex longer than 200 ms, is
+logged as `failure_journal_write_failed`, counted in
+`journal_write_failures`, and never reaches the command's result. See
 [api-reference.md](api-reference.md#failure-journal--get-apifailures) for the
 record keys.
 
@@ -403,6 +416,8 @@ under concurrent Revit-event execution:
 - `active_tasks` snapshot from `TaskRegistry`
 - `finalization_failures` and `log_write_failures`: responses the finalizer
   could not stamp and log lines the file logger could not write
+- `journal_write_failures`: lines the decision journal, the failure journal
+  and the operation ledger could not write, one count per journal
 
 `GetSnapshot()` returns a JSON-serializable DTO; see
 [api-reference.md](api-reference.md#metrics-response--get-apimetrics) for the

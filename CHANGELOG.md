@@ -151,6 +151,20 @@ releases before v1.12.0 live on the
   ledger names. A submit with a fresh id creates its task without opening
   a day file, and `GET /api/task?request_id=` for a task only the ledger
   knows answers from the registry after its first read.
+- **The failure journal and a ledger transition wait 200 ms for their
+  mutex, and every journal's mutex follows its folder.** Both had one
+  mutex for the whole machine and waited five seconds, so a sibling
+  bridge writing under another data directory stalled a Revit thread or
+  an HTTP thread for five seconds and the line was then lost. The arrival
+  line still waits 5 s and still refuses the task with 503. A transition
+  behind a held mutex is logged as `operation_ledger_write_failed`
+  within 200 ms and the task still reports. A failure record behind a
+  held mutex is logged as `failure_journal_write_failed` within 200 ms
+  instead of after five seconds. Every lost line is counted per journal
+  in `journal_write_failures` on `GET /api/metrics`. **Upgrade:** a
+  bridge build before this change and one after do not exclude each
+  other on one data folder, so update every Revit's bridge on one
+  machine together.
 
 ### Host state and the dialog ladder
 
@@ -271,6 +285,13 @@ releases before v1.12.0 live on the
   skipped its line as `decision_journal_write_failed` when the wait
   outlasted 200 ms. The mutex is now named for the journal's folder, so
   only bridges that write the same day file contend.
+- **A decision journal mutex follows the folder as the OS opens it.**
+  Two spellings of one folder, such as `d:/rc-data/decisions` and
+  `D:\rc-data\Decisions`, hashed two mutex names, so two bridges could
+  append to the same day file at the same time. The name now folds the
+  drive case, the slashes, a `.` segment and a trailing separator. A
+  data directory the OS refuses still builds the journal and fails inside
+  the first write, as before.
 
 ### The agent contract in the client
 
