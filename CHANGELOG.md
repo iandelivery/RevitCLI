@@ -165,6 +165,14 @@ releases before v1.12.0 live on the
   bridge build before this change and one after do not exclude each
   other on one data folder, so update every Revit's bridge on one
   machine together.
+- **`GET /api/health` shows where the journals live and which lines were
+  lost.** With the API key it now carries a `journals` object with
+  `data_dir` and `log_dir` as absolute folders and `write_failures`
+  counting the lines each writer could not persist — `decisions`,
+  `failures`, `operations` and `log` — so a loss behind a held mutex is
+  visible without opening the bridge log. The bridge logs one
+  `data_directory` line at startup with both folders. The public answer
+  still carries liveness only.
 
 ### Host state and the dialog ladder
 
