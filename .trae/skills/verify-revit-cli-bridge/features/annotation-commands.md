@@ -438,7 +438,6 @@ Run "spot-persp" ($U + @("create_spot_elevation","--view_id","699851","--element
 Run "spot-noelem" ($U + @("create_spot_elevation","--view_id","312","--element_id","999999"))              # "Element with ID 999999 not found."
 Run "spot-noparam-raw" ($U + @("raw","-j",'{"command":"create_spot_elevation","parameters":{"view_id":312}}'))   # since PRs #377/#378: "Parameter 'element_id' is required." (router invalid_parameter; was "element_id is required and must be an integer." — live 2026-12-22)
 Run "spot-noparam" ($U + @("create_spot_elevation","--view_id","312"))                                      # CLIENT exit 1 "Error: --element_id is required"
-Run "spot-noparam-raw" ($U + @("raw","-j",'{"command":"create_spot_elevation","parameters":{"view_id":312}}'))   # exit 4 "element_id is required and must be an integer."
 Run "coord"    ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804"))   # value_string "" / lower_value_string ""
 Run "coord-dry" ($U + @("create_spot_coordinate","--view_id","312","--element_id","176804","--dry-run"))
 

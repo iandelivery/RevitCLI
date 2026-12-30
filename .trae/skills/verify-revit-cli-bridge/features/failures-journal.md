@@ -69,7 +69,7 @@
   refused.` — `refused` added by PR #378);
   the CLIENT pre-validates `--limit` and `--since` with its own texts
   and exit 1, sending nothing
-  (`client\internal\client\builtin\failures.go:87-90`, `:99-104`) —
+  (`client\internal\client\builtin\failures.go:87-92`, `:99-105`) —
   live 2026-12-20: `failures --limit 0` → `Error: --limit must be an
   integer from 1 to 500, got "0"`; a `--since` without an offset →
   `--since must be an RFC 3339 timestamp with an offset, such as

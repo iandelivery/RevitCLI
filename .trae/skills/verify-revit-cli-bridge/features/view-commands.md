@@ -135,7 +135,8 @@ schedules and browser rows fall to the generic refusal.
   2026-12-03; the old `Element with ID N is not a view.` is gone with the
   guard rework) and top-level `outcome:"not_started"` — every view
   refusal carries it, since each branch funnels through
-  `CommandResponse.ViewRejected` (`HandlerUtilities.cs:214-233`,
+  `CommandResponse.ViewRejected` (`HandlerUtilities.cs:214-233`, the
+  Template arm at `:224-229`,
   `Abstractions/CommandResponse.cs:118-126`; PR #333; since PRs
   #377/#378 with the units echo and journal `refused`). Template source → `View N is a
   view template. Pass a
@@ -287,7 +288,8 @@ schedules and browser rows fall to the generic refusal.
   `shadow_file_type` names its own key; the jpg/tga/tif spellings the
   schema never declared are refused too). All five declared file types
   export with real files (png, bmp, jpeg, tiff, targa; live
-  2026-12-22). `--resolution` defaults to 2000, `:89`). The typed client
+  2026-12-22). `--resolution` defaults to 2000,
+  `ExportViewHandler.cs:101`). The typed client
   has NO `--view_id` parameter: `export_view --view_id 312` is a client
   exit 1 `Error: unknown parameter '--view_id' for 'export_view'` (live
   2026-12-15) — export a specific view by id via `set_active_view` first,
@@ -484,7 +486,7 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   operation` (also on a schedule target — the guard fires before the
   temporary-visibility code); export_view applies only the template
   check to the view active at call time
-  (`ExportViewHandler.cs:46`) — a template is theoretically refused
+  (`ExportViewHandler.cs:57-59`) — a template is theoretically refused
   there, which stays unreachable; see the export_view bullet.
 - Product gap, recorded and not fixed: `isolate_elements` accepts its
   own target view in `element_ids`. `isolate_elements --view_id 312
@@ -561,7 +563,7 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
   that `warning_policy=rollback` asked for; a real run Revit leaves
   uncommitted answers exit 4 `Command '<cmd>' failed: Revit reports
   transaction '<name>' as <status> after Commit, so nothing was
-  committed.` (the Execute catch, `CommandRouter.cs:155-167`;
+  committed.` (the Execute catch, `CommandRouter.cs:171-183`;
   source-read — no drive
   reproduced a non-Committed status). One visible
   effect remains on `duplicate_view
@@ -625,8 +627,8 @@ Run "sel-bad"   ($U + @("select_elements","--limit","0"))               # exit 4
 - `export_element_snapshot` leaves nothing on the model and the undo
   stack (PR #400, merged a7256e0): the hide, the section box and the
   export all run inside ONE TransactionGroup ("CLI Element Snapshot",
-  `ExportElementSnapshotHandler.cs:156`) that is always
-  `group.RollBack()`-ed in a `finally` (`:252-255`), so the committed
+  `ExportElementSnapshotHandler.cs:158`) that is always
+  `group.RollBack()`-ed in a `finally` (`:257`), so the committed
   hide-and-restore cycle the older text described is REMOVED —
   `undo` after a snapshot reaches only the caller's own changes, and a
   section box the snapshot set is gone again afterwards. Oracle trap
