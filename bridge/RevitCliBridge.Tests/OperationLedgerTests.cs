@@ -1,18 +1,25 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using RevitCliBridge.Tasks;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace RevitCliBridge.Tests
 {
     public sealed class OperationLedgerTests : IDisposable
     {
         private readonly string _directory;
+        private readonly ITestOutputHelper _output;
 
-        public OperationLedgerTests()
+        public OperationLedgerTests(ITestOutputHelper output)
         {
+            _output = output;
             _directory = Path.Combine(Path.GetTempPath(), "revit-cli-operation-ledger-" + Guid.NewGuid().ToString("N"));
         }
 
@@ -69,6 +76,36 @@ namespace RevitCliBridge.Tests
             var next = ledger.Append(OperationLine.Accepted("t2", "r2", "ping"));
 
             Assert.Equal(terminal.Seq + 1, next.Seq);
+        }
+
+        [Trait("Category", "Perf")]
+        [Fact]
+        public void Perf_Append_TerminalLineWithAHundredThousandIdReceipt()
+        {
+            var scope = WriteReceiptCapture.Open();
+            WriteReceiptCapture.RecordChange(Enumerable.Range(1, 100_000).Select(i => (long)i), new long[0], new long[0]);
+            var receipt = scope.Receipt;
+            WriteReceiptCapture.Restore(null);
+            var ledger = new OperationLedger(_directory);
+            var samples = new List<double>();
+            for (var i = 0; i < 5; i++)
+            {
+                var line = OperationLine.Transition("t1", "r1", "create_wall", CliTaskStatus.Completed,
+                    TaskOutcome.Applied, false, "rac", receipt);
+                var sw = Stopwatch.StartNew();
+                ledger.Append(line);
+                sw.Stop();
+                samples.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            samples.Sort();
+            string[] lines = File.ReadAllLines(TheDayFile());
+            string last = lines[lines.Length - 1];
+            int bytes = Encoding.UTF8.GetByteCount(last) + 1;
+
+            _output.WriteLine($"Perf Append terminal line, 100,000-id receipt: {bytes} bytes; median {samples[2]:F3} ms; min {samples[0]:F3}; max {samples[4]:F3}");
+            Assert.Equal(5, lines.Length);
+            Assert.Equal(100_000L, (long)JObject.Parse(last)["receipt"]!["created_count"]!);
+            Assert.True(bytes < 65_536, $"the terminal line is {bytes} bytes");
         }
 
         [Fact]
