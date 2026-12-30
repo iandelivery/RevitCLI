@@ -15,7 +15,7 @@ If a linked file starts depending on the Revit API, remove it from the
 `<ItemGroup>` in `RevitCliBridge.Tests.csproj` and refactor the pure logic into
 `RevitCliBridge.Abstractions` instead.
 
-**1401 tests** in `RevitCliBridge.Tests` and **43** in `RevitCliBridge.ArchTests`.
+**1401 tests** in `RevitCliBridge.Tests` and **45** in `RevitCliBridge.ArchTests`.
 All tests are deterministic, independent, and free of network or
 Revit-process dependencies, so they run identically locally and in CI/CD.
 The suite tables below list part of the unit suites; the totals come from the
@@ -78,7 +78,7 @@ summary line of each `dotnet test` run under [Running](#running).
 
 ### Architecture tests
 
-`RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil, 43 tests) reads the compiled
+`RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil, 45 tests) reads the compiled
 `RevitCliBridge.dll` as metadata. The assembly is never loaded, so the
 Revit-typed types never enter the test host and the suite runs in CI without
 Revit. The project builds the bridge in `Debug R19` after itself and copies the
@@ -143,6 +143,11 @@ rot. A second fact inventories every `WaitHandle.WaitOne` site: the two
 file-mutex writers and the three event waiters, each with its role, so
 a new blocking wait states its role or reroutes through the writers.
 `MutexNamingTests` keeps every mutex name literal inside `JournalFile`.
+`MutexReleaseTests` holds the release rule (#431 item 3): every
+`Mutex.ReleaseMutex` call runs inside a finally behind a conditional
+branch, the method holds its `WaitHandle.WaitOne` inside a try, and the
+two writers (`JournalFile.Append`, `CliLogger.UnderFileMutex`) are a
+closed inventory.
 
 `DeclaredParameterReadsTests` holds the parameter-read rule: every concrete
 handler declares, in `Parameters`, each key it reads from its `parameters`
@@ -264,8 +269,7 @@ The suite is CI-safe by construction:
   the unit tests with `--no-build`, against the bridge the solution build
   produced.
 - **Deterministic** — no `DateTime.Now` assertions, no `Thread.Sleep` racing.
-- **Fast** — 1401 unit tests and 43 architecture tests; runs on every PR
-  without gating.
+- **Fast** — 1401 unit tests and 45 architecture tests; runs on every PR
   without gating.
 - **Independent** — tests can run in any order and in parallel (except the
   `[Collection(StaticState)]` group, which xUnit serializes automatically).

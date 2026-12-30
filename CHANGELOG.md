@@ -128,6 +128,11 @@ releases before v1.12.0 live on the
   old DecisionRegistry-only lint is replaced by the general one, and a
   second fact keeps the list of blocking waits closed: the two
   file-mutex writers and the three event waiters, each with its role.
+- **The build fails on a mutex release outside its finally.** Every
+  `Mutex.ReleaseMutex` call must run in the finally of the try that
+  holds the wait, behind the `if (held)` branch, and the two writers
+  are a closed inventory, so a new named-mutex site holds the release
+  shape the abandoned-mutex adoption depends on.
 
 ### Task truth and the operation ledger
 
