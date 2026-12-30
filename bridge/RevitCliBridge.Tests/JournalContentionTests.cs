@@ -78,6 +78,18 @@ namespace RevitCliBridge.Tests
             Assert.Contains("t_other", File.ReadAllText(DayFile(other)));
         }
 
+        [Fact]
+        public void TransitionLine_BehindTheHeldMutex_ThrowsTimeoutWithinHalfASecond()
+        {
+            var ledger = new OperationLedger(_directory);
+            var line = OperationLine.Transition("t_held", null, "ping", CliTaskStatus.Completed, TaskOutcome.Applied, false, null);
+
+            var held = HoldBehind(ledger.MutexName, () => ledger.Append(line, JournalFile.MutexWait));
+
+            Assert.True(held.Elapsed < HalfASecond, $"The transition line returned after {held.Elapsed.TotalMilliseconds:F0} ms behind the held mutex.");
+            Assert.IsType<TimeoutException>(held.Thrown);
+        }
+
         [Theory]
         [InlineData(Journal.Decisions)]
         [InlineData(Journal.Failures)]
