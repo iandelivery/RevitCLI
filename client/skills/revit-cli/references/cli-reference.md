@@ -170,6 +170,19 @@ Port allocation scheme (when `auto_port` is true):
 
 Port 5000 is reserved as a legacy fallback; if a version's range is exhausted, the bridge falls back to the configured port or an ephemeral OS-assigned port.
 
+`configure check` talks to every discovered bridge with the API key and surfaces journal health:
+
+```text
+Connectivity:
+  [✓] Revit 2019  PID 8124  port 5011: healthy  floorplan.rvt
+      journal write failures: decisions 0 failures 2 operations 0 log 0
+
+Data directory:        C:\Users\me\AppData\Local\revit-cli
+Log directory:         C:\Users\me\AppData\Local\RevitCliBridge\Logs
+```
+
+The `journal write failures` line appears only when at least one counter is above zero; each nonzero counter is a line a journal or the log could not persist. `Log directory:` is the bridge's own log folder, taken from the first healthy instance's keyed `/api/health` answer. Without an API key, or when the instance is unreachable, neither line appears.
+
 ## Architecture Notes
 
 This skill ships a Go port of the C# `RevitCliClient`, following the same patterns:

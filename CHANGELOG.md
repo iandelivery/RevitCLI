@@ -173,6 +173,13 @@ releases before v1.12.0 live on the
   visible without opening the bridge log. The bridge logs one
   `data_directory` line at startup with both folders. The public answer
   still carries liveness only.
+- **`configure check` shows the bridge's journal health.** The
+  Connectivity section sends the API key and, when the bridge reports
+  lost lines, prints one line — `journal write failures: decisions N
+  failures N operations N log N` — where the healthy line used to be the
+  whole story. The locations section prints the bridge's `Log directory:`
+  beside `Data directory:`, so a loss names the folder to open. Without
+  an API key, or for an unreachable instance, the output is unchanged.
 
 ### Host state and the dialog ladder
 
