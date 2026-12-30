@@ -48,9 +48,9 @@ namespace RevitCliBridge.ArchTests
             ("RevitCliBridge.Hosting.CliBridgeStateManager::Initialize",
                 "startup: the failure purge, the lost-operation scan and the decision recovery run once, before the server accepts a request"),
             ("RevitCliBridge.Hosting.CliBridgeStateManager::Toggle",
-                "the toggle runs the same startup I/O on a user action; every write waits at most JournalFile.MutexWait"),
+                "the toggle runs the startup purge, the lost-operation scan and the decision recovery on a user action, before the server accepts again; the lost-operation marks wait JournalFile.ArrivalWait and the purges delete what they can without a mutex"),
             ("RevitCliBridge.Tasks.TaskRegistry::Submit",
-                "the arrival line answers HTTP 503 on a failed write, so the task registry holds SubmitLock across it; the write waits at most JournalFile.MutexWait and the arrival wait is 5 s on an HTTP thread"),
+                "the arrival line answers HTTP 503 on a failed write, so the task registry holds SubmitLock across it; the arrival write waits JournalFile.ArrivalWait (5 s) on the HTTP thread"),
             ("RevitCliBridge.Models.CliBridgeConfigLoader::Bootstrap",
                 "the first config load reads the file once under the bootstrap lock, before any thread can read a snapshot; the file is small and local"),
         };
