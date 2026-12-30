@@ -135,6 +135,14 @@ releases before v1.12.0 live on the
   `wait_for_task` early and the ledger recorded a timeout that never
   happened. The handler now only waits for the task to end; the task's own
   watcher owns the budget, and a disconnect ends the request alone.
+- **A write's `receipt` caps its id lists and counts every change.**
+  `created`, `deleted` and `modified` keep the first 200 element ids each
+  and no longer grow with the write. `created_count`, `deleted_count` and
+  `modified_count` are new and carry the full numbers. The ledger line of
+  a bulk write over tens of thousands of elements stays under 64 KB, and
+  the next line's `seq` continues. **Upgrade:** a reader that measured a
+  write by the length of a list reads the count instead. The revit-cli
+  client reads only whether a list is empty and needs no change.
 
 ### Host state and the dialog ladder
 
