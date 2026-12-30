@@ -47,7 +47,7 @@ namespace RevitCliBridge.Tests
         public void Dispose()
         {
             CliLogger.Shutdown();
-            ResetLogger(null);
+            ResetLogger(TestLogFolder.Folder);
             try { Directory.Delete(_dir, recursive: true); } catch { }
         }
 
