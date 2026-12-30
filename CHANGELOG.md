@@ -292,6 +292,14 @@ releases before v1.12.0 live on the
   drive case, the slashes, a `.` segment and a trailing separator. A
   data directory the OS refuses still builds the journal and fails inside
   the first write, as before.
+- **A Revit whose sibling holds the log mutex drops that line instead of
+  writing it unlocked.** The log's mutex had one name for the whole
+  machine and a five-second wait, and a line that outlasted the wait was
+  written without the mutex, where it could land in the middle of a
+  sibling's line; a mutex another user had already created under the
+  same name degraded to the same unlocked write. The mutex is now named
+  for the log folder like the journals', waits 200 ms, and a line it
+  cannot take in time is dropped and counted in `log_write_failures`.
 
 ### The agent contract in the client
 
