@@ -394,11 +394,22 @@ directory. Each line is grep-filterable:
 [2026-08-13 14:31:02.000] [WARN] plugin_rejected_unsigned dll=evil.dll reason="unsigned and allow_unsigned_plugins is false"
 ```
 
-- **Buffered I/O**: 4 KB `StreamWriter` with auto-flush; `Shutdown()` forces a
-  final flush during teardown (called from `CliBridgeStateManager.Cleanup`).
+- **One writer thread**: every caller formats its line, hands it to a
+  queue of 10,000 entries and returns, so no Revit thread waits on the
+  disk. A background thread owns the file: it takes the named log mutex
+  (without a bound, since nobody waits for it), seeks to the end, writes
+  and flushes. A line that does not fit the queue is dropped and counted
+  in `MetricsCollector.log_write_failures`. `Shutdown()` queues a close
+  behind the pending lines and waits up to 2 s for it, so every queued
+  line is written before the file closes (called from
+  `CliBridgeStateManager.Cleanup`); a line logged after it opens the file
+  again.
 - **Levels**: `Info`, `Warn`, `Error` — each accepts `params (string, object)[]`
   fields rendered as `key=value` pairs.
 - **Daily rotation**: file name includes `yyyy-MM-dd`; new day → new file.
+  On open, a file that does not end in a line break gets one first, so a
+  line torn by a crash stays alone on its line, and the day files older
+  than 30 days are deleted.
 - **Write failures**: a failed open, write or flush drops the writer and
   counts the lost line in `MetricsCollector.log_write_failures`; the next
   line opens the file again. The first failure after a written line goes

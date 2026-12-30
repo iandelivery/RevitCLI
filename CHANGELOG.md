@@ -101,6 +101,20 @@ releases before v1.12.0 live on the
   line was dropped, and every other thread or process waited 5 s per line
   and then wrote without the mutex. The logger now treats the abandoned
   mutex as owned, writes the line and releases the mutex.
+- **The bridge log is written by one background thread, so no command
+  thread waits on the log file.** Every caller wrote its line on its own
+  thread under the log mutex, so a Revit or HTTP thread paid the seek,
+  the write and the flush per line, and lost the line when the 200 ms
+  wait ran out. A caller now hands its line to a queue of 10,000 entries
+  and returns at once. The writer waits for the mutex as long as it
+  takes and adopts one a process abandoned, so a line logged behind a
+  held mutex lands after the release instead of being dropped. A line
+  that does not fit the queue is dropped and counted in
+  `log_write_failures`. On open, a file that does not end in a line
+  break gets one first, so a line torn by a crash stays alone on its
+  line, the file carries no byte order mark, and the day files older
+  than 30 days are deleted. A bridge that ends loses at most the lines
+  still in the queue; `Shutdown` drains them for up to 2 s.
 
 ### Task truth and the operation ledger
 
