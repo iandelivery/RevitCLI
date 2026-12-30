@@ -144,11 +144,10 @@ file-mutex writers and the three event waiters, each with its role, so
 a new blocking wait states its role or reroutes through the writers.
 `MutexNamingTests` keeps every mutex name literal inside `JournalFile`.
 `MutexReleaseTests` holds the release rule (#431 item 3): every
-`Mutex.ReleaseMutex` call runs inside a finally whose try holds the
-`WaitHandle.WaitOne`, behind a conditional branch, so a wait that gave
-up or adopted an abandoned mutex never reaches an unconditional
-release, and the two writers (`JournalFile.Append`,
-`CliLogger.UnderFileMutex`) are a closed inventory.
+`Mutex.ReleaseMutex` call runs inside a finally behind a conditional
+branch, the method holds its `WaitHandle.WaitOne` inside a try, and the
+two writers (`JournalFile.Append`, `CliLogger.UnderFileMutex`) are a
+closed inventory.
 
 `DeclaredParameterReadsTests` holds the parameter-read rule: every concrete
 handler declares, in `Parameters`, each key it reads from its `parameters`
