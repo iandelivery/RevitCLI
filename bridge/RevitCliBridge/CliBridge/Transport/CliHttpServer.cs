@@ -1079,14 +1079,16 @@ namespace RevitCliBridge.Transport
         /// <summary>
         /// GET /api/health — liveness for anyone: <c>status</c>,
         /// <c>timestamp</c> and <c>read_only</c>. The host state, the
-        /// pending count and the oldest pending decision are added for a
+        /// pending count, the oldest pending decision and the journal
+        /// folders with their write-failure counters are added for a
         /// caller the API key let through, or while auth is off.
         /// </summary>
         private static async Task HandleHealthCheckAsync(HttpListenerRequest request, HttpListenerResponse response)
         {
             bool readOnly = CliBridgeConfigLoader.Config.ReadOnly;
             var payload = CliBridgeConfigLoader.ValidateToken(request.Headers["Authorization"])
-                ? HealthPayload.WithHost(HostPayload(), PendingDecisions(), DecisionSummary(), readOnly)
+                ? HealthPayload.WithHost(HostPayload(), PendingDecisions(), DecisionSummary(),
+                    CliDataDirectory.Resolve(), CliLogger.LogDirectory, MetricsCollector.WriteFailureCounts(), readOnly)
                 : HealthPayload.Liveness(readOnly);
             await HttpIo.WriteJsonResponseAsync(response, payload);
         }
