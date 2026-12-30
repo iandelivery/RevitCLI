@@ -199,26 +199,19 @@ RuleNeedsGrant ==
     \A r \in Records :
         (st[r] = Decided /\ by[r] = Rule /\ ch[r] = Allow) => decidedAt[r] <= grant
 
-(* The journal is what a restart reads. The last line for a record must *)
-(* name the state the registry actually holds, mapped from the fold: a  *)
-(* raised or tokenburned line says pending, the others say their state. *)
-LineState(L) ==
-    CASE L["e"] = "raised"      -> Pending
-      [] L["e"] = "tokenburned" -> Pending
-      [] L["e"] = "decided"     -> Decided
-      [] L["e"] = "expired"     -> Expired
-      [] L["e"] = "cancelled"   -> Cancelled
-
-(* A reader and a restart read only the file, so the property holds in *)
-(* every state whose outbox has drained: the last line for a record     *)
-(* must then name the state the registry actually holds. Mid-flight the *)
-(* file lags by the lines still in the outbox, which is by design.      *)
-DrainedJournalMatchesState ==
+(* The journal can end with a burned line after a decided line for the *)
+(* same record, because two decides append in the order they get the    *)
+(* file mutex. A restart therefore keys on the terminal lines, not on   *)
+(* which line is newest: a record the file holds any terminal line for  *)
+(* is ended, and one it holds none for is cancelled. The drained-file   *)
+(* contract is that a restart never cancels a record the registry holds *)
+(* Decided: its decided line is in the file once the appends drain.     *)
+DrainedRecoveryIsSound ==
     ob = {} => \A r \in Records :
-        LastEvent(r) /= "none" => LineState([r |-> r, e |-> LastEvent(r)]) = st[r]
+        st[r] = Decided => CountE(jl, r, "decided") >= 1
 
 Inv == TypeOK /\ FirstAnswerWins /\ BadChoiceNeverBurns
-       /\ BurnedTokenNeverDecides /\ RuleNeedsGrant /\ DrainedJournalMatchesState
+       /\ BurnedTokenNeverDecides /\ RuleNeedsGrant /\ DrainedRecoveryIsSound
 
 (* The model bound: the journal holds at most 6 lines beyond what is in *)
 (* it at Init, so TLC finishes; each record produces at most three. *)

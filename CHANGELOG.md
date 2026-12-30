@@ -277,13 +277,17 @@ releases before v1.12.0 live on the
   token the remote channel holds; with the pending decision id now behind
   the key on `GET /api/health`, a caller who has neither the key nor the
   token can no longer reach the registry's failure count.
-- **A TLA+ model checks the decision registry's fold and journal** on six
-  invariants, with replay tests against the real registry for each. TLC
-  found an order that breaks the drained-file invariant: the token's
-  burned line can land in the journal after the person's decided line,
-  and a restart then reads the newest event as `token_burned` and
-  cancels a decision the person made. The replay test pins that order
-  until the append-order fix lands.
+- **A restart no longer cancels a decision a person made.** The token's
+  burned line can land in the journal after the decided line, because
+  two racing decides append in the order they get the file mutex; a
+  restart then read the newest event as `token_burned` and cancelled
+  the decided decision. `MarkLostOnStartup` now keys on the terminal
+  lines (`decided`, `expired`, `cancelled`) and cancels only a record
+  the journal holds no terminal line for, so the inverted order is
+  harmless and a burned token without an answer is still cancelled.
+  The TLA+ model checks the repaired contract over its whole reachable
+  space, and a replay test drives the real registry with the inverted
+  file.
 - **The `doc_close --all` question names every document it will close.**
   The destructive decision used to ask about the active document and then
   close all the others. It now lists each non-active, non-linked document
