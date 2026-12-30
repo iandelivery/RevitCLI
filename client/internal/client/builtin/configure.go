@@ -215,26 +215,59 @@ func configureCheck(_ []string) int {
 		fmt.Println()
 	}
 
+	logDir := ""
 	if len(instances) > 0 {
 		fmt.Println("Connectivity:")
 		for _, inst := range instances {
-			url := fmt.Sprintf("http://localhost:%d/api/health", inst.Port)
-			resp, err := http.Get(url)
+			base := fmt.Sprintf("http://localhost:%d", inst.Port)
+			req, err := http.NewRequest(http.MethodGet, base+"/api/health", nil)
 			if err != nil {
 				fmt.Printf("  [✗] Revit %d  PID %d  port %d: unreachable\n", inst.Version, inst.Pid, inst.Port)
 				continue
 			}
+			auth.WithAuth(req, base)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				fmt.Printf("  [✗] Revit %d  PID %d  port %d: unreachable\n", inst.Version, inst.Pid, inst.Port)
+				continue
+			}
+			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
+			var health struct {
+				Journals *struct {
+					LogDir        string `json:"log_dir"`
+					WriteFailures struct {
+						Decisions  int `json:"decisions"`
+						Failures   int `json:"failures"`
+						Operations int `json:"operations"`
+						Log        int `json:"log"`
+					} `json:"write_failures"`
+				} `json:"journals"`
+			}
+			_ = json.Unmarshal(body, &health)
 			doc := inst.Document
 			if doc == "" {
 				doc = "(no document)"
 			}
 			fmt.Printf("  [✓] Revit %d  PID %d  port %d: healthy  %s\n", inst.Version, inst.Pid, inst.Port, doc)
+			if j := health.Journals; j != nil {
+				f := j.WriteFailures
+				if f.Decisions > 0 || f.Failures > 0 || f.Operations > 0 || f.Log > 0 {
+					fmt.Printf("      journal write failures: decisions %d failures %d operations %d log %d\n",
+						f.Decisions, f.Failures, f.Operations, f.Log)
+				}
+				if j.LogDir != "" && logDir == "" {
+					logDir = j.LogDir
+				}
+			}
 		}
 		fmt.Println()
 	}
 
 	fmt.Printf("Data directory:        %s\n", discovery.DataDir())
+	if logDir != "" {
+		fmt.Printf("Log directory:         %s\n", logDir)
+	}
 	fmt.Printf("Schema cache:          %s\n", discovery.CacheDir())
 	fmt.Printf("Instance registry:     %s\n", discovery.InstancesDir())
 	bin := binExePath()
