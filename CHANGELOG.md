@@ -120,6 +120,14 @@ releases before v1.12.0 live on the
   escaped so one event stays one physical line; a reader that split
   quoted values on `\"` alone now also meets `\\\\`, `\\r`, `\\n` and
   `\\t`.
+- **The build fails on file I/O inside any lock region.** The arch tests
+  walk every Monitor region in the compiled bridge and refuse a file
+  read or write, a stream flush, `Process.WaitForExit` or a journal
+  append reached from one, with seven deliberate sites on an allowlist
+  that names its reason and fails when a listed method is gone. The
+  old DecisionRegistry-only lint is replaced by the general one, and a
+  second fact keeps the list of blocking waits closed: the two
+  file-mutex writers and the three event waiters, each with its role.
 
 ### Task truth and the operation ledger
 

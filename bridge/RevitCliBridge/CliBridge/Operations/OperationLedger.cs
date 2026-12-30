@@ -45,11 +45,14 @@ namespace RevitCliBridge
         /// sequence number, flushes it, and returns the line as written. A
         /// file that does not end in a line break gets one first, so a torn
         /// line stays alone on its line. This is the arrival line and the
-        /// lost lines of a startup, which no lock holds, so the write waits
-        /// <see cref="JournalFile.ArrivalWait"/> for the mutex. Throws
-        /// <see cref="IOException"/> when the line cannot be written, or
-        /// <see cref="TimeoutException"/> when the mutex cannot be taken in
-        /// that time. Nothing is returned silently.
+        /// lost lines of a startup. The arrival line runs on the HTTP thread
+        /// before the task exists; TaskRegistry.Submit holds SubmitLock
+        /// across it, so the lock's reader is the registry, not this file.
+        /// The write waits <see cref="JournalFile.ArrivalWait"/> for the
+        /// mutex, and a timeout there answers HTTP 503 and refuses the task.
+        /// Throws <see cref="IOException"/> when the line cannot be written,
+        /// or <see cref="TimeoutException"/> when the mutex cannot be taken
+        /// in that time. Nothing is returned silently.
         /// </summary>
         public OperationLine Append(OperationLine line) => Append(line, JournalFile.ArrivalWait);
 

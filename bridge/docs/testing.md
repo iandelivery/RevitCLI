@@ -15,7 +15,7 @@ If a linked file starts depending on the Revit API, remove it from the
 `<ItemGroup>` in `RevitCliBridge.Tests.csproj` and refactor the pure logic into
 `RevitCliBridge.Abstractions` instead.
 
-**1400 tests** in `RevitCliBridge.Tests` and **45** in `RevitCliBridge.ArchTests`.
+**1401 tests** in `RevitCliBridge.Tests` and **43** in `RevitCliBridge.ArchTests`.
 All tests are deterministic, independent, and free of network or
 Revit-process dependencies, so they run identically locally and in CI/CD.
 The suite tables below list part of the unit suites; the totals come from the
@@ -56,7 +56,7 @@ summary line of each `dotnet test` run under [Running](#running).
 | HostMonitor | `HostMonitorTests.cs` | 15 | A disabled main window making the topmost window the dialog, an enabled one making no window a dialog, a modal window the probe cannot read still needing a person, progress and the settings window never the dialog, the decision window's exact title excluded and nothing else of the bridge's, a parked task reading `waiting_for_user` without any dialog, pump silence reaching `unresponsive` at the threshold and recovering, no main window being no evidence, silence without a task staying `idle`, the event dialog held until the window appears, the hang threshold read from the setting with its fallback, `since`, a new instance GUID per monitor, `Start`/`Stop` publishing snapshots and ending the thread |
 | Dialog ladder | `DialogLadderTests.cs` | 41 | Button captions, accelerators, command links and numeric codes resolving to result codes; the request validator naming a refused wait, an unknown button and an empty key; the deny list on id and message; rules loaded from a file with unknown buttons dropped and a broken file yielding none; rules found by id and by message fragment; the deny list winning over a rule and a declared answer; a rule answering by id or by text; a destructive rule falling to the hold; a declared answer beating the hold and a destructive one not; the hold using the requested length, the default, or nothing at zero; a nested dialog getting the deny list and the rules only; declared answers mapped from the queued command; the first common caption of a result code, and no caption for a code the table does not name |
 | Decision record, token, journal and journal contention | `DecisionRecordTests.cs`, `DecisionTokenTests.cs`, `DecisionJournalTests.cs`, `DecisionJournalContentionTests.cs` | 52 | The record in the wire form with every key present and the enumerations as wire names, a copy through JSON, an unknown value failing the read; the token's length, alphabet, hash and constant-time match; the journal appending one line per event with the `version` field first and the timestamp shape, reading the events of one decision and the newest across all, skipping torn and blank lines, a line without `version` reading back as version 1, purging old days; the contention tests, which hold a journal's mutex, named for its folder, from the test process: a raise that appends its line before it releases a long poll, an append behind the held mutex that gives up within half a second and logs the skipped line (from #423), and an append from a journal on another folder that writes its line without waiting |
-| Decision registry | `DecisionRegistryTests.cs`, `DecisionRegistryServiceTests.cs` | 25 | Raising with a token hash and copied options, the first answer winning and the second answering conflict with the recorded choice, token rejection, counting and burning, a bad choice spending no token, expiry, cancellation, a rule refused a destructive option without a grant and allowed with one, the task grant bound to the task and the fingerprint for its lifetime; the pending decision of a task, the oldest pending, the count, expiry and cancellation, the journal recovery that cancels what a crash left open and nothing else, the wait that wakes on a raise and times out, and the pruning of ended records after a day |
+| Decision registry | `DecisionRegistryTests.cs`, `DecisionRegistryServiceTests.cs` | 26 | Raising with a token hash and copied options, the first answer winning and the second answering conflict with the recorded choice, token rejection, counting and burning, a bad choice spending no token, expiry, cancellation, a rule refused a destructive option without a grant and allowed with one, the task grant bound to the task and the fingerprint for its lifetime; the pending decision of a task, the oldest pending, the count, expiry and cancellation, the journal recovery that cancels what a crash left open and nothing else, the wait that wakes on a raise and times out, the pruning of ended records after a day; a journal on the registry recording the Raised, Expired and Cancelled lines of `Expire` and `CancelForTask` beside the raised ones |
 | Decision registry model replay | `DecisionRegistryModelReplayTests.cs` | 6 | The invariants of `bridge/models/DecisionRegistry.tla` replayed against the real registry with a real journal on disk: the first answer winning with one decided line, a burned token refusing every later token answer without a line, an unknown choice leaving the token usable, a rule allowed a destructive option only behind a person's grant and only inside its lifetime, expired and cancelled lines naming the state a restart reads, and the order TLC found to break the drained-file invariant — a burned line landing after the decided line — pinned to what a restart does with it today |
 | Decision HTTP and fingerprint | `DecisionHttpTests.cs` | 32 | The status and error code of every outcome, the public payload keeping every wire field but the token hash and the failure count, the decide body read with the body token winning over the bearer and refused for a blank choice or an unknown key, the raise body validated field by field and an unknown key refused by the serializer; the fingerprint's shape, its change with the title or the path, and the shape the validator accepts |
 | Decision gate | `DecisionGateTests.cs`, `DecisionGateQuestionTests.cs` | 26 | The destructive decision raised with allow once, allow for this task and decline, the task parked before the wait and resumed after, a person's answer applied, decline and expiry with their refusal codes and outcome, a task grant letting the next command through without a decision and covering only its task and document, a lost record, a wait without a fingerprint, the question texts, the grant of each option, the hold options matching the button table and none destructive, the window's words in every language and a headline for every kind, and the pending wait |
@@ -78,7 +78,7 @@ summary line of each `dotnet test` run under [Running](#running).
 
 ### Architecture tests
 
-`RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil, 45 tests) reads the compiled
+`RevitCliBridge.ArchTests/` (net48 xUnit + Mono.Cecil, 43 tests) reads the compiled
 `RevitCliBridge.dll` as metadata. The assembly is never loaded, so the
 Revit-typed types never enter the test host and the suite runs in CI without
 Revit. The project builds the bridge in `Debug R19` after itself and copies the
@@ -128,6 +128,21 @@ fails the second rule until someone classifies it; a listed name whose
 handler is gone fails too, so the list cannot go stale. Unclassified
 writes are not refused at runtime, because that would block every new
 command until classified.
+
+`LockRegionIoTests` holds the concurrency rule (#431): nothing a Monitor
+region runs calls a `System.IO` file member, opens a `FileStream` or
+`StreamWriter`, flushes a stream, waits on `Process.WaitForExit`, or
+appends to a journal, where the region's reach is the whole call graph
+inside the assembly. Seven deliberate sites are in the allowlist, each
+with its reason: the three `TaskInfo` methods that keep the ledger line
+before the SSE frame under the task lock, the two `StateManager`
+methods that run the startup purge and recovery under their lock, and
+`TaskRegistry.Submit` with `CliBridgeConfigLoader.Bootstrap`. An
+allowlist entry whose method is gone fails the test, so the list cannot
+rot. A second fact inventories every `WaitHandle.WaitOne` site: the two
+file-mutex writers and the three event waiters, each with its role, so
+a new blocking wait states its role or reroutes through the writers.
+`MutexNamingTests` keeps every mutex name literal inside `JournalFile`.
 
 `DeclaredParameterReadsTests` holds the parameter-read rule: every concrete
 handler declares, in `Parameters`, each key it reads from its `parameters`
@@ -249,7 +264,8 @@ The suite is CI-safe by construction:
   the unit tests with `--no-build`, against the bridge the solution build
   produced.
 - **Deterministic** — no `DateTime.Now` assertions, no `Thread.Sleep` racing.
-- **Fast** — 1400 unit tests and 45 architecture tests; runs on every PR
+- **Fast** — 1401 unit tests and 43 architecture tests; runs on every PR
+  without gating.
   without gating.
 - **Independent** — tests can run in any order and in parallel (except the
   `[Collection(StaticState)]` group, which xUnit serializes automatically).
