@@ -29,6 +29,11 @@ namespace RevitCliBridge
     /// flush inside the mutex kept all 8000). The writer waits for the
     /// mutex without a bound, since nobody waits for the writer, and a
     /// mutex another process abandoned is adopted.
+    /// A value that contains a space, a quote, a backslash or a control
+    /// character is quoted with backslash, quote, carriage return, line
+    /// feed and tab escaped as their two-character forms, and the message
+    /// region escapes carriage return, line feed and tab, so one event is
+    /// one physical line that a line-based reader or grep sees whole.
     /// A failed open, write or flush drops the writer and counts the lost
     /// line in <c>MetricsCollector.log_write_failures</c>. The next line
     /// opens the file again. The first failure after a written line also
@@ -251,10 +256,10 @@ namespace RevitCliBridge
         private static string FormatLine(string level, string message, (string key, object value)[]? fields)
         {
             if (fields == null || fields.Length == 0)
-                return $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}";
+                return $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {EscapeLineBreaks(message)}";
 
             var sb = new StringBuilder(256);
-            sb.Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {message}");
+            sb.Append($"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {EscapeLineBreaks(message)}");
             foreach (var (key, value) in fields)
             {
                 sb.Append(' ').Append(key).Append('=');
@@ -265,18 +270,37 @@ namespace RevitCliBridge
 
         private static void AppendValue(StringBuilder sb, object value)
         {
-            if (value is string s)
-            {
-                if (s.Contains(" ") || s.Contains("\""))
-                    sb.Append('"').Append(s.Replace("\"", "\\\"")).Append('"');
-                else
-                    sb.Append(s);
-            }
+            string text = (value as string) ?? value?.ToString() ?? "";
+            if (NeedsQuotes(text))
+                sb.Append('"').Append(Escape(text)).Append('"');
             else
-            {
-                sb.Append(value);
-            }
+                sb.Append(text);
         }
+
+        /// <summary>Whether the value must be quoted, because a space, a
+        /// quote, a backslash or a control character would otherwise end
+        /// the token or break the line.</summary>
+        private static bool NeedsQuotes(string text) =>
+            text.IndexOfAny(SpacesAndControls) >= 0;
+
+        private static readonly char[] SpacesAndControls = { ' ', '"', '\\', '\r', '\n', '\t' };
+
+        /// <summary>Escapes backslash, quote, carriage return, line feed
+        /// and tab as their two-character forms.</summary>
+        private static string Escape(string text) => text
+            .Replace("\\", "\\\\")
+            .Replace("\"", "\\\"")
+            .Replace("\r", "\\r")
+            .Replace("\n", "\\n")
+            .Replace("\t", "\\t");
+
+        /// <summary>Escapes carriage return, line feed and tab in the
+        /// message region, which stays unquoted, so one event stays one
+        /// physical line.</summary>
+        private static string EscapeLineBreaks(string text) => text
+            .Replace("\r", "\\r")
+            .Replace("\n", "\\n")
+            .Replace("\t", "\\t");
 
         /// <summary>
         /// Opens the StreamWriter for today's log file as UTF-8 without a
