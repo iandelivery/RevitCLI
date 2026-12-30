@@ -78,7 +78,7 @@
   committed and not empty → Applied; live 2026-12-19), `not_started` or
   `unknown` on a timeout, `unknown` on `lost` — the status a request id
   reads after a restart while its task was open
-  (`TaskStateMachine.cs:193-205`; see the ledger section below);
+  (`TaskStateMachine.cs:199-211`; see the ledger section below);
   `receipt` only on a write whose transaction ended (the Write receipt
   bullet); `request_id` only while the task still holds it;
   `late_outcome` only when a timed-out
@@ -107,13 +107,15 @@
   2026-12-18: `applied`, `not_started` and `unknown` rows side by side).
   Cleanup
   runs at the end of the next command execution, so a 404 needs a later
-  command to trigger it.
+  command to trigger it (`CleanupOldTasks`, `TaskRegistry.cs:296-313`;
+  a `lost` task rides the COMPLETED cutoff — only failed and timed-out
+  tasks get the 3600 s one, `TaskRegistry.cs:305-307`).
 - `--request-id` dedup — a repeated `X-Request-Id` replays the retained
   task's status (terminal included) as plain JSON (200,
   `application/json`, no frames) without re-executing; the bridge logs
   `request_dedup request_id=<id> task_id=<tid>`. Reserving the id and
   creating the task is ONE step under the lock `SubmitLock`
-  (`TaskRegistry.Submit`, `TaskRegistry.cs:25,34-42`), so two same-id
+  (`TaskRegistry.Submit`, `TaskRegistry.cs:39,48-56`), so two same-id
   requests that arrive together run once. Only ACCEPTED requests
   store the id: since PR #245 a queue-full answer on the JSON path
   (`POST /api/execute`, 429 `Command queue is full (N). Try again
@@ -140,8 +142,10 @@
   StatusCode set), the JSON path 503 (`CliHttpServer.cs:439-445`). A
   lookup the registry cannot serve — the task was cleaned up by
   retention or the bridge restarted — falls back to the operation
-  ledger (`FindByRequestId`, `TaskRegistry.cs:93-102` →
-  `OperationLedger.RebuildTask`, `OperationLedger.cs:126-140`): a kept
+  ledger (`FindByRequestId`, `TaskRegistry.cs:112-124` →
+  `OperationLedger.RebuildTask`, `OperationLedger.cs:126-140`; since
+  PR #440, once the startup scan has run, an id the ledger never named
+  answers 404 without reading a day file, `TaskRegistry.cs:120`): a kept
   id answers 200 with the recorded status, an id whose newest line is
   still open answers 200 `status:"lost"`, `outcome:"unknown"`, result
   message "Revit restarted while the command was open. Its outcome is
@@ -156,7 +160,7 @@
   `515987f5-…`, the first run streaming accepted/progress/completed and
   the resend printing the plain-JSON snapshot, exit 0 both). Since PR
   #332 a PENDING task that times out releases its request id at
-  once (`TaskStateMachine.cs:182`): `GET /api/task?request_id=<id>`
+  once (`TaskStateMachine.cs:188`): `GET /api/task?request_id=<id>`
   answers 404 right after the deadline and a resend with the same
   `X-Request-Id` runs as a NEW task, while a completed or failed task
   keeps its id and the resend reads its snapshot (live 2026-12-18: a
@@ -170,13 +174,19 @@
   replay, the skip 200) and the terminal ledger line — never the SSE
   terminal frame nor the sync body. Shape
   `{commit_status,transaction_name,dry_run,document_title?,document_path?,
-  created[],deleted[],modified[]}` (`WriteReceipt.cs:12-47`), captured
+  created[],deleted[],modified[],created_count,deleted_count,
+  modified_count}` (`WriteReceipt.cs`; since PR #438 the counts join
+  and every id list is capped at 200 entries — `MaxIdsPerList`
+  `WriteReceipt.cs:23`, the counts at `:54-67`; live 2026-12-30: a
+  201-wall batch read `created_count:201` with a 200-entry `created`
+  list), captured
   by `DryRunTransaction.cs:54-84` and `WriteReceiptCapture.cs:20-62`
   from DocumentChanged (`BridgeApp.cs:111-120`) and attached to the task
   at `CommandRouter.cs:190-192` only when a transaction ended. Live: a
   committed wall → `commit_status:"committed"`,
-  `transaction_name:"CLI Create Wall"`, `created:[1093204]`,
-  `modified:[86962]`; a dry run → `commit_status:"rolled_back"`,
+  `transaction_name:"CLI Create Wall"`, `created:[1093199,1093200]`,
+  `created_count:2`, `modified:[86962]`, `modified_count:1` (live
+  2026-12-30); a dry run → `commit_status:"rolled_back"`,
   `dry_run:true`, `transaction_name:"[DRY-RUN] CLI Create Wall"`, empty
   lists, outcome `applied`; a wall rolled back by
   `warning_policy=rollback` → task `status:"failed"`,
@@ -499,8 +509,8 @@ Run "nowait" ($U + @("--no-wait","create_wall","--start-x","0","--start-y","0",
 #   ping printed the receipt, exit 0, and task -ti read completed/applied, exit 0)
 Run "poll"  ($U + @("task","-ti","<GUID>"))          # single GET: status completed + result
 # body keys (live 2026-12-20, a ping): command, completed_at, outcome, progress, request_id, result, started_at, status, task_id
-#   a committed create_wall also carries receipt (BuildTaskStatusPayload CliHttpServer.cs:988-989, attached to
-#   the task at CommandRouter.cs:174-176; source-read, not re-driven 2026-12-20)
+#   a committed create_wall also carries receipt (BuildTaskStatusPayload CliHttpServer.cs:982-983, attached to
+#   the task at CommandRouter.cs:190-192; live 2026-12-30 with created_count/deleted_count/modified_count)
 Run "undo"  ($U + @("undo"))                          # clean up the wall
 
 # dedup: same X-Request-Id twice (raw, so the Content-Type switch is visible)
@@ -530,7 +540,7 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
   `{task_id,command,status:"timeout",progress:0,outcome:"not_started",
   completed_at,result:{task_id,status:"error",message:"Skipped by the
   client before it started."}}` with NO `request_id` (released,
-  `TaskStateMachine.cs:182`; live 2026-12-21: the 200 captured while the
+  `TaskStateMachine.cs:188`; live 2026-12-21: the 200 captured while the
   hold ran); `revit-cli task -ti <id>` right after
   prints "No outcome yet. Do not resend until the model is read back.
   Run again with --wait 30." and exits 0; once the main thread dequeues
@@ -574,8 +584,8 @@ Run "typo" ($U + @("create_wall","--bogus","1"))   # "Error: unknown parameter '
 - Startup — every bridge enable appends a `lost`/`unknown` line per
   open operation and logs `[WARN] operation_ledger_marked_lost count=N`
   BEFORE "CLI Bridge enabled on port" (`TaskRegistry.MarkLostOnStartup`
-  `TaskRegistry.cs:224-242`, called from `CliBridgeStateManager.cs:206`
-  and `:358-371`, then `PurgeOldDays`); a failure there logs
+  `TaskRegistry.cs:245`, called from `CliBridgeStateManager.cs:374`,
+  then `PurgeOldDays`); a failure there logs
   WARN `operation_ledger_startup_failed` and the listener still
   starts. Live: count=1 for one planted open line.
 

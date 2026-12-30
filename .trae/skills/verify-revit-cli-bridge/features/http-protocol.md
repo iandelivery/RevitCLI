@@ -6,15 +6,18 @@
   since PR #367, liveness-only: `{status,timestamp,read_only}` (live
   2026-12-21: unkeyed health carried exactly those three keys). With a
   valid Bearer key the same route answers `{status,timestamp,read_only,
-  host,pending_decisions,decision}` (`HealthPayload.cs:19-38`, branch
-  `CliHttpServer.cs:1094-1096`; live 2026-12-21: the keyed body carried
-  all six keys) — the `read_only` key mirrors the session lock, and
+  host,pending_decisions,decision,journals}` (`HealthPayload.cs:19-38`,
+  branch `CliHttpServer.cs:1094-1096`; live 2026-12-21: the keyed body
+  carried the first six keys; since PR #442 a seventh `journals` key
+  joins them — `{data_dir,log_dir,write_failures:{decisions,failures,
+  operations,log}}`, live 2026-12-30) — the `read_only` key mirrors the
+  session lock, and
   `host.dialog` carries title/hwnd/buttons plus `ui_state` (live
   2026-12-19).
   `GET /api/identity` `{version,pid,port,hostname,commands_count,
-  bridge_instance_id}` (`CliHttpServer.cs:1156-1168`),
+  bridge_instance_id}` (`CliHttpServer.cs:1152-1164`),
   `GET /api/auth/status` `{auth_enabled,scheme:"Bearer",message}`
-  (handler `CliHttpServer.cs:1297-1307`) — both
+  (handler `CliHttpServer.cs:1293-1303`) — both
   answer 200 **without** a Bearer header (live 2026-12-21).
 - Protected surface — every other `/api/*` route (including
   `/api/health/` with a trailing slash) returns 401 +
@@ -167,11 +170,14 @@
   `by_command.<name>.errors`) since PR #290 (live 2026-12-22:
   `offset_viewport` showed count 4 / errors 3 — refusals count; the
   snapshot also carries `finalization_failures` and, since PR #427,
-  `log_write_failures`, live 2026-12-29). A failed open, write or flush
+  `log_write_failures`, live 2026-12-29, and since PR #442
+  `journal_write_failures` — decision/failure/operation journal WRITE
+  failures, not command failures (live 2026-12-30:
+  `{"decisions":0,"failures":0,"operations":0}`). A failed open, write or flush
   of the daily log drops the writer, counts the line in
   `log_write_failures` and opens the file again on the next call; the
   first failure after a written line also goes to `Trace` (PR #427,
-  `CliLogger.cs:105-112`, source-read at main 2dcd7ae, not driven
+  `CliLogger.cs:219-226`, source-read at main d7f947a, not driven
   live). A page whose rows weigh more than `max_page_size_bytes`
   (4 MiB) is cut and answers `has_more:true` (auth-and-config.md).
 - Rollback outcome (PR #299) — under `warning_policy: "rollback"` a
@@ -198,9 +204,11 @@
   `{server_running,total_tasks,pending_tasks,running_tasks,queue_size}`,
   `/api/metrics` `{uptime_seconds,total_commands,total_errors,
   avg_duration_ms,active_tasks,finalization_failures,
-  log_write_failures,by_command{<name>:{count,errors,
-  avg_duration_ms}}}` (live 2026-12-29 on a disposable Revit 2019 at
-  main 40bff05: eight keys in that order, both failure counters at 0),
+  log_write_failures,journal_write_failures{decisions,failures,
+  operations},by_command{<name>:{count,errors,
+  avg_duration_ms}}}` (since PR #442 nine keys — live 2026-12-30 on a
+  disposable Revit 2019: nine keys in that order, both failure
+  counters at 0; the 2026-12-29 build read eight),
   `/api/documents`
   `{documents[{title,path,is_active}],active_path}` (live 2026-12-20:
   200, one `is_active:true` row, `active_path` set), `/api/llms.txt`
@@ -214,9 +222,10 @@
   Every CommandDef in `/api/commands` and `/api/commands/{name}` carries
   `read_only` (always present; true for the 31 marker commands — live
   2026-12-12: `schema ping` shows `"read_only": true`). `active_tasks`
-  in `/api/metrics` always reads 0 (live 2026-12-13; source-read:
-  `MetricsCollector.cs:51-52` declares the counter and nothing
-  increments it), a product gap.
+  in `/api/metrics` always reads 0 (live 2026-12-13; source-read at
+  main d7f947a: `MetricsCollector.cs:20` declares the counter, the
+  increment/decrement helpers at `:53-54` have no callers, and nothing
+  else increments it), a product gap.
 - Read-only routes — `GET /api/read-only` → `{read_only}` and
   `POST /api/read-only` `{"enabled":bool}` →
   `{read_only,message}` ("Read-only mode enabled. Write commands are now
@@ -236,22 +245,29 @@
   looks one task up — both Bearer-gated (shapes in sse-and-tasks.md);
   both payloads carry `outcome` once the task ends or times out, the
   list rows too (`CliHttpServer.cs:1030-1047`; live 2026-12-18), and
-  a top-level `receipt` on a write (`BuildTaskStatusPayload` `:975-1028`,
-  the key at `:988-989`) — on `GET /api/task/{id}`,
+  a top-level `receipt` on a write (`BuildTaskStatusPayload`
+  `CliHttpServer.cs:969-1022`, the key at `:982-983`) — on
+  `GET /api/task/{id}`,
   `GET /api/task?request_id=`, the dedup replay and the skip's 200, not
   in the `/api/task` list rows (`:1030-1047`), never in the SSE terminal
-  frame nor the sync `/api/execute` body. Live shape after `create_wall`
-  (2026-12-19): `receipt:{commit_status:"committed",
-  created:[1093204], deleted:[], modified:[86962],
+  frame nor the sync `/api/execute` body. Since PR #438 the receipt
+  adds `created_count`/`deleted_count`/`modified_count` and caps every
+  id list at 200 entries (`WriteReceipt.cs` `MaxIdsPerList`; live
+  2026-12-30: a 201-wall batch read `created_count:201` with a
+  200-entry `created` list). Live shape after `create_wall`
+  (2026-12-30): `receipt:{commit_status:"committed",
+  created:[1093199,1093200], created_count:2, deleted:[],
+  deleted_count:0, modified:[86962], modified_count:1,
   document_path:"<path>", document_title:"model", dry_run:false,
   transaction_name:"CLI Create Wall"}`; a dry run gives
   `commit_status:"rolled_back"`, `dry_run:true`,
-  `transaction_name:"[DRY-RUN] CLI Create Wall"` and empty id lists.
+  `transaction_name:"[DRY-RUN] CLI Create Wall"` and empty id lists
+  (live 2026-12-30: `created_count:0`).
   Since PR #336 (commit 5f8bb0a) the queue-full check precedes the
   dedup lookup on BOTH execute paths: the 429 (`CliHttpServer.cs:419-425`,
   `SseExecuteHandler.cs:104-111`) runs before `TaskRegistry.Submit`, where
   the dedup now lives (`CliHttpServer.cs:430-436`;
-  `TaskRegistry.cs:34-42`), so a same `X-Request-Id`
+  `TaskRegistry.cs:48-56`), so a same `X-Request-Id`
   retry during a queue-full window answers 429, not a replay of the
   original task (the 2026-12-15 source-read said the reverse and held
   before #336). Live 2026-12-19: `max_command_queue_size` hot-reloaded
@@ -263,18 +279,20 @@
   full (1). Try again later."}`, q-2 → 429; after the hold
   `GET /api/task?request_id=q-1` read completed/applied. A pending
   task that times out releases its request id at once
-  (`TaskStateMachine.cs:182`): `GET /api/task?request_id=<id>` answers
+  (`TaskStateMachine.cs:188`): `GET /api/task?request_id=<id>` answers
   404 right after the deadline and a resend runs as a new task, while a
   completed or failed task keeps its id (live 2026-12-18). Since PR
-  #336 `TaskRegistry.FindByRequestId` (`TaskRegistry.cs:93-102`) falls
+  #336 `TaskRegistry.FindByRequestId` (`TaskRegistry.cs:112-124`) falls
   back to the operation ledger through `OperationLedger.RebuildTask`
-  (`OperationLedger.cs:126-140`): a kept id answers 200 with its
+  (`OperationLedger.cs:126-140`); since PR #440, once the startup scan
+  has run, an id the ledger never named answers 404 without reading a
+  day file (`TaskRegistry.cs:120`): a kept id answers 200 with its
   recorded status after retention cleanup or a restart; an id whose
   newest ledger line is still open (pending, running,
   waiting_for_user — `OperationLine.cs:89-98`) answers 200
   `status:"lost"`, `outcome:"unknown"`, `result.message:"Revit
   restarted while the command was open. Its outcome is unknown."` (the
-  `lost` transition, `TaskStateMachine.cs:193-201`); an id whose newest
+  `lost` transition, `TaskStateMachine.cs:199-211`); an id whose newest
   line is timeout/not_started (released) or an unknown id answers 404.
   Live 2026-12-19 after a relaunch with one planted open line: 200 lost.
   A resend carrying that id replays the lost snapshot instead of running

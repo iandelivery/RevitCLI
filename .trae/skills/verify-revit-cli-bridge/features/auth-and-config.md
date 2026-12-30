@@ -16,9 +16,13 @@
   (`AuthPolicy.cs:36-46`). Live 2026-12-21: `Bearer short` on the
   decide path → 401, the real key on `/api/status` → 200. Since PR #367
   `/api/health` answers liveness-only `{status,timestamp,read_only}`
-  without the key; `host`, `pending_decisions` and `decision` ride
+  without the key; `host`, `pending_decisions`, `decision` and, since
+  PR #442, `journals` ride
   only with a valid key (`HealthPayload.cs:19-38`,
-  `CliHttpServer.cs:1094-1096`; live 2026-12-21 split). Request bodies
+  `CliHttpServer.cs:1094-1096`; live 2026-12-21 split; live
+  2026-12-30: seven keys, `journals` =
+  `{data_dir,log_dir,write_failures:{decisions,failures,operations,
+  log}}`). Request bodies
   decode as UTF-8 unless a Content-Type charset names another encoding
   (PR #366, `BodyEncoding.cs:19-28` wired at `HttpIo.cs:69`).
   Live 2026-12-19: `/api/host` and
@@ -76,7 +80,15 @@
   2026-12-28).
 - Plugin trust — unsigned third-party DLLs in `CliBridgePlugins\` are
   rejected unless `allow_unsigned_plugins: true`; `trusted_publishers`
-  restricts to known subjects when set.
+  restricts to known subjects when set. The rejection is a WARN
+  `plugin_rejected_unsigned dll=<file> reason="unsigned and
+  allow_unsigned_plugins is false"` logged before "CLI Bridge enabled
+  on port", and the bridge still starts (live 2026-12-30: an empty
+  `csc /target:library` class dropped into the plugins folder read
+  exactly that line after a relaunch). Revit itself pops a
+  "Security - Unsigned Add-In" dialog for the unsigned bridge add-in
+  on every fresh launch — the dialog sweep answers "Load Once"
+  (SKILL.md launch section).
 - Config keys — 20 keys at this head
   (`bridge\RevitCliBridge\CliBridge\Models\CliBridgeConfig.cs:55-227`;
   PR #336 added no key (no ledger location or retention key); u5 added
@@ -193,7 +205,7 @@
   `WriteReceiptCapture.RecordChange` (`BridgeApp.cs:38`, `:111-124`;
   detached at `:90`), which feeds the write receipt's
   created/deleted/modified ids.
-- Config validation. Five keys are normalized at load
+- Config validation. Three keys are normalized at load
   (`ValidateSizeLimits` `CliBridgeConfig.cs:402-421` and
   `ValidateWarningPolicy` `:431-448`, both reached from `LoadFromFile`
   `:340-353`; PRs #290 and #299), each
@@ -412,8 +424,14 @@
   "Unknown configure sub-command"). `configure check` is read-only:
   running instances, installed add-ins per Revit version, a Connectivity
   block (health per instance — it says "(no document)" even with a model
-  open; it does not read documents), the data/schema-cache/registry paths
-  and a `Client binary` line (path + version, "stale, run 'revit-cli.exe
+  open; it does not read documents), the data/schema-cache/registry
+  paths, a `Log directory:` line (since PR #443, fed from the keyed
+  health's `journals.log_dir`, printed only when the bridge reports
+  one) plus a `journal write failures: decisions N failures N
+  operations N log N` line only when any counter is positive
+  (`configure.go:236-261`; live 2026-12-30: the `Log directory:` line
+  present and no failures line while every counter is 0), and a
+  `Client binary` line (path + version, "stale, run 'revit-cli.exe
   skill update'" when the installed copy lags the build);
   `configure port [--json]` prints `5000+(year-2018)*10+1` per version
   with the live port/pid when one is running.
@@ -626,13 +644,23 @@ $cfg | ConvertTo-Json -Depth 10 | Set-Content $cfgPath -NoNewline
   2, because the stale cache has no limit on get_views. Check
   `%LOCALAPPDATA%\revit-cli\cache\servers\schema-cache_<host>_<port>.json`
   before blaming the flag.
+- The bundled client binary can lag bridge head: the
+  `client\skills\revit-cli\revit-cli.exe` copy at v3.1.0-209 predating
+  PR #443 printed no `Log directory:` line in `configure check` while
+  the head source and a fresh build did (live 2026-12-30). For a
+  verification pass, build the client to a scratch path — from
+  `client\`, `go build -trimpath` with `-ldflags=-X
+  main.Version=$(git describe --tags --always --dirty)` to a scratch
+  `-o .\revit-cli.exe ./cmd/revit-cli` — rather than running
+  `client\build.ps1`, which would overwrite the repo's skill copy.
 - Product doc gaps (outside this skill), both closed by 2026-12-14:
   `bridge\README.md:81` now says a null or empty `api_key` never
   disables auth, and `bridge\docs\api-reference.md:714-723` describes
   the normalized keys instead of a range check (PRs #265, #290,
   #299). Both tables list `warning_policy`. Still open (source-read
-  2026-12-21): `api-reference.md:715` says the loader "normalizes four
-  keys" where the code normalizes five (`CliBridgeConfig.cs:368-448`,
-  `decision_ttl_seconds` missing from its list), and the
-  `notify_command` row (~`:704`) says default `null` while the code and
-  this file say `""`.
+  2026-12-30): `api-reference.md:715` says the loader "normalizes four
+  keys" where the code normalizes THREE (the two size limits and
+  `warning_policy`, `CliBridgeConfig.cs:402-448`; the
+  hang-threshold/decision-ttl fallback validators are deleted), and
+  the `notify_command` row (~`:704`) says default `null` while the
+  code and this file say `""`.

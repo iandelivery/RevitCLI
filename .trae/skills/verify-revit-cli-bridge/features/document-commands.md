@@ -384,16 +384,20 @@ Run "doc-open-back"  ($U + @("doc_open","--path","$SCRATCH\model.rvt"))   # re-a
   the task when any commit was recorded (`CommandRouter.cs:190-192`).
 - It surfaces ONLY on the task payload — `revit-cli task -ti <id>`,
   `GET /api/task/{id}`, `?request_id=`, the dedup replay and the skip's
-  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:975`)
+  200 all share `BuildTaskStatusPayload` (`CliHttpServer.cs:969`)
   — and on the terminal ledger line; never in the SSE terminal frame nor
   the sync `/api/execute` body (`TaskInfo.Receipt` is `[JsonIgnore]`,
   `TaskInfo.cs:49-50`). Shape
   `{commit_status, transaction_name, dry_run, document_title?,
-  document_path?, created[], deleted[], modified[]}`
-  (`WriteReceipt.cs:17-39`).
-- Live 2026-12-19: `create_wall 0,3000→5000,3000 --level-id 311 --height
-  2000` → `commit_status:"committed"`, `created:[1093204]`,
-  `modified:[86962]`, `transaction_name:"CLI Create Wall"`,
+  document_path?, created[], deleted[], modified[], created_count,
+  deleted_count, modified_count}`
+  (`WriteReceipt.cs`; since PR #438 the counts join and every id list
+  is capped at 200 entries — `MaxIdsPerList` at `:23`, the counts at
+  `:54-67`).
+- Live 2026-12-30: `create_wall 0,0→1000,0 --level-id 311` →
+  `commit_status:"committed"`, `created:[1093199,1093200]`,
+  `created_count:2`, `modified:[86962]`, `modified_count:1`,
+  `transaction_name:"CLI Create Wall"`,
   `document_title:"model"`, `dry_run:false`, task outcome `applied`. The
   same with `--dry-run` → `commit_status:"rolled_back"`, `dry_run:true`,
   `transaction_name:"[DRY-RUN] CLI Create Wall"`, EMPTY lists, outcome

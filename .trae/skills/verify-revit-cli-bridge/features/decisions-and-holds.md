@@ -185,23 +185,37 @@
   `decide <expired id> allow_once` printed `"error_code":
   "decision_expired","outcome":"expired"`, exit 1, same hint. The
   read-back task is `GET /api/task/{id}` (exit 0 by HTTP status).
-  Registry order, source-read at main 2dcd7ae (PR #411, line
-  numbers refreshed after PR #423 moved `Decide`): `Decide`
+  Registry order, source-read at main d7f947a (PR #411; line
+  numbers refreshed after PRs #423/#452): `Decide`
   folds the answer under the registry lock
-  (`DecisionRegistry.cs:264-275`, the fold call at `:271`, `Fold`
-  `:283-347`) and appends the journal line only AFTER the lock is
-  released (`:273`, the append at `:471-472`), so two racing answers
-  journal in the order they were
-  folded, never interleaved; the lock timing is not observable from a
+  (`DecisionRegistry.cs:274-291`, the fold call at `:281`, `Fold`
+  `:293`) and appends the journal line only AFTER the lock is
+  released (`:283`, the append at `:481`), so two racing answers fold
+  in lock order but journal in APPEND order — a line that misses the
+  journal mutex within its wait lands after a later line; the lock
+  timing is not observable from a
   drive. PR #423 (source-read at the same head, not driven live):
   `Raise` builds its `raised` line under the lock, appends it, and only
   then releases the long poll (`:132-139`), and `Expire` and
   `CancelForTask` collect their lines under the lock and append them
   after it (`:368-382`, `:390-404`). `DecisionJournal.Append` waits at
-  most 200 ms for the named mutex (`MutexWait`, `DecisionJournal.cs:86`,
-  `WaitOne` at `:126`); a line it cannot write in time throws at
-  `:128-129`, is logged as `decision_journal_write_failed` (`:148-149`)
-  and returns null, so it never blocks a reader.
+  most 200 ms for the named mutex (`MutexWait`, `JournalFile.cs:26`,
+  `WaitOne` at `:288`; the append path at `DecisionJournal.cs:124`
+  calls `JournalFile.Append`); a line it cannot write in time is
+  logged as `decision_journal_write_failed` and returns null, so it
+  never blocks a reader. Each journal line starts
+  `{"version":"1",...}` (live 2026-12-30 day file). Restart rule
+  (PR #452): `DecisionRegistry.MarkLostOnStartup`
+  (`DecisionRegistry.cs:224-247`, wired at
+  `CliBridgeStateManager.cs:287-302`) cancels only records whose
+  newest journal line is NOT terminal — a `decided`/`expired` record
+  survives a restart untouched, a `pending` one gains exactly one
+  `cancelled` line — and the startup log carries
+  `decisions_marked_lost count=N` (when N > 0) next to
+  `operation_ledger_marked_lost`. Live 2026-12-30: decision A
+  declined before a force-kill kept `raised,decided` with no
+  `cancelled`; pending B gained exactly one `cancelled`; the log read
+  `decisions_marked_lost count=1`.
 - Dialog holds — a Revit dialog raised inside a command goes through
   the ladder (`DialogLadder.Resolve`): the deny list first
   (`DialogDenyList`: DataFile/Data_File/Save/Discard/Overwrite —
@@ -253,7 +267,8 @@
   liveness-only `{status,timestamp,read_only}` (`HealthPayload.cs:19-24`,
   branch `CliHttpServer.cs:1094-1096`) — the drive recipes below need
   `Authorization: Bearer <key>` on the health probe (live 2026-12-21:
-  unkeyed → three keys, keyed → six).
+  unkeyed → three keys, keyed → six of that era; since PR #442 the
+  keyed body carries a seventh `journals` key — live 2026-12-30).
   `GET /api/host` serves the same snapshot (503 while
   stopping) and `GET /api/host/dialog.png` renders the held dialog
   (404 `No dialog is open.`, 504 `The window did not render in time.
@@ -451,6 +466,19 @@ revit-cli --pid <PID> decide $did allow_for_task
 revit-cli --pid <PID> decide d_00000000000000000000000000000000 allow_once -> exit 1
 #   {"decision": null, "error": "No decision has the id 'd_00000000000000000000000000000000'.", "error_code": "decision_not_found", "outcome": "unknown_decision"}
 revit-cli --pid <PID> task answer <ended task id> --button ok -> exit 5 "Task '<id>' holds no dialog waiting for an answer."
+
+# RESTART RULE (PR #452; live 2026-12-30 on a disposable Revit 2019): park decision A
+#   (doc_sync --compact true --no-wait), `decide <A> decline` (exit 0,
+#   task not_started / declined_by_human, journal `raised,decided`),
+#   park decision B and leave it pending, then stop ONLY our Revit and
+#   relaunch. The day journal
+#   (`%LOCALAPPDATA%\revit-cli\decisions\<yyyy-MM-dd>.jsonl`) shows A
+#   unchanged (raised, decided — NO cancelled appended) and B gaining
+#   exactly one `cancelled` line; the startup log reads
+#   `decisions_marked_lost count=1` next to
+#   `operation_ledger_marked_lost count=1`, both before "CLI Bridge
+#   enabled on port". The failure-journal count is unchanged across
+#   the restart (50 -> 50 live); the journal files persist by design.
 ```
 
 ## Gotchas

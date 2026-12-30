@@ -216,7 +216,7 @@ Run "flag-beats-json" ($U + @("raw","-j",'{"command":"get_units","units":{"lengt
   vocabulary errors above.
 - A `--units` flag placed after `raw -j` replaces a `units` key inside
   the JSON (`main.go:286-296` appends it after the raw handler's own
-  extras and the later map wins, `sseclient.go:212-216`; live
+  extras and the later map wins, `sseclient.go:217-221`; live
   2026-12-13: the JSON said yard, the flag said mm, exit 0 with an mm
   echo). Bad-unit probes must not carry the flag.
 - The page byte budget (`max_page_size_bytes`, 4 MiB default) weighs
