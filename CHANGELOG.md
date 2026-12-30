@@ -162,6 +162,12 @@ releases before v1.12.0 live on the
   the next line's `seq` continues. **Upgrade:** a reader that measured a
   write by the length of a list reads the count instead. The revit-cli
   client reads only whether a list is empty and needs no change.
+- **Every decision journal line names its schema version.** The line now
+  starts with `"version":"1"`, as the ledger's and the failure journal's
+  lines already do. **Upgrade:** a reader of the decision journal that
+  matches line prefixes reads the new first key; a line written by an
+  older bridge still reads back with `version` set to `"1"`, so nothing
+  breaks in the other direction.
 - **A large journal no longer loads into Revit's memory, and a locked
   old day file no longer stops the purge.** The decision journal, the
   failure journal and the operation ledger read their queries through

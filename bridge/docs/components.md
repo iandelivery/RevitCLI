@@ -71,7 +71,9 @@ transition. The arrival line, which an HTTP thread writes under
 is refused with 503 and nothing runs. A transition, which the Revit thread
 writes under the task lock, waits 200 ms; a failed write is logged as
 `operation_ledger_write_failed` and the task still reports. The lost lines
-of a startup wait 5 s like the arrival line.
+of a startup wait 5 s like the arrival line. The mutex naming, the wait
+per call site, the torn-line rule and the readers' contract are stated
+once in [threading.md](threading.md#journals-and-the-log).
 
 **Task lifecycle**: `pending → running → completed | failed | timeout`
 
@@ -190,7 +192,9 @@ or skipped, and builds every journal line under the registry lock and
 appends it once the lock is released. `DecisionJournal` appends one
 line per event under a mutex named for its folder, waits at most 200 ms
 for it, and skips and logs as `decision_journal_write_failed` a line it
-cannot write in time. `DecisionToken` hashes the token so
+cannot write in time. The mutex naming, the wait per call site and the
+torn-line rule are stated once in
+[threading.md](threading.md#journals-and-the-log). `DecisionToken` hashes the token so
 the registry never stores it. `DecisionHttp` maps every outcome to a status
 and an error code, strips the token hash from the record a client reads,
 and validates the raise and decide bodies. `DecisionGate` is the
@@ -275,9 +279,13 @@ refusal before the handler ran journals `refused` before those rules run. The jo
 appended under a mutex named for its folder, waited for at most 200 ms,
 and never rewritten, so a crash leaves at most a torn last line that
 readers skip. `CliBridgeStateManager` deletes the day
-files older than 30 days when the bridge starts, and `GET /api/failures`
-reads the journal through `FailureJournal.Query`, newest first. A journal
-write that fails, including a wait for the mutex longer than 200 ms, is
+files older than 30 days when the bridge starts — a day file another
+process still holds is logged as `journal_purge_skipped` and left for
+the next purge — and `GET /api/failures` reads the journal newest first
+through `FailureJournal.Query` without loading the day file. The mutex
+naming, the wait per call site and the torn-line rule are stated once
+in [threading.md](threading.md#journals-and-the-log). A journal write
+that fails, including a wait for the mutex longer than 200 ms, is
 logged as `failure_journal_write_failed`, counted in
 `journal_write_failures`, and never reaches the command's result. See
 [api-reference.md](api-reference.md#failure-journal--get-apifailures) for the

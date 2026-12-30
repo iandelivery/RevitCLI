@@ -50,12 +50,25 @@ namespace RevitCliBridge.Tests
                 DateTimeStyles.None, out _));
 
             string first = lines[0];
-            Assert.StartsWith("{\"timestamp\":", first);
+            Assert.StartsWith("{\"version\":\"1\",\"timestamp\":", first);
             Assert.Contains("\"event\":\"raised\",\"decision_id\":\"d_1\",\"task_id\":\"t1\",\"kind\":\"dialog\",\"state\":\"pending\"", first);
             Assert.Contains("\"choice\":null,\"decided_by\":null,\"channel\":null,\"grant\":\"none\"}", first);
             string second = lines[1];
             Assert.Contains("\"event\":\"decided\",\"decision_id\":\"d_1\",\"task_id\":\"t1\",\"kind\":\"dialog\",\"state\":\"decided\",\"choice\":\"overwrite\"", second);
             Assert.Contains("\"decided_by\":\"rule\",\"channel\":\"remote\",\"grant\":\"task\"", second);
+        }
+
+        [Fact]
+        public void ALineWrittenWithoutVersion_ReadsBackWithVersionOne()
+        {
+            string legacy = "{\"timestamp\":\"2026-12-30T10:00:00.000+08:00\",\"event\":\"raised\","
+                + "\"decision_id\":\"d_old\",\"task_id\":\"t1\",\"kind\":\"dialog\",\"state\":\"pending\"}";
+
+            var read = JsonConvert.DeserializeObject<DecisionEvent>(legacy);
+
+            Assert.NotNull(read);
+            Assert.Equal("1", read!.Version);
+            Assert.Equal("d_old", read.DecisionId);
         }
 
         [Fact]

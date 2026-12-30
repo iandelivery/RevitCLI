@@ -23,6 +23,9 @@ namespace RevitCliBridge.Decisions
 
         public const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fffzzz";
 
+        [JsonProperty("version")]
+        public string Version { get; set; } = "1";
+
         [JsonProperty("timestamp")]
         public string Timestamp { get; set; } = string.Empty;
 
