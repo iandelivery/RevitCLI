@@ -57,6 +57,21 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
+        public void Append_AfterATerminalLineWithAHundredThousandIdReceipt_ContinuesTheSeq()
+        {
+            var scope = WriteReceiptCapture.Open();
+            WriteReceiptCapture.RecordChange(Enumerable.Range(1, 100_000).Select(i => (long)i), new long[0], new long[0]);
+            var ledger = new OperationLedger(_directory);
+
+            var terminal = ledger.Append(OperationLine.Transition("t1", "r1", "create_wall", CliTaskStatus.Completed,
+                TaskOutcome.Applied, false, "rac", scope.Receipt));
+            WriteReceiptCapture.Restore(null);
+            var next = ledger.Append(OperationLine.Accepted("t2", "r2", "ping"));
+
+            Assert.Equal(terminal.Seq + 1, next.Seq);
+        }
+
+        [Fact]
         public void Query_ByRequestId_KeepsOnlyThatRequest_AndReturnsNewestFirst()
         {
             var ledger = new OperationLedger(_directory);
