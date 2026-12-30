@@ -111,7 +111,7 @@ namespace RevitCliBridge.Tests
         public void Dispose()
         {
             CliLogger.Shutdown();
-            LogDirectoryField.SetValue(null, null);
+            TestLogFolder.Reset();
             if (Directory.Exists(_directory))
                 Directory.Delete(_directory, true);
         }
