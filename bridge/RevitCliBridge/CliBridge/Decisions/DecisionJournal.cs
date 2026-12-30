@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading;
 using Newtonsoft.Json;
 
 namespace RevitCliBridge.Decisions
@@ -85,10 +84,7 @@ namespace RevitCliBridge.Decisions
         public const int RetentionDays = 30;
         public const int DefaultLimit = 50;
 
-        internal static readonly TimeSpan MutexWait = TimeSpan.FromMilliseconds(200);
-
-        private const string MutexNamePrefix = "Global\\RevitCliBridge.Decisions.";
-        private const string DayFormat = "yyyy-MM-dd";
+        private const string Kind = "Decisions";
 
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         private static readonly Lazy<DecisionJournal> DefaultValue = new Lazy<DecisionJournal>(
@@ -107,7 +103,7 @@ namespace RevitCliBridge.Decisions
         public DecisionJournal(string directory)
         {
             DirectoryPath = directory;
-            MutexName = MutexNamePrefix + DecisionToken.HashOf(directory);
+            MutexName = JournalFile.MutexNameFor(Kind, directory);
         }
 
         /// <summary>
@@ -115,38 +111,20 @@ namespace RevitCliBridge.Decisions
         /// The file is never rewritten: a file that does not end in a line
         /// break gets one first, so a torn line stays alone on its line.
         /// Returns null when the mutex could not be taken within
-        /// <see cref="MutexWait"/> or the write failed; either is logged
-        /// as <c>decision_journal_write_failed</c> and the line is skipped.
+        /// <see cref="JournalFile.MutexWait"/> or the write failed; either
+        /// is logged as <c>decision_journal_write_failed</c> and the line
+        /// is skipped.
         /// </summary>
         public DecisionEvent? Append(DecisionEvent line)
         {
             try
             {
-                Directory.CreateDirectory(DirectoryPath);
-                string path = DayPath(DateTime.Now);
-                using var mutex = new Mutex(false, MutexName);
-                bool held = false;
-                try
+                JournalFile.Append(DirectoryPath, Kind, JournalFile.MutexWait, durable: true, _ =>
                 {
-                    try { held = mutex.WaitOne(MutexWait); }
-                    catch (AbandonedMutexException) { held = true; }
-                    if (!held)
-                        throw new TimeoutException("The journal mutex stayed held for " + MutexWait.TotalMilliseconds + " ms.");
-
-                    using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite,
-                        FileShare.ReadWrite | FileShare.Delete);
-                    string torn = EndsInLineBreak(stream) ? string.Empty : "\n";
                     line.Timestamp = DateTimeOffset.Now.ToString(DecisionEvent.TimestampFormat, CultureInfo.InvariantCulture);
-                    byte[] bytes = Utf8.GetBytes(torn + JsonConvert.SerializeObject(line) + "\n");
-                    stream.Seek(0, SeekOrigin.End);
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(true);
-                    return line;
-                }
-                finally
-                {
-                    if (held) mutex.ReleaseMutex();
-                }
+                    return JsonConvert.SerializeObject(line);
+                });
+                return line;
             }
             catch (Exception ex)
             {
@@ -185,52 +163,15 @@ namespace RevitCliBridge.Decisions
         /// older than <paramref name="today"/> and returns how many it
         /// deleted. Nothing else in the folder is touched.
         /// </summary>
-        public int PurgeOldDays(DateTime today)
-        {
-            var oldestDay = today.Date.AddDays(-RetentionDays);
-            int deleted = 0;
-            foreach (var day in DayFiles().Where(day => day.Date < oldestDay).ToList())
-            {
-                File.Delete(day.Path);
-                deleted++;
-            }
-            return deleted;
-        }
-
-        private string DayPath(DateTime localTime) =>
-            Path.Combine(DirectoryPath, localTime.ToString(DayFormat, CultureInfo.InvariantCulture) + ".jsonl");
-
-        private IEnumerable<(DateTime Date, string Path)> DayFiles()
-        {
-            if (!Directory.Exists(DirectoryPath))
-                return Enumerable.Empty<(DateTime Date, string Path)>();
-
-            return Directory.GetFiles(DirectoryPath, "*.jsonl")
-                .Select(path => (Date: ParseDay(Path.GetFileNameWithoutExtension(path)), Path: path))
-                .Where(day => day.Date.HasValue)
-                .Select(day => (Date: day.Date!.Value, Path: day.Path));
-        }
-
-        private static DateTime? ParseDay(string name) =>
-            DateTime.TryParseExact(name, DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-                ? date
-                : null;
-
-        private static bool EndsInLineBreak(FileStream stream)
-        {
-            if (stream.Length == 0) return true;
-
-            var buffer = new byte[1];
-            stream.Seek(stream.Length - 1, SeekOrigin.Begin);
-            return stream.Read(buffer, 0, 1) == 1 && buffer[0] == '\n';
-        }
+        public int PurgeOldDays(DateTime today) =>
+            JournalFile.PurgeOldDays(DirectoryPath, today, RetentionDays);
 
         private IEnumerable<DecisionEvent> ReadCompleteLinesFirstToLast() =>
             ReadCompleteLinesLastToFirst().Reverse();
 
         private IEnumerable<DecisionEvent> ReadCompleteLinesLastToFirst()
         {
-            foreach (var file in DayFiles().OrderByDescending(day => day.Date).Select(day => day.Path))
+            foreach (var file in JournalFile.DayFiles(DirectoryPath).OrderByDescending(day => day.Date).Select(day => day.Path))
             {
                 string text;
                 using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read,

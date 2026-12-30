@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -57,15 +56,7 @@ namespace RevitCliBridge.Decisions
         /// <summary>
         /// The lowercase hex SHA-256 of the token's UTF-8 bytes.
         /// </summary>
-        public static string HashOf(string token)
-        {
-            using var sha = SHA256.Create();
-            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(token ?? string.Empty));
-            var text = new StringBuilder(hash.Length * 2);
-            foreach (byte b in hash)
-                text.Append(b.ToString("x2", CultureInfo.InvariantCulture));
-            return text.ToString();
-        }
+        public static string HashOf(string token) => JournalFile.Sha256Hex(token);
 
         /// <summary>
         /// True when <paramref name="token"/> hashes to <paramref name="hash"/>.
