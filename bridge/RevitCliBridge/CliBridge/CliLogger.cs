@@ -26,17 +26,26 @@ namespace RevitCliBridge
     /// line in <c>MetricsCollector.log_write_failures</c>. The next call
     /// opens the file again. The first failure after a written line also
     /// goes to <see cref="System.Diagnostics.Trace"/>, because the log
-    /// file itself is the path that failed.
+    /// file itself is the path that failed. A line whose mutex is still
+    /// held after the 200 ms wait, or whose mutex cannot be opened, is
+    /// dropped and counted in <c>log_write_failures</c> without being
+    /// written.
     /// </summary>
     public static class CliLogger
     {
-        private const string MutexName = "Global\\RevitCliBridge.Log";
         private static readonly object _lock = new object();
         private static string? _logDirectory;
         private static StreamWriter? _writer;
         private static string? _currentLogFile;
         private static Mutex? _fileMutex;
+        private static string? _fileMutexName;
         private static int _consecutiveFailures;
+
+        /// <summary>
+        /// The mutex of the day file under <see cref="LogDirectory"/>,
+        /// named through <see cref="JournalFile.MutexNameFor"/>.
+        /// </summary>
+        internal static string MutexName => JournalFile.MutexNameFor("Log", LogDirectory);
 
         public static string LogDirectory
         {
@@ -79,45 +88,69 @@ namespace RevitCliBridge
             {
                 try
                 {
-                    EnsureWriter();
+                    Mutex? mutex = FileMutexFor(MutexName);
+                    if (mutex == null)
+                    {
+                        DropLine("the log mutex could not be opened");
+                        return;
+                    }
                     bool held = false;
                     try
                     {
-                        _fileMutex ??= OpenFileMutex();
-                        try
+                        try { held = mutex.WaitOne(JournalFile.MutexWait); }
+                        catch (AbandonedMutexException) { held = true; }
+                        if (!held)
                         {
-                            held = _fileMutex?.WaitOne(TimeSpan.FromSeconds(5)) ?? false;
+                            DropLine("the log mutex stayed held for " + (int)JournalFile.MutexWait.TotalMilliseconds + " ms");
+                            return;
                         }
-                        catch (AbandonedMutexException)
-                        {
-                            held = true;
-                        }
+                        EnsureWriter();
                         _writer?.BaseStream?.Seek(0, SeekOrigin.End);
                         _writer?.WriteLine(logLine);
                         _writer?.Flush();
                     }
                     finally
                     {
-                        if (held) _fileMutex?.ReleaseMutex();
+                        if (held) mutex.ReleaseMutex();
                     }
                     _consecutiveFailures = 0;
                 }
                 catch (Exception ex)
                 {
                     CloseWriter();
-                    MetricsCollector.RecordLogWriteFailure();
-                    if (_consecutiveFailures++ == 0)
-                        System.Diagnostics.Trace.WriteLine(
-                            FormatLine("WARN", "log_write_failed error=" + ex.Message, null));
+                    DropLine(ex.Message);
                 }
             }
         }
 
-        private static Mutex? OpenFileMutex()
+        private static void DropLine(string reason)
+        {
+            MetricsCollector.RecordLogWriteFailure();
+            if (_consecutiveFailures++ == 0)
+                System.Diagnostics.Trace.WriteLine(
+                    FormatLine("WARN", "log_write_failed error=" + reason, null));
+        }
+
+        /// <summary>
+        /// The cached mutex of the log folder, reopened when the folder the
+        /// caller names differs from the one the cached mutex was opened
+        /// for, or again when the open failed before.
+        /// </summary>
+        private static Mutex? FileMutexFor(string name)
+        {
+            if (_fileMutex != null && _fileMutexName == name)
+                return _fileMutex;
+            _fileMutex?.Dispose();
+            _fileMutex = OpenFileMutex(name);
+            _fileMutexName = _fileMutex == null ? null : name;
+            return _fileMutex;
+        }
+
+        private static Mutex? OpenFileMutex(string name)
         {
             try
             {
-                return new Mutex(false, MutexName);
+                return new Mutex(false, name);
             }
             catch
             {

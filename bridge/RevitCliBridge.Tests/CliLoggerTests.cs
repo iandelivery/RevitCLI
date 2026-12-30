@@ -42,8 +42,7 @@ namespace RevitCliBridge.Tests
         private static readonly FieldInfo CurrentLogFileField =
             typeof(CliLogger).GetField("_currentLogFile",
                 BindingFlags.NonPublic | BindingFlags.Static)!;
-        private static readonly string FileMutexName = (string)typeof(CliLogger)
-            .GetField("MutexName", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        private static string FileMutexName => CliLogger.MutexName;
 
         private readonly string _tempDir;
 
@@ -353,6 +352,27 @@ namespace RevitCliBridge.Tests
             var content = File.ReadAllText(TodayLogFile());
             Assert.Contains("[INFO] line after an abandoned mutex", content);
             Assert.Equal(0, LogWriteFailures());
+        }
+
+        [Fact]
+        public void Log_BehindAHeldMutex_DropsTheLineWithinHalfASecond()
+        {
+            MetricsCollector.Reset();
+            using (var mutex = new Mutex(false, FileMutexName))
+            {
+                Assert.True(mutex.WaitOne(TimeSpan.FromSeconds(5)));
+
+                var write = new Thread(() => CliLogger.Info("line behind a held mutex"));
+                write.Start();
+                Assert.True(write.Join(TimeSpan.FromMilliseconds(500)),
+                    "the log call did not return within 500 ms behind a held mutex");
+                mutex.ReleaseMutex();
+            }
+            CliLogger.Shutdown();
+
+            if (File.Exists(TodayLogFile()))
+                Assert.DoesNotContain("line behind a held mutex", File.ReadAllText(TodayLogFile()));
+            Assert.Equal(1, LogWriteFailures());
         }
 
         [Fact]
