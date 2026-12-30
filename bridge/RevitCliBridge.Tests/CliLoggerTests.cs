@@ -444,7 +444,7 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void Log_WithoutShutdown_LandsInTheFileWithinASecond()
+        public void Log_WithoutShutdown_TheWriterThreadWritesTheLine()
         {
             CliLogger.Info("written by the writer thread");
 

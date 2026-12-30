@@ -314,10 +314,11 @@ namespace RevitCliBridge
             var watch = System.Diagnostics.Stopwatch.StartNew();
             while (!_entries.TryAdd(new Entry(null)))
             {
-                if (watch.Elapsed > ShutdownWait) return;
+                var left = ShutdownWait - watch.Elapsed;
+                if (left <= TimeSpan.Zero) return;
                 Thread.Sleep(10);
             }
-            drained.Wait(ShutdownWait);
+            drained.Wait(ShutdownWait - watch.Elapsed);
         }
 
         private static void CloseWriter()

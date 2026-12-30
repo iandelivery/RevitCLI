@@ -31,6 +31,7 @@ namespace RevitCliBridge.Tests
         [ModuleInitializer]
         internal static void Redirect()
         {
+            Directory.CreateDirectory(Folder);
             Reset();
         }
 #pragma warning restore CA2255
