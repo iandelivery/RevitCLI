@@ -210,22 +210,32 @@ namespace RevitCliBridge.Decisions
 
         /// <summary>
         /// For a bridge that starts again: appends <c>cancelled</c> to the
-        /// journal for every decision whose newest journal event is
-        /// <c>raised</c> or <c>token_burned</c>, because its task is lost
-        /// and nobody can apply an answer. Returns how many. Does nothing
-        /// without a journal.
+        /// journal for every decision the journal holds no terminal line
+        /// (<c>decided</c>, <c>expired</c>, <c>cancelled</c>) for, because
+        /// its task is lost and nobody can apply an answer. The terminal
+        /// line wins over which line is newest: two racing decides append
+        /// in the order they get the file mutex, so a burned-token line can
+        /// land after a decided line, and the newest line then reads
+        /// <c>token_burned</c> for a decision a person made. The fold order
+        /// is total under the registry lock and a terminal state never
+        /// leaves, so any terminal line proves the record is ended.
+        /// Returns how many. Does nothing without a journal.
         /// </summary>
         public int MarkLostOnStartup()
         {
             if (_journal is null) return 0;
             var newest = new Dictionary<string, DecisionEvent>(StringComparer.Ordinal);
+            var ended = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in _journal.Recent(RecoveryLineLimit))
             {
                 if (!newest.ContainsKey(line.DecisionId)) newest[line.DecisionId] = line;
+                if (line.Event is DecisionEvent.Decided or DecisionEvent.Expired or DecisionEvent.Cancelled)
+                    ended.Add(line.DecisionId);
             }
             int cancelled = 0;
             foreach (var line in newest.Values)
             {
+                if (ended.Contains(line.DecisionId)) continue;
                 if (line.Event != DecisionEvent.Raised && line.Event != DecisionEvent.TokenBurned) continue;
                 var record = new DecisionRecord
                 {

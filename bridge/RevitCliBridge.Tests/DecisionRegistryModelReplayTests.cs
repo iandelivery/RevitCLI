@@ -143,12 +143,12 @@ namespace RevitCliBridge.Tests
         /// The order TLC found to break DrainedJournalMatchesState: the
         /// token's burned line lands in the file after the person's decided
         /// line, so the file's newest event for the record is
-        /// <c>token_burned</c>. The registry holds Decided; a restart reads
-        /// the file. This test pins what a restart does with that file
-        /// today, so the fix PR can flip the assertion.
+        /// <c>token_burned</c> while the registry holds Decided. A restart
+        /// keys on the terminal line, not on which line is newest, so the
+        /// person's decision survives.
         /// </summary>
         [Fact]
-        public void MarkLostOnStartup_WhenTheBurnedLineLandsAfterTheDecidedLine()
+        public void MarkLostOnStartup_WhenTheBurnedLineLandsAfterTheDecidedLine_TheDecisionSurvives()
         {
             var (registry, clock, record, _) = Raised();
             for (int i = 1; i <= DecisionToken.FailureLimit; i++)
@@ -165,6 +165,19 @@ namespace RevitCliBridge.Tests
 
             Assert.Equal(DecisionState.Decided, registry.Get(record.DecisionId)!.State);
             Assert.Equal(DecisionEvent.TokenBurned, TheLines().Select(LineOf).Last(line => line.DecisionId == record.DecisionId).Event);
+
+            Assert.Equal(0, registry.MarkLostOnStartup());
+            var events = TheLines().Select(LineOf).Where(line => line.DecisionId == record.DecisionId).Select(line => line.Event);
+            Assert.DoesNotContain(DecisionEvent.Cancelled, events);
+        }
+
+        [Fact]
+        public void MarkLostOnStartup_ABurnedTokenWithoutADecidedLine_IsStillCancelled()
+        {
+            var (registry, _, record, _) = Raised();
+            for (int i = 1; i <= DecisionToken.FailureLimit; i++)
+                Assert.Equal(DecideOutcome.TokenRejected, registry.Decide(record.DecisionId, "allow", null, DecidedBy.Human, Channel.Remote, token: "wrong"));
+            Assert.Equal(DecisionState.Pending, registry.Get(record.DecisionId)!.State);
 
             Assert.Equal(1, registry.MarkLostOnStartup());
             Assert.Equal(DecisionEvent.Cancelled, TheLines().Select(LineOf).Last(line => line.DecisionId == record.DecisionId).Event);
