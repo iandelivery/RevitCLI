@@ -2,8 +2,11 @@
 // line when a step is sent, with its request id, and one when the bridge
 // answers it, with its task id and status, appended under a lock so
 // concurrent appends never tear a line. A client that dies mid-step leaves
-// the sent line, so a resume can ask the bridge about the step. The
-// resume planner reads a journal and decides what every open step needs.
+// the sent line, so a resume can ask the bridge about the step; the line
+// survives a process death and not a power loss, because the journal is
+// never fsynced, and the bridge's accepted operation-ledger line is the
+// durable record of a write. The resume planner reads a journal and
+// decides what every open step needs.
 package runjournal
 
 import (
