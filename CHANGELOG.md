@@ -9,6 +9,16 @@ releases before v1.12.0 live on the
 
 ## Unreleased
 
+### Docs
+
+- **The thread model names every actor and states five rules.**
+  `bridge/docs/threading.md` carries an Actors table — every thread,
+  timer and watcher with where it starts, what it may block on and what
+  it never does — and a Rules table: no file I/O under a lock (the arch
+  lint enforces it), the UI thread's file writes bounded at 200 ms, the
+  mutex release shape, failed paths that leave nothing held, and one
+  owner per state change, each rule tied to the test that proves it.
+
 ### Response contract
 
 - **Every response carries the units echo.** The bridge now stamps `units`,

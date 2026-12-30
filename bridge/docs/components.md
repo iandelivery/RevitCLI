@@ -2,7 +2,9 @@
 
 > See [overview.md](overview.md) first for the big picture. Endpoints and data
 > models live in [api-reference.md](api-reference.md); the command catalog and
-> parameter binding live in [commands.md](commands.md).
+> parameter binding live in [commands.md](commands.md). Every thread, timer and
+> watcher a component starts, and the concurrency rules that bind it, are in
+> [threading.md](threading.md#actors).
 
 ## CliHttpServer — IPC Layer
 
