@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Newtonsoft.Json.Linq;
+using RevitCliBridge.Hosting;
 
 namespace RevitCliBridge
 {
@@ -17,7 +18,7 @@ namespace RevitCliBridge
     /// folders never do. A line goes to today's day file under that mutex
     /// after a wait the caller chooses, a torn last line is closed first,
     /// and the file is never rewritten. The caller serializes the line and
-    /// logs a failure.
+    /// logs a failure; this class counts it per journal.
     /// </summary>
     public static class JournalFile
     {
@@ -119,33 +120,42 @@ namespace RevitCliBridge
         /// when <paramref name="durable"/> is true and to the OS otherwise.
         /// Throws <see cref="TimeoutException"/> when the mutex of the
         /// <paramref name="kind"/> journal is not taken within <paramref name="wait"/>.
+        /// Every failure is counted for the kind before it is rethrown.
         /// </summary>
         public static bool Append(string folder, string kind, TimeSpan wait, bool durable, Func<long, string> line)
         {
-            Directory.CreateDirectory(folder);
-            using var mutex = new Mutex(false, MutexNameFor(kind, folder));
-            bool held = false;
             try
             {
-                try { held = mutex.WaitOne(wait); }
-                catch (AbandonedMutexException) { held = true; }
-                if (!held)
-                    throw new TimeoutException("The " + kind + " journal mutex stayed held for " + wait.TotalMilliseconds + " ms.");
+                Directory.CreateDirectory(folder);
+                using var mutex = new Mutex(false, MutexNameFor(kind, folder));
+                bool held = false;
+                try
+                {
+                    try { held = mutex.WaitOne(wait); }
+                    catch (AbandonedMutexException) { held = true; }
+                    if (!held)
+                        throw new TimeoutException("The " + kind + " journal mutex stayed held for " + wait.TotalMilliseconds + " ms.");
 
-                using var stream = new FileStream(DayPath(folder, DateTime.Now), FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
-                string? tail = ReadTail(stream);
-                string torn = tail is not null && tail[tail.Length - 1] != '\n' ? "\n" : string.Empty;
-                byte[] bytes = Utf8.GetBytes(torn + line(LastSeq(tail)) + "\n");
-                stream.Seek(0, SeekOrigin.End);
-                stream.Write(bytes, 0, bytes.Length);
-                if (durable) stream.Flush(true);
-                else stream.Flush();
-                return true;
+                    using var stream = new FileStream(DayPath(folder, DateTime.Now), FileMode.OpenOrCreate,
+                        FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+                    string? tail = ReadTail(stream);
+                    string torn = tail is not null && tail[tail.Length - 1] != '\n' ? "\n" : string.Empty;
+                    byte[] bytes = Utf8.GetBytes(torn + line(LastSeq(tail)) + "\n");
+                    stream.Seek(0, SeekOrigin.End);
+                    stream.Write(bytes, 0, bytes.Length);
+                    if (durable) stream.Flush(true);
+                    else stream.Flush();
+                    return true;
+                }
+                finally
+                {
+                    if (held) mutex.ReleaseMutex();
+                }
             }
-            finally
+            catch
             {
-                if (held) mutex.ReleaseMutex();
+                MetricsCollector.RecordJournalWriteFailure(kind);
+                throw;
             }
         }
 

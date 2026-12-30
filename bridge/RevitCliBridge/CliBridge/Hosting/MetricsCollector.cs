@@ -20,6 +20,7 @@ namespace RevitCliBridge.Hosting
         private static int _activeTasks;
         private static long _finalizationFailures;
         private static long _logWriteFailures;
+        private static readonly ConcurrentDictionary<string, int> _journalWriteFailures = new(StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, CommandStats> _byCommand = new();
 
         /// <summary>
@@ -65,6 +66,13 @@ namespace RevitCliBridge.Hosting
         public static void RecordLogWriteFailure() => Interlocked.Increment(ref _logWriteFailures);
 
         /// <summary>
+        /// Counts a journal line that could not be written, per journal
+        /// kind. The journal logs the line; the counter is what health reads.
+        /// </summary>
+        public static void RecordJournalWriteFailure(string kind) =>
+            _journalWriteFailures.AddOrUpdate(kind, 1, (_, count) => count + 1);
+
+        /// <summary>
         /// Returns a snapshot suitable for JSON serialization. Reads are
         /// eventually-consistent (atomic reads of each counter).
         /// </summary>
@@ -96,9 +104,18 @@ namespace RevitCliBridge.Hosting
                 active_tasks = active,
                 finalization_failures = Interlocked.CompareExchange(ref _finalizationFailures, 0, 0),
                 log_write_failures = Interlocked.CompareExchange(ref _logWriteFailures, 0, 0),
+                journal_write_failures = new
+                {
+                    decisions = JournalWriteFailures("Decisions"),
+                    failures = JournalWriteFailures("Failures"),
+                    operations = JournalWriteFailures("Operations")
+                },
                 by_command = byCommand
             };
         }
+
+        private static int JournalWriteFailures(string kind) =>
+            _journalWriteFailures.TryGetValue(kind, out var count) ? count : 0;
 
         /// <summary>
         /// Resets all counters. Primarily for tests; not exposed via API.
@@ -111,6 +128,7 @@ namespace RevitCliBridge.Hosting
             Interlocked.Exchange(ref _activeTasks, 0);
             Interlocked.Exchange(ref _finalizationFailures, 0);
             Interlocked.Exchange(ref _logWriteFailures, 0);
+            _journalWriteFailures.Clear();
             _byCommand.Clear();
         }
 

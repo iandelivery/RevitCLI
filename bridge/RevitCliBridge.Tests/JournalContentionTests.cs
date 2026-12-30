@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -6,7 +7,10 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using RevitCliBridge.Decisions;
+using RevitCliBridge.Hosting;
 using RevitCliBridge.Tasks;
 using Xunit;
 
@@ -76,6 +80,21 @@ namespace RevitCliBridge.Tests
             Assert.True(written.Elapsed < HalfASecond, $"{journal} Append returned after {written.Elapsed.TotalMilliseconds:F0} ms behind another folder's mutex.");
             Assert.Null(written.Thrown);
             Assert.Contains("t_other", File.ReadAllText(DayFile(other)));
+        }
+
+        [Theory]
+        [InlineData(Journal.Decisions)]
+        [InlineData(Journal.Failures)]
+        [InlineData(Journal.Operations)]
+        public void Append_BehindTheHeldMutex_CountsOneJournalWriteFailureForItsKind(Journal journal)
+        {
+            var before = JournalWriteFailures();
+
+            HoldBehind(MutexNameOf(journal, _directory), () => Write(journal, _directory, "t_counted"));
+
+            var after = JournalWriteFailures();
+            foreach (string kind in new[] { "decisions", "failures", "operations" })
+                Assert.Equal(kind == journal.ToString().ToLowerInvariant() ? 1 : 0, after[kind] - before[kind]);
         }
 
         [Fact]
@@ -177,6 +196,10 @@ namespace RevitCliBridge.Tests
                 hex.Append(b.ToString("x2", CultureInfo.InvariantCulture));
             return hex.ToString();
         }
+
+        private static Dictionary<string, long> JournalWriteFailures() =>
+            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))["journal_write_failures"]!
+                .ToObject<Dictionary<string, long>>()!;
 
         private string LogFile() => Path.Combine(_directory, "cli_bridge_" + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");
 
