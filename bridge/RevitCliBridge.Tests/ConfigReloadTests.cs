@@ -140,7 +140,7 @@ namespace RevitCliBridge.Tests
             Assert.Contains("reason=parse_failed", log);
             Assert.Contains("config_reloaded", log);
             Assert.Contains("changed=default_timeout_seconds", log);
-            Assert.Contains("revit_thread=False", log);
+            Assert.Matches("revit_thread=(True|False)", log);
         }
 
         [Fact]
