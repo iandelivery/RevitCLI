@@ -22,6 +22,20 @@ namespace RevitCliBridge.Tasks
         /// </summary>
         public static OperationLedger Ledger { get; set; } = OperationLedger.Default;
 
+        /// <summary>
+        /// Every request id the ledger names, filled by the startup scan
+        /// and by every arrival line since. Read only once
+        /// <see cref="RequestIdsLoaded"/> is true.
+        /// </summary>
+        private static readonly ConcurrentDictionary<string, byte> LedgerRequestIds = new();
+
+        /// <summary>
+        /// True once <see cref="MarkLostOnStartup"/> has read the ledger.
+        /// Until then every lookup of an id no live task holds reads the
+        /// ledger, as it did before the scan.
+        /// </summary>
+        private static volatile bool RequestIdsLoaded;
+
         private static readonly object SubmitLock = new();
 
         /// <summary>
@@ -70,6 +84,8 @@ namespace RevitCliBridge.Tasks
                 throw new LedgerWriteException(taskId, ex);
             }
 
+            if (requestId is { Length: > 0 }) LedgerRequestIds[requestId] = 0;
+
             var taskInfo = new TaskInfo
             {
                 TaskId = taskId,
@@ -85,10 +101,13 @@ namespace RevitCliBridge.Tasks
         }
 
         /// <summary>
-        /// The task submitted with the request id, or null. After a restart
-        /// the registry is empty, so the newest ledger line of the request
-        /// answers: lost for a task the ledger left open, its recorded
-        /// status otherwise.
+        /// The task submitted with the request id, or null. A live task
+        /// answers first. After a restart the registry is empty, so the
+        /// newest ledger line of the request answers: lost for a task the
+        /// ledger left open, its recorded status otherwise, and the rebuilt
+        /// task stays in the registry for the next lookup. Once the startup
+        /// scan has run, an id the ledger never named answers null without
+        /// reading a day file.
         /// </summary>
         public static TaskInfo? FindByRequestId(string requestId)
         {
@@ -98,7 +117,10 @@ namespace RevitCliBridge.Tasks
                 if (kvp.Value.RequestId == requestId)
                     return kvp.Value;
             }
-            return Ledger.RebuildTask(requestId);
+            if (RequestIdsLoaded && !LedgerRequestIds.ContainsKey(requestId)) return null;
+            var rebuilt = Ledger.RebuildTask(requestId);
+            if (rebuilt is not null) Tasks.TryAdd(rebuilt.TaskId, rebuilt);
+            return rebuilt;
         }
 
         public static TaskInfo? GetTask(string taskId)
@@ -214,14 +236,20 @@ namespace RevitCliBridge.Tasks
 
         /// <summary>
         /// Ends every task the ledger left open as lost, for a bridge that
-        /// starts again. Each open task gets a lost line with outcome
-        /// unknown, so the record on disk says what happened and a client
-        /// that asks for the request reads lost.
+        /// starts again, and reads the ledger once for every request id it
+        /// names. Each open task gets a lost line with outcome unknown, so
+        /// the record on disk says what happened and a client that asks for
+        /// the request reads lost. From here on a submit with an id the
+        /// ledger never named opens no day file.
         /// </summary>
         public static int MarkLostOnStartup()
         {
+            var (open, requestIds) = Ledger.StartupScan();
+            foreach (var requestId in requestIds) LedgerRequestIds[requestId] = 0;
+            RequestIdsLoaded = true;
+
             int marked = 0;
-            foreach (var line in Ledger.OpenOperations())
+            foreach (var line in open)
             {
                 try
                 {
