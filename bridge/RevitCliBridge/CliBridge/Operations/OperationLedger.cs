@@ -153,6 +153,31 @@ namespace RevitCliBridge
                 .ToList();
 
         /// <summary>
+        /// One pass over the ledger for a bridge that starts again: the
+        /// open lines <see cref="OpenOperations"/> answers, and every
+        /// request id any complete line names. A request id the scan did
+        /// not return was never written, so its task needs no rebuild.
+        /// Lines arrive newest first, so the first line seen of a task is
+        /// its newest, and only ids and open lines outlive the pass.
+        /// </summary>
+        public (IReadOnlyList<OperationLine> OpenLines, IReadOnlyCollection<string> RequestIds) StartupScan()
+        {
+            var requestIds = new HashSet<string>();
+            var seenTasks = new HashSet<string>();
+            var open = new List<OperationLine>();
+            foreach (var line in ReadCompleteLinesLastToFirst())
+            {
+                var requestId = line.RequestId;
+                if (requestId is { Length: > 0 }) requestIds.Add(requestId);
+                if (seenTasks.Add(line.TaskId)
+                    && line.StatusAfterRestart() == CliTaskStatus.Lost
+                    && line.Status != CliTaskStatus.Lost.ToWire())
+                    open.Add(line);
+            }
+            return (open, requestIds);
+        }
+
+        /// <summary>
         /// Deletes the day files more than <see cref="RetentionDays"/> days
         /// older than <paramref name="today"/> and returns how many it
         /// deleted. Nothing else in the folder is touched.

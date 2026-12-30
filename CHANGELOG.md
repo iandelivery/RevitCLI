@@ -143,6 +143,14 @@ releases before v1.12.0 live on the
   the next line's `seq` continues. **Upgrade:** a reader that measured a
   write by the length of a list reads the count instead. The revit-cli
   client reads only whether a list is empty and needs no change.
+- **A `run` step's submit no longer reads the operation ledger.** Every
+  submit that carried a request id rebuilt its task from every retained
+  day file under the submit lock, so each step of a `run` journal paid a
+  full ledger read that grew with the journal's history. The bridge now
+  reads the ledger once when it starts and keeps every request id the
+  ledger names. A submit with a fresh id creates its task without opening
+  a day file, and `GET /api/task?request_id=` for a task only the ledger
+  knows answers from the registry after its first read.
 
 ### Host state and the dialog ladder
 
