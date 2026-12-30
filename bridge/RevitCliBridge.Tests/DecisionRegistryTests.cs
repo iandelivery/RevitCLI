@@ -267,5 +267,34 @@ namespace RevitCliBridge.Tests
                 if (Directory.Exists(directory)) Directory.Delete(directory);
             }
         }
+
+        [Fact]
+        public void WithAJournal_ExpireAndCancelForTaskAppendTheirEventsToo()
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "decisions_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var (registry, clock, record, _) = Raised(journal: new DecisionJournal(directory));
+                var (otherTask, _) = registry.Raise(DecisionKind.Dialog, "t2", null, "Keep going?", Options, Ttl);
+                var (cancelled, _) = registry.Raise(DecisionKind.Dialog, "t1", null, "Done?", Options, Ttl);
+
+                Assert.Equal(1, registry.CancelForTask("t2"));
+                clock.Advance((int)Ttl.TotalSeconds + 1);
+                Assert.Equal(2, registry.Expire());
+
+                var events = new DecisionJournal(directory).EventsOf(record.DecisionId)
+                    .Concat(new DecisionJournal(directory).EventsOf(otherTask.DecisionId))
+                    .Concat(new DecisionJournal(directory).EventsOf(cancelled.DecisionId))
+                    .Select(e => e.Event);
+                Assert.Equal(new[] { DecisionEvent.Raised, DecisionEvent.Expired,
+                    DecisionEvent.Raised, DecisionEvent.Cancelled,
+                    DecisionEvent.Raised, DecisionEvent.Expired }, events);
+            }
+            finally
+            {
+                foreach (var file in Directory.Exists(directory) ? Directory.GetFiles(directory) : Array.Empty<string>()) File.Delete(file);
+                if (Directory.Exists(directory)) Directory.Delete(directory);
+            }
+        }
     }
 }
