@@ -9,6 +9,17 @@ releases before v1.12.0 live on the
 
 ## Unreleased
 
+### Settings
+
+- **Every setting has a level, plugin or instance, and the settings window
+  has two tabs.** `trusted_publishers` and `allow_unsigned_plugins` are
+  plugin-level. The other 15 keys are instance-level: the file's value is
+  the default a Revit instance starts from, and the window's **Instance**
+  tab, the `read-only` toggle or the `raw-mode` toggle sets this instance's
+  value in memory, where it stays through every reload until Revit exits.
+  The **Plugin** tab edits the file's defaults as before. A key that
+  carries an instance value is marked on both tabs.
+
 ### Docs
 
 - **The thread model names every actor and states five rules.**

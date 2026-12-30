@@ -822,6 +822,32 @@ Only `schema_version`, `enabled`, `api_key` and `allow_unsigned_plugins`
 keep the value Revit started with until it restarts; a change to one of
 those logs `config_key_deferred` with `reason=restart_required`.
 
+### Two levels: plugin defaults and instance values
+
+Every key has a level. `trusted_publishers` and `allow_unsigned_plugins`
+are plugin-level: the installed add-in reads them from the file and no
+instance sets them. The other 15 keys are instance-level. The file's value
+is the default a Revit instance starts from, and a running instance can
+hold its own value in memory.
+
+An instance value comes from the settings window's **Instance** tab or from
+the `raw-mode` and `read-only` toggles. It applies at once, or at the next
+bridge start for `port` and `auto_port`. Every reload keeps it on top of
+the file, the `config_reloaded` line lists its key after `overrides=`, and
+it is gone when Revit exits. Nothing is written to the file. Editing the
+same key on the **Plugin** tab drops this instance's value for it, so the
+new file value governs.
+
+The settings window (the ribbon button **Settings**) has two tabs.
+**Plugin** shows the file's 17 rows and writes the file; its reset button
+returns the file to its defaults and drops every instance value.
+**Instance** shows the 15 instance-level rows with this instance's live
+values, marks a key that carries an instance value, and its reset button
+returns every instance value to the plugin default without touching the
+file. Rows carry the UI Automation ids `setting:<key>` on the Plugin tab
+and `instance:<key>` on the Instance tab; the tabs carry
+`setting:tab.plugin` and `setting:tab.instance`.
+
 The Go client keeps its own copy of this config for `configure`. That copy runs
 `Validate` on load and only logs a warning (`client/internal/config/config.go`).
 

@@ -88,6 +88,14 @@ without a restart. Only `schema_version`, `enabled`, `api_key` and
 restarts; a change to one of those logs `config_key_deferred` with
 `reason=restart_required`.
 
+Every key has a level. `trusted_publishers` and `allow_unsigned_plugins`
+belong to the plugin. The other keys are instance-level: the file's value
+is the default a Revit instance starts from, and a running instance can
+hold its own value in memory until Revit exits. The settings window has
+two tabs for this. **Plugin** edits the file's defaults. **Instance** edits
+this instance's values; an edit applies at once, or at the next bridge
+start for `port` and `auto_port`, and is never written to the file.
+
 Under `warning_policy: "rollback"` only failures the command raises roll
 it back. A warning the document already carried is not posted again when
 the command touches its element (measured on Revit 2019: moving a wall,

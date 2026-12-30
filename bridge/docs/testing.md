@@ -15,7 +15,7 @@ If a linked file starts depending on the Revit API, remove it from the
 `<ItemGroup>` in `RevitCliBridge.Tests.csproj` and refactor the pure logic into
 `RevitCliBridge.Abstractions` instead.
 
-**1402 tests** in `RevitCliBridge.Tests` and **45** in `RevitCliBridge.ArchTests`.
+**1409 tests** in `RevitCliBridge.Tests` and **45** in `RevitCliBridge.ArchTests`.
 All tests are deterministic, independent, and free of network or
 Revit-process dependencies, so they run identically locally and in CI/CD.
 The suite tables below list part of the unit suites; the totals come from the
