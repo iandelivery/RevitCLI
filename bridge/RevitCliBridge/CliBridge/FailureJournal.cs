@@ -21,7 +21,6 @@ namespace RevitCliBridge
         public const int DefaultLimit = 50;
         public const int MaxLimit = 500;
 
-        private const string MutexName = "Global\\RevitCliBridge.Failures";
         private const string DayFormat = "yyyy-MM-dd";
         private const int TailBytes = 64 * 1024;
 
@@ -37,9 +36,12 @@ namespace RevitCliBridge
 
         public string DirectoryPath { get; }
 
+        internal string MutexName { get; }
+
         public FailureJournal(string directory)
         {
             DirectoryPath = directory;
+            MutexName = "Global\\RevitCliBridge.Failures";
         }
 
         /// <summary>

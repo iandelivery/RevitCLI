@@ -20,7 +20,6 @@ namespace RevitCliBridge
     {
         public const int RetentionDays = 30;
 
-        private const string MutexName = "Global\\RevitCliBridge.Operations";
         private const string DayFormat = "yyyy-MM-dd";
         private const int TailBytes = 64 * 1024;
 
@@ -36,9 +35,12 @@ namespace RevitCliBridge
 
         public string DirectoryPath { get; }
 
+        internal string MutexName { get; }
+
         public OperationLedger(string directory)
         {
             DirectoryPath = directory;
+            MutexName = "Global\\RevitCliBridge.Operations";
         }
 
         /// <summary>
