@@ -21,7 +21,6 @@ namespace RevitCliBridge
 
         private const string Kind = "Operations";
 
-        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         private static readonly Lazy<OperationLedger> DefaultValue = new Lazy<OperationLedger>(
             () => new OperationLedger(Path.Combine(CliDataDirectory.Resolve(), "operations")));
 
@@ -95,7 +94,7 @@ namespace RevitCliBridge
         public IReadOnlyList<OperationLine> QueryByRequestId(string requestId)
         {
             if (string.IsNullOrEmpty(requestId)) return Array.Empty<OperationLine>();
-            return ReadCompleteLinesLastToFirst()
+            return Parsed(JournalFile.CompleteLinesNewestFirst(DirectoryPath))
                 .Where(line => line.RequestId == requestId)
                 .ToList();
         }
@@ -127,32 +126,19 @@ namespace RevitCliBridge
         }
 
         /// <summary>
-        /// The newest line of every task whose last transition left it open,
-        /// for the lost marking on startup. A task that ended is not
-        /// returned.
-        /// </summary>
-        public IReadOnlyList<OperationLine> OpenOperations() =>
-            ReadCompleteLinesLastToFirst()
-                .GroupBy(line => line.TaskId)
-                .Select(group => group.First())
-                .Where(line => line.StatusAfterRestart() == CliTaskStatus.Lost
-                    && line.Status != CliTaskStatus.Lost.ToWire())
-                .ToList();
-
-        /// <summary>
         /// One pass over the ledger for a bridge that starts again: the
-        /// open lines <see cref="OpenOperations"/> answers, and every
-        /// request id any complete line names. A request id the scan did
-        /// not return was never written, so its task needs no rebuild.
-        /// Lines arrive newest first, so the first line seen of a task is
-        /// its newest, and only ids and open lines outlive the pass.
+        /// open lines of every task, and every request id any complete
+        /// line names. A request id the scan did not return was never
+        /// written, so its task needs no rebuild. Lines arrive newest
+        /// first, so the first line seen of a task is its newest, and only
+        /// ids and open lines outlive the pass.
         /// </summary>
         public (IReadOnlyList<OperationLine> OpenLines, IReadOnlyCollection<string> RequestIds) StartupScan()
         {
             var requestIds = new HashSet<string>();
             var seenTasks = new HashSet<string>();
             var open = new List<OperationLine>();
-            foreach (var line in ReadCompleteLinesLastToFirst())
+            foreach (var line in Parsed(JournalFile.CompleteLinesNewestFirst(DirectoryPath)))
             {
                 var requestId = line.RequestId;
                 if (requestId is { Length: > 0 }) requestIds.Add(requestId);
@@ -167,31 +153,18 @@ namespace RevitCliBridge
         /// <summary>
         /// Deletes the day files more than <see cref="RetentionDays"/> days
         /// older than <paramref name="today"/> and returns how many it
-        /// deleted. Nothing else in the folder is touched.
+        /// deleted. A day file another process still holds is logged and
+        /// left for the next purge.
         /// </summary>
         public int PurgeOldDays(DateTime today) =>
             JournalFile.PurgeOldDays(DirectoryPath, today, RetentionDays);
 
-        private IEnumerable<OperationLine> ReadCompleteLinesLastToFirst()
+        private static IEnumerable<OperationLine> Parsed(IEnumerable<string> lines)
         {
-            foreach (var file in JournalFile.DayFiles(DirectoryPath).OrderByDescending(day => day.Date).Select(day => day.Path))
+            foreach (var line in lines)
             {
-                string text;
-                using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete))
-                using (var reader = new StreamReader(stream, Utf8))
-                    text = reader.ReadToEnd();
-
-                int lineEnd = text.LastIndexOf('\n') + 1;
-                while (lineEnd > 0)
-                {
-                    int lineStart = lineEnd > 1 ? text.LastIndexOf('\n', lineEnd - 2) + 1 : 0;
-                    string line = text.Substring(lineStart, lineEnd - lineStart).Trim();
-                    lineEnd = lineStart;
-                    if (line.Length == 0) continue;
-                    var parsed = TryParse(line);
-                    if (parsed is not null) yield return parsed;
-                }
+                var parsed = TryParse(line);
+                if (parsed is not null) yield return parsed;
             }
         }
 

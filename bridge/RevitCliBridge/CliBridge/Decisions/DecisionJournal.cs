@@ -86,7 +86,6 @@ namespace RevitCliBridge.Decisions
 
         private const string Kind = "Decisions";
 
-        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         private static readonly Lazy<DecisionJournal> DefaultValue = new Lazy<DecisionJournal>(
             () => new DecisionJournal(Path.Combine(CliDataDirectory.Resolve(), "decisions")));
 
@@ -142,7 +141,7 @@ namespace RevitCliBridge.Decisions
         public IReadOnlyList<DecisionEvent> EventsOf(string decisionId)
         {
             if (string.IsNullOrEmpty(decisionId)) return Array.Empty<DecisionEvent>();
-            return ReadCompleteLinesFirstToLast()
+            return Parsed(JournalFile.CompleteLinesOldestFirst(DirectoryPath))
                 .Where(line => line.DecisionId == decisionId)
                 .ToList();
         }
@@ -155,40 +154,26 @@ namespace RevitCliBridge.Decisions
         public IReadOnlyList<DecisionEvent> Recent(int limit = DefaultLimit)
         {
             if (limit <= 0) return Array.Empty<DecisionEvent>();
-            return ReadCompleteLinesLastToFirst().Take(limit).ToList();
+            return Parsed(JournalFile.CompleteLinesNewestFirst(DirectoryPath))
+                .Take(limit)
+                .ToList();
         }
 
         /// <summary>
         /// Deletes the day files more than <see cref="RetentionDays"/> days
         /// older than <paramref name="today"/> and returns how many it
-        /// deleted. Nothing else in the folder is touched.
+        /// deleted. A day file another process still holds is logged and
+        /// left for the next purge.
         /// </summary>
         public int PurgeOldDays(DateTime today) =>
             JournalFile.PurgeOldDays(DirectoryPath, today, RetentionDays);
 
-        private IEnumerable<DecisionEvent> ReadCompleteLinesFirstToLast() =>
-            ReadCompleteLinesLastToFirst().Reverse();
-
-        private IEnumerable<DecisionEvent> ReadCompleteLinesLastToFirst()
+        private static IEnumerable<DecisionEvent> Parsed(IEnumerable<string> lines)
         {
-            foreach (var file in JournalFile.DayFiles(DirectoryPath).OrderByDescending(day => day.Date).Select(day => day.Path))
+            foreach (var line in lines)
             {
-                string text;
-                using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete))
-                using (var reader = new StreamReader(stream, Utf8))
-                    text = reader.ReadToEnd();
-
-                int lineEnd = text.LastIndexOf('\n') + 1;
-                while (lineEnd > 0)
-                {
-                    int lineStart = lineEnd > 1 ? text.LastIndexOf('\n', lineEnd - 2) + 1 : 0;
-                    string line = text.Substring(lineStart, lineEnd - lineStart).Trim();
-                    lineEnd = lineStart;
-                    if (line.Length == 0) continue;
-                    var parsed = TryParse(line);
-                    if (parsed is not null) yield return parsed;
-                }
+                var parsed = TryParse(line);
+                if (parsed is not null) yield return parsed;
             }
         }
 

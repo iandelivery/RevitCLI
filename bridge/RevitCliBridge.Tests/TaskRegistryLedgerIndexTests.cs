@@ -26,7 +26,7 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void StartupScan_ReturnsTheOpenLinesOpenOperationsAnswers_AndEveryRequestIdOnce()
+        public void StartupScan_ReturnsTheOpenLines_AndEveryRequestIdOnce()
         {
             var ledger = new OperationLedger(_directory);
             ledger.Append(Line("t-running", "r-running", CliTaskStatus.Running, null));
@@ -39,7 +39,6 @@ namespace RevitCliBridge.Tests
             var (open, requestIds) = ledger.StartupScan();
 
             Assert.Equal(new[] { "t-no-id", "t-running", "t-waiting" }, open.Select(line => line.TaskId).OrderBy(id => id));
-            Assert.Equal(ledger.OpenOperations().Select(line => line.TaskId), open.Select(line => line.TaskId));
             Assert.Equal(new[] { "r-done", "r-failed", "r-running", "r-waiting" }, requestIds.OrderBy(id => id));
         }
 
@@ -55,7 +54,6 @@ namespace RevitCliBridge.Tests
 
             Assert.Equal(new[] { "t-2" }, open.Select(line => line.TaskId));
             Assert.Equal(new[] { "r-1", "r-2" }, requestIds.OrderBy(id => id));
-            Assert.Equal(new[] { "t-2" }, ledger.OpenOperations().Select(line => line.TaskId));
         }
 
         private static OperationLine Line(string taskId, string? requestId, CliTaskStatus status, TaskOutcome? outcome) =>
