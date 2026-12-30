@@ -20,7 +20,7 @@
 | GET  | `/api/failures` | ✓ | Journaled commands that warned, rolled back, ran dry or failed, newest first. Filters: `since`, `command`, `outcome`, `limit` |
 | GET  | `/api/status` | ✓ | Server status |
 | GET  | `/api/metrics` | ✓ | Aggregate command metrics (count, errors, avg duration) |
-| GET  | `/api/health` | — | Liveness for anyone: `status`, `timestamp`, `read_only`. With the API key it also carries the `host` state, `pending_decisions` and the oldest pending `decision` |
+| GET  | `/api/health` | — | Liveness for anyone: `status`, `timestamp`, `read_only`. With the API key it also carries the `host` state, `pending_decisions`, the oldest pending `decision` and the `journals` folders with their write-failure counters |
 | GET  | `/api/host` | ✓ | The host state: `ui_state`, `active_task`, `queue_depth`, `dialog`, `last_pump_ms`, `bridge_instance_id`, `since` |
 | GET  | `/api/host/dialog.png` | ✓ | The open dialog as a PNG. 404 when none is open |
 | GET  | `/api/identity` | — | Instance identity: version, PID, port, `bridge_instance_id` (public) |
@@ -38,7 +38,8 @@
 generates a key at load when the config has none, so no config value disables
 auth. The public `GET /api/health` answers liveness only (`status`,
 `timestamp`, `read_only`); the host state with the open dialog, the pending
-decision count and the oldest decision id are added only when the request's
+decision count, the oldest decision id and the journal folders with their
+write-failure counters are added only when the request's
 bearer is the API key. `POST /api/decisions/{id}/decide` also admits a bearer
 shaped like a decision's single-use token (43 URL-safe base64 characters), so
 the handler can compare it with the decision; a bearer of any other shape
@@ -293,6 +294,42 @@ What the Revit UI is doing, as far as the bridge can tell from the outside.
 The same payload is the `host` object of a keyed `GET /api/health` and of
 every SSE `heartbeat`. All three are served on HTTP threads and read the last
 published snapshot; none touches a Revit object.
+
+A keyed `GET /api/health` answers the liveness keys, the `host` object
+below, `pending_decisions`, the oldest pending `decision` and a `journals`
+object. `journals` names the two folders an operator looks in — the
+revit-cli data directory the journals live under and the bridge log
+folder — and counts the lines each writer could not persist behind a held
+or unwritable mutex: one counter per journal (`decisions`, `failures`,
+`operations`) and one for the log, the same numbers
+`journal_write_failures` and `log_write_failures` show on `GET /api/metrics`.
+
+```json
+{
+  "status": "ok",
+  "timestamp": "2026-12-30T10:15:00.1234567+08:00",
+  "read_only": false,
+  "host": { "ui_state": "idle", "active_task": null, "queue_depth": 0, "dialog": null, "last_pump_ms": 12 },
+  "pending_decisions": 0,
+  "decision": null,
+  "journals": {
+    "data_dir": "C:\\Users\\ada\\AppData\\Local\\revit-cli",
+    "log_dir": "C:\\Users\\ada\\AppData\\Local\\RevitCliBridge\\Logs",
+    "write_failures": { "decisions": 0, "failures": 2, "operations": 0, "log": 0 }
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `journals.data_dir` | The revit-cli data directory the journals write under, absolute |
+| `journals.log_dir` | The bridge log folder, absolute |
+| `journals.write_failures.decisions` | Decision lines lost, same as `journal_write_failures.decisions` on `GET /api/metrics` |
+| `journals.write_failures.failures` | Failure-journal lines lost |
+| `journals.write_failures.operations` | Ledger lines lost, arrival lines included |
+| `journals.write_failures.log` | Log lines dropped |
+
+The public answer carries none of this.
 
 ```json
 {

@@ -82,6 +82,7 @@ namespace RevitCliBridge.Hosting
             int errors = Interlocked.CompareExchange(ref _totalErrors, 0, 0);
             long totalMs = Interlocked.CompareExchange(ref _totalDurationMs, 0, 0);
             int active = Interlocked.CompareExchange(ref _activeTasks, 0, 0);
+            var writeFailures = WriteFailureCounts();
 
             var byCommand = new Dictionary<string, object>();
             foreach (var kvp in _byCommand)
@@ -103,16 +104,25 @@ namespace RevitCliBridge.Hosting
                 avg_duration_ms = total > 0 ? (int)(totalMs / total) : 0,
                 active_tasks = active,
                 finalization_failures = Interlocked.CompareExchange(ref _finalizationFailures, 0, 0),
-                log_write_failures = Interlocked.CompareExchange(ref _logWriteFailures, 0, 0),
+                log_write_failures = writeFailures.log,
                 journal_write_failures = new
                 {
-                    decisions = JournalWriteFailures("Decisions"),
-                    failures = JournalWriteFailures("Failures"),
-                    operations = JournalWriteFailures("Operations")
+                    decisions = writeFailures.decisions,
+                    failures = writeFailures.failures,
+                    operations = writeFailures.operations
                 },
                 by_command = byCommand
             };
         }
+
+        /// <summary>
+        /// The four write-failure counters the health payload shows: one
+        /// per journal kind and the log. Typed, so callers need not read
+        /// the anonymous snapshot.
+        /// </summary>
+        public static (int decisions, int failures, int operations, long log) WriteFailureCounts() =>
+            (JournalWriteFailures("Decisions"), JournalWriteFailures("Failures"), JournalWriteFailures("Operations"),
+             Interlocked.CompareExchange(ref _logWriteFailures, 0, 0));
 
         private static int JournalWriteFailures(string kind) =>
             _journalWriteFailures.TryGetValue(kind, out var count) ? count : 0;

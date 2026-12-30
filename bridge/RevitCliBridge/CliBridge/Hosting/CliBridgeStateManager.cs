@@ -202,6 +202,7 @@ namespace RevitCliBridge.Hosting
                 }
 
                 InstanceRegistry.CleanupStale();
+                CliLogger.Info("data_directory", ("data_dir", CliDataDirectory.Resolve()), ("log_dir", CliLogger.LogDirectory));
                 PurgeFailureJournal();
                 MarkLostOperations();
                 StartDecisions();
