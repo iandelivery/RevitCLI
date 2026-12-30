@@ -148,14 +148,14 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void OpenOperations_ReturnsTheNewestLineOfEachOpenTask_AndNoneOfTheEndedOnes()
+        public void StartupScan_OpenLines_ReturnTheNewestLineOfEachOpenTask_AndNoneOfTheEndedOnes()
         {
             var ledger = new OperationLedger(_directory);
             ledger.Append(Line("t1", "r1", "create_wall", CliTaskStatus.Running, null));
             ledger.Append(Line("t2", "r2", "ping", CliTaskStatus.Completed, TaskOutcome.Applied));
             ledger.Append(Line("t3", "r3", "create_wall", CliTaskStatus.WaitingForUser, null));
 
-            var open = ledger.OpenOperations();
+            var open = ledger.StartupScan().OpenLines;
 
             Assert.Equal(new[] { "t1", "t3" }, open.Select(l => l.TaskId).OrderBy(id => id));
             Assert.All(open, line => Assert.Equal(CliTaskStatus.Lost, line.StatusAfterRestart()));

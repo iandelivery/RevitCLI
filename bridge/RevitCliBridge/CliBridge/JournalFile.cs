@@ -96,8 +96,9 @@ namespace RevitCliBridge
         /// <summary>
         /// Deletes the day files under <paramref name="folder"/> more than
         /// <paramref name="retentionDays"/> days older than <paramref name="today"/>
-        /// and returns how many it deleted. Nothing else in the folder is
-        /// touched.
+        /// and returns how many it deleted. A day file another process
+        /// still holds is logged as <c>journal_purge_skipped</c> and left
+        /// for the next purge. Nothing else in the folder is touched.
         /// </summary>
         public static int PurgeOldDays(string folder, DateTime today, int retentionDays)
         {
@@ -105,11 +106,164 @@ namespace RevitCliBridge
             int deleted = 0;
             foreach (var day in DayFiles(folder).Where(day => day.Date < oldestDay).ToList())
             {
-                File.Delete(day.Path);
-                deleted++;
+                try
+                {
+                    File.Delete(day.Path);
+                    deleted++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    CliLogger.Warn("journal_purge_skipped",
+                        ("file", Path.GetFileName(day.Path)), ("error", ex.Message));
+                }
             }
             return deleted;
         }
+
+        /// <summary>
+        /// Every complete line of the day files under
+        /// <paramref name="folder"/>, oldest file and oldest line first.
+        /// </summary>
+        public static IEnumerable<string> CompleteLinesOldestFirst(string folder) =>
+            DayFiles(folder).OrderBy(day => day.Date)
+                .Select(day => day.Path)
+                .SelectMany(ForwardLines);
+
+        /// <summary>
+        /// Every complete line of the day files under
+        /// <paramref name="folder"/>, newest file and newest line first.
+        /// </summary>
+        public static IEnumerable<string> CompleteLinesNewestFirst(string folder) =>
+            CompleteLinesNewestFirst(DayFiles(folder)
+                .OrderByDescending(day => day.Date)
+                .Select(day => day.Path));
+
+        /// <summary>
+        /// Every complete line of <paramref name="files"/>, newest first,
+        /// as the caller orders them. Lazy: the caller that stops early
+        /// never reads past what it consumed.
+        /// </summary>
+        public static IEnumerable<string> CompleteLinesNewestFirst(IEnumerable<string> files)
+        {
+            foreach (var file in files)
+                foreach (var line in BackwardLines(file))
+                    yield return line;
+        }
+
+        /// <summary>
+        /// The complete lines of one day file, first line first. A line
+        /// counts as complete only when a line break follows it, so a torn
+        /// last line is left out. Lines are read one at a time, so a file
+        /// of any size costs one line of memory.
+        /// </summary>
+        private static IEnumerable<string> ForwardLines(string file)
+        {
+            using var stream = OpenRead(file);
+            bool torn = EndsMidLine(stream);
+            stream.Seek(0, SeekOrigin.Begin);
+            using var reader = new StreamReader(stream, Utf8);
+
+            string? current = reader.ReadLine();
+            while (current is not null)
+            {
+                var next = reader.ReadLine();
+                if (next is null)
+                {
+                    if (!torn && current.Length > 0) yield return current;
+                    yield break;
+                }
+                if (current.Length > 0) yield return current;
+                current = next;
+            }
+        }
+
+        /// <summary>
+        /// The complete lines of one day file, last line first, read
+        /// backwards in chunks, so a reader that stops after a few lines
+        /// reads a few chunks. The bytes of a line split by a chunk
+        /// boundary are assembled before they are decoded.
+        /// </summary>
+        private static IEnumerable<string> BackwardLines(string file)
+        {
+            using var stream = OpenRead(file);
+            long end = stream.Length;
+            if (end == 0) yield break;
+            bool tornTail = EndsMidLine(stream);
+
+            var pending = new List<byte>();
+            var chunk = new byte[TailBytes];
+            bool firstChunk = true;
+            while (end > 0)
+            {
+                int take = (int)Math.Min(end, TailBytes);
+                stream.Seek(end - take, SeekOrigin.Begin);
+                int read = 0;
+                while (read < take)
+                {
+                    int readNow = stream.Read(chunk, read, take - read);
+                    if (readNow <= 0) break;
+                    read += readNow;
+                }
+                end -= read;
+
+                int lineEnd = Array.LastIndexOf(chunk, (byte)'\n', read - 1, read);
+                if (lineEnd < 0)
+                {
+                    PrependRange(pending, chunk, read);
+                    continue;
+                }
+
+                var head = new byte[read - lineEnd - 1];
+                Array.Copy(chunk, lineEnd + 1, head, 0, head.Length);
+                if (!(firstChunk && tornTail) && head.Length + pending.Count > 0)
+                {
+                    var line = new byte[head.Length + pending.Count];
+                    Array.Copy(head, line, head.Length);
+                    pending.CopyTo(line, head.Length);
+                    yield return Utf8.GetString(line);
+                }
+                pending.Clear();
+
+                while (lineEnd > 0)
+                {
+                    int lineStart = lineEnd > 1
+                        ? Array.LastIndexOf(chunk, (byte)'\n', lineEnd - 2, lineEnd - 1) + 1
+                        : 0;
+                    if (lineEnd > lineStart)
+                        yield return Utf8.GetString(chunk, lineStart, lineEnd - lineStart);
+                    lineEnd = lineStart;
+                }
+
+                int firstBreak = Array.IndexOf(chunk, (byte)'\n', 0, read);
+                if (end > 0 && firstBreak > 0)
+                    PrependRange(pending, chunk, firstBreak);
+                firstChunk = false;
+            }
+        }
+
+        /// <summary>Puts <paramref name="count"/> bytes of
+        /// <paramref name="source"/> in front of
+        /// <paramref name="pending"/>, the start of a line whose end a
+        /// chunk further right already holds.</summary>
+        private static void PrependRange(List<byte> pending, byte[] source, int count)
+        {
+            var combined = new byte[count + pending.Count];
+            Array.Copy(source, 0, combined, 0, count);
+            pending.CopyTo(combined, count);
+            pending.Clear();
+            pending.AddRange(combined);
+        }
+
+        /// <summary>Whether the file's last byte is not a line break.</summary>
+        private static bool EndsMidLine(FileStream stream)
+        {
+            if (stream.Length == 0) return false;
+            stream.Seek(-1, SeekOrigin.End);
+            return stream.ReadByte() != '\n';
+        }
+
+        private static FileStream OpenRead(string file) =>
+            new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
         /// <summary>
         /// Appends one line to today's day file under <paramref name="folder"/>,

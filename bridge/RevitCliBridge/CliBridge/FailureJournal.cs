@@ -22,7 +22,6 @@ namespace RevitCliBridge
 
         private const string Kind = "Failures";
 
-        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         private static readonly Lazy<FailureJournal> DefaultValue = new Lazy<FailureJournal>(
             () => new FailureJournal(Path.Combine(CliDataDirectory.Resolve(), "failures")));
 
@@ -73,7 +72,9 @@ namespace RevitCliBridge
         /// <summary>
         /// The records that match <paramref name="query"/>, newest first.
         /// Blank and unparsable lines are skipped, and so is a last line that
-        /// has no line break yet.
+        /// has no line break yet. The read stops at the first
+        /// <see cref="FailureQuery.Limit"/> matches, and the chunks behind
+        /// them are never read.
         /// </summary>
         public IReadOnlyList<FailureRecord> Query(FailureQuery query)
         {
@@ -85,16 +86,13 @@ namespace RevitCliBridge
                 .Select(day => day.Path);
 
             var records = new List<FailureRecord>();
-            foreach (var file in files)
+            foreach (var record in Parsed(JournalFile.CompleteLinesNewestFirst(files)))
             {
-                foreach (var record in ReadCompleteLinesLastToFirst(file))
-                {
-                    if (since is not null && ParseTimestamp(record.Timestamp) < since.Value) continue;
-                    if (query.Command is not null && record.Command != query.Command) continue;
-                    if (query.Outcome is not null && record.Outcome != query.Outcome.Value.ToWireName()) continue;
-                    records.Add(record);
-                    if (records.Count >= query.Limit) return records;
-                }
+                if (since is not null && ParseTimestamp(record.Timestamp) < since.Value) continue;
+                if (query.Command is not null && record.Command != query.Command) continue;
+                if (query.Outcome is not null && record.Outcome != query.Outcome.Value.ToWireName()) continue;
+                records.Add(record);
+                if (records.Count >= query.Limit) return records;
             }
             return records;
         }
@@ -102,7 +100,8 @@ namespace RevitCliBridge
         /// <summary>
         /// Deletes the day files more than <see cref="RetentionDays"/> days
         /// older than <paramref name="today"/> and returns how many it
-        /// deleted. Nothing else in the folder is touched.
+        /// deleted. A day file another process still holds is logged and
+        /// left for the next purge.
         /// </summary>
         public int PurgeOldDays(DateTime today) =>
             JournalFile.PurgeOldDays(DirectoryPath, today, RetentionDays);
@@ -110,21 +109,10 @@ namespace RevitCliBridge
         private static DateTimeOffset ParseTimestamp(string timestamp) =>
             DateTimeOffset.Parse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.None);
 
-        private static IEnumerable<FailureRecord> ReadCompleteLinesLastToFirst(string file)
+        private static IEnumerable<FailureRecord> Parsed(IEnumerable<string> lines)
         {
-            string text;
-            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete))
-            using (var reader = new StreamReader(stream, Utf8))
-                text = reader.ReadToEnd();
-
-            int lineEnd = text.LastIndexOf('\n') + 1;
-            while (lineEnd > 0)
+            foreach (var line in lines)
             {
-                int lineStart = lineEnd > 1 ? text.LastIndexOf('\n', lineEnd - 2) + 1 : 0;
-                string line = text.Substring(lineStart, lineEnd - lineStart).Trim();
-                lineEnd = lineStart;
-                if (line.Length == 0) continue;
                 var record = TryParse(line);
                 if (record is not null) yield return record;
             }

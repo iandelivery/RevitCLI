@@ -162,6 +162,15 @@ releases before v1.12.0 live on the
   the next line's `seq` continues. **Upgrade:** a reader that measured a
   write by the length of a list reads the count instead. The revit-cli
   client reads only whether a list is empty and needs no change.
+- **A large journal no longer loads into Revit's memory, and a locked
+  old day file no longer stops the purge.** The decision journal, the
+  failure journal and the operation ledger read their queries through
+  the day files line by line, newest first, so a query that stops at its
+  limit reads only the chunks behind the lines it answers, instead of
+  every byte of every day file at once. The purge that deletes the day
+  files older than 30 days deletes the ones it can and leaves one another
+  process still holds, logged as `journal_purge_skipped`, instead of
+  stopping at it.
 - **A `run` step's submit no longer reads the operation ledger.** Every
   submit that carried a request id rebuilt its task from every retained
   day file under the submit lock, so each step of a `run` journal paid a
