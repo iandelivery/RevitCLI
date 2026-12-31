@@ -139,7 +139,7 @@ namespace RevitCliBridge.Tests
                 .Count(l => !l.Contains("[WARN] log_lines_dropped"));
 
         private static long LogWriteFailures() =>
-            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))["log_write_failures"]!.Value<long>();
+            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot(0)))["log_write_failures"]!.Value<long>();
 
         private static double Sample(Action log)
         {

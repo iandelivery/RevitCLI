@@ -76,7 +76,7 @@ namespace RevitCliBridge.Tests
                 $"cli_bridge_{DateTime.Now:yyyy-MM-dd}.log");
 
         private static long LogWriteFailures() =>
-            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))
+            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot(0)))
                 ["log_write_failures"]!.Value<long>();
 
         /// <summary>

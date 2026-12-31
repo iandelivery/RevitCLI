@@ -212,7 +212,7 @@ namespace RevitCliBridge.Tests
         }
 
         private static Dictionary<string, long> JournalWriteFailures() =>
-            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot()))["journal_write_failures"]!
+            JObject.Parse(JsonConvert.SerializeObject(MetricsCollector.GetSnapshot(0)))["journal_write_failures"]!
                 .ToObject<Dictionary<string, long>>()!;
 
         private string LogFile() => Path.Combine(_directory, "cli_bridge_" + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".log");

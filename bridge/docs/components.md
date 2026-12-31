@@ -436,13 +436,14 @@ under concurrent Revit-event execution:
 - `total_commands`, `total_errors`, `total_duration_ms`
 - per-command `CommandStats { Count, Errors, TotalDurationMs }` keyed by bare
   command name (so `create_wall@v1` and `create_wall@v2` aggregate together)
-- `active_tasks` snapshot from `TaskRegistry`
+- `active_tasks`: the count of `running` tasks from `TaskRegistry`, passed in
+  by the caller
 - `finalization_failures` and `log_write_failures`: responses the finalizer
   could not stamp and log lines the file logger could not write
 - `journal_write_failures`: lines the decision journal, the failure journal
   and the operation ledger could not write, one count per journal
 
-`GetSnapshot()` returns a JSON-serializable DTO; see
+`GetSnapshot(activeTasks)` returns a JSON-serializable DTO; see
 [api-reference.md](api-reference.md#metrics-response--get-apimetrics) for the
 shape. No persistence — counters reset on bridge restart.
 

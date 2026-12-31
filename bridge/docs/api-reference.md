@@ -123,6 +123,11 @@ A command counts under `total_errors` and `by_command.<name>.errors`
 when its response has `status: "error"`. That is the rule that marks a task
 `failed`, so an envelope error such as `limit=999999` is an error in both.
 
+`active_tasks` is the number of tasks whose status is `running`, the same
+number as `running_tasks` in `GET /api/status`. A task parked on a person is
+`waiting_for_user` and is not counted. `GET /api/health` reports those as
+`pending_decisions`.
+
 ## Failure Journal — `GET /api/failures`
 
 Every command that produced Revit warnings, resolved failures, a policy
