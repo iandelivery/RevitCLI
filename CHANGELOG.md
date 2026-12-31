@@ -9,6 +9,8 @@ releases before v1.12.0 live on the
 
 ## Unreleased
 
+## v3.2.0 (unreleased)
+
 ### Fixes
 
 - **`isolate_elements` refuses its own target view in `element_ids`** with
