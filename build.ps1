@@ -7,7 +7,7 @@
 
 .DESCRIPTION
     Replicates the three CI jobs locally:
-      1. build-bridge  — dotnet build for Revit 2019/2020/2021/2022
+      1. build-bridge  — dotnet build for Revit 2019 to 2024
       2. build-client  — go vet + go build the CLI
       3. package       — create zips and NuGet packages identical to
                          the release artifacts
@@ -18,7 +18,7 @@
 
 .PARAMETER RevitVersions
     Comma-separated Revit versions to build the bridge for.
-    Defaults to "2019,2020,2021,2022".
+    Defaults to "2019,2020,2021,2022,2023,2024".
 
 .PARAMETER SkipBridge
     Skip the bridge build (use existing bridge/dist/ output).
@@ -46,7 +46,7 @@
 #>
 
 param(
-    [string]$RevitVersions = "2019,2020,2021,2022",
+    [string]$RevitVersions = "2019,2020,2021,2022,2023,2024",
     [switch]$SkipBridge,
     [switch]$SkipClient,
     [switch]$SkipPackage,
@@ -116,6 +116,8 @@ if (-not $SkipBridge) {
             "2020" { "R20" }
             "2021" { "R21" }
             "2022" { "R22" }
+            "2023" { "R23" }
+            "2024" { "R24" }
             default { throw "Unsupported Revit version: $v" }
         }
         $buildConfig = "Release $configTag"
