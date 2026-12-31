@@ -206,20 +206,25 @@ namespace RevitCliBridge.Tests
             var coordinator = Coordinator(() => CliBridgeConfigLoader.LoadFromFile(_path, _store.Current?.Config.ApiKey));
 
             _store.Apply(previous => previous.WithRuntimeOverride(CliBridgeConfigLoader.ReadOnlyKey, c => c.ReadOnly = true));
+            _store.Apply(previous => previous.WithRuntimeOverride("default_timeout_seconds", c => c.TimeoutSeconds = 42));
             Assert.True(_store.Current!.Config.ReadOnly);
-            Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey }, _store.Current.RuntimeOverrides);
+            Assert.Equal(42, _store.Current.Config.TimeoutSeconds);
+            Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey, "default_timeout_seconds" }, _store.Current.RuntimeOverrides);
 
             File.WriteAllText(_path, Json(7));
             Assert.True(coordinator.Reload(FileStamp.Capture(_path)));
-            Assert.Equal(7, _store.Current.Config.TimeoutSeconds);
+            Assert.Equal(42, _store.Current.Config.TimeoutSeconds);
+            Assert.Equal(7, _store.Current.FileConfig!.TimeoutSeconds);
             Assert.True(_store.Current.Config.ReadOnly);
-            Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey }, _store.Current.RuntimeOverrides);
+            Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey, "default_timeout_seconds" }, _store.Current.RuntimeOverrides);
 
             File.WriteAllText(_path, Json(8, readOnly: false));
             Assert.True(coordinator.Reload(FileStamp.Capture(_path)));
+            Assert.Equal(42, _store.Current.Config.TimeoutSeconds);
+            Assert.Equal(8, _store.Current.FileConfig!.TimeoutSeconds);
             Assert.True(_store.Current.Config.ReadOnly);
-            Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey }, _store.Current.RuntimeOverrides);
-            Assert.Contains("overrides=read_only", LogText());
+            Assert.Equal(new[] { CliBridgeConfigLoader.ReadOnlyKey, "default_timeout_seconds" }, _store.Current.RuntimeOverrides);
+            Assert.Contains("overrides=read_only,default_timeout_seconds", LogText());
         }
 
         [Fact]

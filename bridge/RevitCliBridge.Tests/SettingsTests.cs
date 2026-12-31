@@ -65,11 +65,25 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void OnlyTheTwoToggleKeys_CanBeOverriddenAtRuntime()
+        public void InstanceLevel_IsEveryKeyExceptTheTwoInstallationKeys()
         {
             Assert.Equal(
-                new[] { "allow_raw_execution", "read_only" },
-                Settings.All.Where(setting => setting.CanBeOverriddenAtRuntime).Select(setting => setting.Key).OrderBy(key => key).ToList());
+                new[]
+                {
+                    "allow_raw_execution", "auto_port", "decision_ttl_seconds", "default_timeout_seconds",
+                    "dialog_wait_seconds", "hang_threshold_seconds", "max_command_queue_size", "max_page_size_bytes",
+                    "max_request_body_size_bytes", "port", "read_only", "require_expected_document",
+                    "task_retention_seconds", "warning_policy"
+                },
+                Settings.All.Where(setting => setting.Level == SettingLevel.Instance).Select(setting => setting.Key).OrderBy(key => key).ToList());
+        }
+
+        [Fact]
+        public void PluginLevel_IsTheTwoInstallationKeys()
+        {
+            Assert.Equal(
+                new[] { "allow_unsigned_plugins", "trusted_publishers" },
+                Settings.All.Where(setting => setting.Level == SettingLevel.Plugin).Select(setting => setting.Key).OrderBy(key => key).ToList());
         }
 
         [Fact]
@@ -103,17 +117,29 @@ namespace RevitCliBridge.Tests
         }
 
         [Fact]
-        public void WithoutRuntimeOverride_DropsOnlyThatKey_AndKeepsTheValues()
+        public void WithoutRuntimeOverride_ReturnsTheKeyToTheFileValue_KeepsTheRest_AndReturnsTheSameSnapshotWhenTheKeyWasNotOverridden()
         {
+            var fileConfig = new CliBridgeConfig { ReadOnly = false, AllowRawExecution = false };
             var config = new CliBridgeConfig { ReadOnly = true, AllowRawExecution = false };
-            var snapshot = new ConfigSnapshot(config, 3, new[] { "read_only", "allow_raw_execution" });
+            var snapshot = new ConfigSnapshot(config, 3, new[] { "read_only", "allow_raw_execution" }, fileConfig);
 
             var next = snapshot.WithoutRuntimeOverride("read_only");
 
+            Assert.False(next.Config.ReadOnly);
+            Assert.False(next.Config.AllowRawExecution);
             Assert.Equal(new[] { "allow_raw_execution" }, next.RuntimeOverrides);
             Assert.Equal(3, next.Generation);
-            Assert.True(next.Config.ReadOnly);
+            Assert.Same(fileConfig, next.FileConfig);
             Assert.Same(snapshot, snapshot.WithoutRuntimeOverride("port"));
+
+            var withoutFile = new ConfigSnapshot(new CliBridgeConfig { ReadOnly = true }, 1, new[] { "read_only" });
+            Assert.True(withoutFile.WithoutRuntimeOverride("read_only").Config.ReadOnly);
+        }
+
+        [Fact]
+        public void SetInstanceValue_RefusesAPluginLevelKey()
+        {
+            Assert.Throws<ArgumentException>(() => CliBridgeConfigLoader.SetInstanceValue(Settings.Find("allow_unsigned_plugins")!, "true"));
         }
     }
 
@@ -201,14 +227,13 @@ namespace RevitCliBridge.Tests
         [InlineData("ui.disabled", 3, "無効")]
         [InlineData("ui.disable", 2, "停用")]
         [InlineData("ui.disable", 3, "無効化")]
-        [InlineData("ui.badgeOverride", 2, "覆寫")]
-        [InlineData("ui.badgeOverride", 3, "オーバーライド")]
+        [InlineData("ui.badgeOverride", 2, "執行個體值")]
+        [InlineData("ui.badgeOverride", 3, "インスタンス値")]
         [InlineData("ui.badgeBridge", 2, "重新啟動")]
         [InlineData("ui.badgeBridge", 3, "再起動")]
         [InlineData("ui.savedLive", 2, "已儲存")]
         [InlineData("ui.savedLive", 2, "套用")]
         [InlineData("ui.savedLive", 3, "保存")]
-        [InlineData("ui.badgeOverride", 3, "実行時")]
         [InlineData("ui.detailOn", 2, "連接埠")]
         [InlineData("ui.detailOn", 2, "代理程式")]
         [InlineData("ui.detailOn", 2, "通訊")]
@@ -216,6 +241,12 @@ namespace RevitCliBridge.Tests
         [InlineData("ui.detailOn", 3, "エージェント")]
         [InlineData("category.plugins", 2, "外掛程式")]
         [InlineData("category.plugins", 3, "プラグイン")]
+        [InlineData("ui.tab.instance", 2, "執行個體")]
+        [InlineData("ui.tab.instance", 3, "インスタンス")]
+        [InlineData("ui.tab.plugin", 2, "外掛程式")]
+        [InlineData("ui.tab.plugin", 3, "プラグイン")]
+        [InlineData("ui.instanceResetAll", 2, "索引標籤")]
+        [InlineData("ui.instanceResetAll", 3, "タブ")]
         [InlineData("category.limits", 3, "制限")]
         [InlineData("category.safety", 3, "セキュリティ")]
         [InlineData("setting.read_only.title", 3, "読み取り専用モード")]
@@ -224,7 +255,7 @@ namespace RevitCliBridge.Tests
         [InlineData("setting.default_timeout_seconds.title", 2, "逾時")]
         [InlineData("setting.default_timeout_seconds.title", 3, "タイムアウト")]
         [InlineData("setting.max_command_queue_size.desc", 2, "佇列")]
-        [InlineData("setting.max_command_queue_size.desc", 2, "傳回 429")]
+        [InlineData("setting.max_command_queue_size.desc", 2, "收到 429 回應")]
         [InlineData("setting.max_command_queue_size.desc", 3, "キュー")]
         [InlineData("setting.max_command_queue_size.desc", 3, "リクエスト")]
         [InlineData("setting.max_request_body_size_bytes.title", 2, "要求本文")]
@@ -238,7 +269,7 @@ namespace RevitCliBridge.Tests
         [InlineData("setting.warning_policy.title", 2, "原則")]
         [InlineData("setting.warning_policy.desc", 2, "交易")]
         [InlineData("setting.warning_policy.desc", 2, "抑制")]
-        [InlineData("setting.warning_policy.desc", 2, "認可")]
+        [InlineData("setting.warning_policy.desc", 2, "提交")]
         [InlineData("setting.warning_policy.desc", 2, "復原")]
         [InlineData("setting.warning_policy.desc", 3, "トランザクション")]
         [InlineData("setting.warning_policy.desc", 3, "抑制")]
@@ -249,7 +280,7 @@ namespace RevitCliBridge.Tests
         [InlineData("setting.read_only.title", 3, "読み取り専用")]
         [InlineData("setting.require_expected_document.desc", 2, "作用中的文件")]
         [InlineData("setting.require_expected_document.desc", 3, "対象ドキュメント")]
-        [InlineData("setting.allow_raw_execution.desc", 2, "臨機操作")]
+        [InlineData("setting.allow_raw_execution.desc", 2, "任意 C# 程式碼")]
         [InlineData("setting.allow_raw_execution.desc", 2, "程式碼")]
         [InlineData("setting.allow_raw_execution.desc", 3, "任意のC#コード")]
         [InlineData("setting.port.desc", 2, "後備")]
@@ -265,7 +296,7 @@ namespace RevitCliBridge.Tests
         [InlineData("setting.trusted_publishers.desc", 3, "署名")]
         [InlineData("setting.allow_unsigned_plugins.title", 2, "未簽署")]
         [InlineData("setting.allow_unsigned_plugins.title", 3, "署名なし")]
-        [InlineData("setting.task_retention_seconds.title", 2, "工作")]
+        [InlineData("setting.task_retention_seconds.title", 2, "任務")]
         [InlineData("setting.task_retention_seconds.title", 3, "タスク")]
         [InlineData("setting.task_retention_seconds.desc", 2, "查詢")]
         [InlineData("setting.task_retention_seconds.desc", 3, "情報を保持")]

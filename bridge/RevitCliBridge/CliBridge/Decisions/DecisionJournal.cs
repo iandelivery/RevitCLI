@@ -109,23 +109,32 @@ namespace RevitCliBridge.Decisions
         }
 
         /// <summary>
-        /// Appends <paramref name="line"/> to today's file and returns it.
-        /// The file is never rewritten: a file that does not end in a line
-        /// break gets one first, so a torn line stays alone on its line.
-        /// Returns null when the mutex could not be taken within
+        /// Appends <paramref name="line"/> to today's day file, stamped
+        /// with the current time. Returns the line, or null when the write
+        /// was skipped.
+        /// </summary>
+        public DecisionEvent? Append(DecisionEvent line)
+        {
+            line.Timestamp = DateTimeOffset.Now.ToString(DecisionEvent.TimestampFormat, CultureInfo.InvariantCulture);
+            return Append(line, DateTime.Now);
+        }
+
+        /// <summary>
+        /// Appends <paramref name="line"/>, already stamped, to the day file
+        /// of <paramref name="localTime"/> and returns it. The file is never
+        /// rewritten: a file that does not end in a line break gets one
+        /// first, so a torn line stays alone on its line. Returns null when
+        /// the mutex could not be taken within
         /// <see cref="JournalFile.MutexWait"/> or the write failed; either
         /// is logged as <c>decision_journal_write_failed</c> and the line
         /// is skipped.
         /// </summary>
-        public DecisionEvent? Append(DecisionEvent line)
+        public DecisionEvent? Append(DecisionEvent line, DateTime localTime)
         {
             try
             {
-                JournalFile.Append(DirectoryPath, Kind, JournalFile.MutexWait, durable: true, _ =>
-                {
-                    line.Timestamp = DateTimeOffset.Now.ToString(DecisionEvent.TimestampFormat, CultureInfo.InvariantCulture);
-                    return JsonConvert.SerializeObject(line);
-                });
+                JournalFile.Append(DirectoryPath, Kind, localTime, JournalFile.MutexWait, durable: true, _ =>
+                    JsonConvert.SerializeObject(line));
                 return line;
             }
             catch (Exception ex)

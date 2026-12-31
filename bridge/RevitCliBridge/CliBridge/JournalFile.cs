@@ -266,17 +266,24 @@ namespace RevitCliBridge
             new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
         /// <summary>
-        /// Appends one line to today's day file under <paramref name="folder"/>,
-        /// as UTF-8 without a BOM and after a line break when the file does
-        /// not end in one. <paramref name="line"/> runs under the mutex with
-        /// the sequence number of the last complete line, 0 when there is
-        /// none, and returns the text to write. The file is flushed to disk
-        /// when <paramref name="durable"/> is true and to the OS otherwise.
-        /// Throws <see cref="TimeoutException"/> when the mutex of the
-        /// <paramref name="kind"/> journal is not taken within <paramref name="wait"/>.
-        /// Every failure is counted for the kind before it is rethrown.
+        /// Appends one line to today's day file under <paramref name="folder"/>.
         /// </summary>
-        public static bool Append(string folder, string kind, TimeSpan wait, bool durable, Func<long, string> line)
+        public static bool Append(string folder, string kind, TimeSpan wait, bool durable, Func<long, string> line) =>
+            Append(folder, kind, DateTime.Now, wait, durable, line);
+
+        /// <summary>
+        /// Appends one line to the day file of <paramref name="localTime"/>
+        /// under <paramref name="folder"/>, as UTF-8 without a BOM and after
+        /// a line break when the file does not end in one. <paramref name="line"/>
+        /// runs under the mutex with the sequence number of the last complete
+        /// line, 0 when there is none, and returns the text to write. The file
+        /// is flushed to disk when <paramref name="durable"/> is true and to
+        /// the OS otherwise. Throws <see cref="TimeoutException"/> when the
+        /// mutex of the <paramref name="kind"/> journal is not taken within
+        /// <paramref name="wait"/>. Every failure is counted for the kind
+        /// before it is rethrown.
+        /// </summary>
+        public static bool Append(string folder, string kind, DateTime localTime, TimeSpan wait, bool durable, Func<long, string> line)
         {
             try
             {
@@ -290,7 +297,7 @@ namespace RevitCliBridge
                     if (!held)
                         throw new TimeoutException("The " + kind + " journal mutex stayed held for " + wait.TotalMilliseconds + " ms.");
 
-                    using var stream = new FileStream(DayPath(folder, DateTime.Now), FileMode.OpenOrCreate,
+                    using var stream = new FileStream(DayPath(folder, localTime), FileMode.OpenOrCreate,
                         FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
                     string? tail = ReadTail(stream);
                     string torn = tail is not null && tail[tail.Length - 1] != '\n' ? "\n" : string.Empty;
