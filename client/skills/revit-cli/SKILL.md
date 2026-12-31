@@ -72,8 +72,8 @@ revit-cli.exe list                                  # running Revit instances
 revit-cli.exe --revit 2022 ping                     # target a specific version
 revit-cli.exe commands                              # discover high-level commands
 revit-cli.exe schema create_wall                    # inspect one command
-revit-cli.exe elements -c OST_Walls                 # query elements by category
-revit-cli.exe create_wall --start-x 0 --start-y 0 --end-x 5000 --end-y 0 -l 3001   # mm
+revit-cli.exe get_elements --category OST_Walls         # query elements by category
+revit-cli.exe create_wall --start-x 0 --start-y 0 --end-x 5000 --end-y 0 --level_id 3001   # mm
 revit-cli.exe create_text_note --text "Kitchen note" --x 3000 --y 2000             # mm, active view
 revit-cli.exe create_text_note --text "Tagged" --x 3000 --y 5000 --leader straight --leader-end-x 2500 --leader-end-y 4500
 revit-cli.exe create_spot_elevation --element-id 176804 --view-id 312      # top-face spot on one element
@@ -93,8 +93,8 @@ Every command exits with exactly one of:
 - `1` — usage error or unknown command
 - `2` — bridge unreachable or API key rejected
 - `3` — timed out; the command still runs in Revit, outcome unknown until read back
-- `4` — command failed, rolled back, or an unknown outcome on a write
-- `5` — waiting for a human (a dialog, a destructive step, a foreign window, a decision)
+- `4` — command failed, rolled back, an unknown outcome on a write, or a write refused while a person is owed (the `next_action:` line then names `wait_for_human` or `human_decides`)
+- `5` — waiting for a human (a dialog, a destructive step, a foreign window, a decision); returned by `next`, `wait`, `decide`, `task answer` and `run resume`
 - `6` — not started; resend with a new request id
 - `7` — host unresponsive; stop enqueueing and ask the human
 
@@ -102,17 +102,18 @@ Every command exits with exactly one of:
 
 Global flags (usable on any command):
 
-- `--timeout <seconds>` — per-command budget, default 120. The bridge default is higher; raise this for long `batch_export` or `execute_raw` runs. The deadline reports `timeout` but cannot stop a running command (see exit code 3).
-- `--no-wait` — submit the command, print `task_id: <id>`, and exit 0 immediately. Poll later with `revit-cli.exe task -ti <id> --wait 30`. Use this when the calling harness kills processes at its own limit.
+- `--timeout <seconds>` — per-command budget. Default: the bridge's `default_timeout_seconds` (180) when it publishes one, else 120. Raise this for long `batch_export` or `execute_raw` runs. The deadline reports `timeout` but cannot stop a running command (see exit code 3).
+- `--no-wait` — submit the command, print `task_id: <id>` to stdout, and exit 0 immediately. Poll later with `revit-cli.exe task -ti <id> --wait 30`. Use this when the calling harness kills processes at its own limit.
 - `--request-id <id>` — stable retry key. If the bridge already holds a task with the same ID, it returns that task instead of running the command again. Pass the same value on every retry of the same logical request.
 - `--fingerprint <key>` — derive the request id from the key, the command and its parameters, so re-running the same logical step replays the bridge's task. Same effect as `--request-id` without inventing an id; the two flags conflict (exit 1).
+- `--expect-document <title or full path>` — refuse the command (exit 4, `document_mismatch`) unless the active document's title or full path matches; `document_info` reports both.
 - `--run <id>` — journal every execute of a multi-step run (request id, task id, status, outcome, document, bridge instance). If the agent restarts, `revit-cli.exe run resume <id>` says which steps finished, which to resend with a new request id and which writes to read back; `revit-cli.exe run continue <id>` resends from there, each step bound to the document it was recorded against.
 - `--units <kind=unit | project>` — request units for the invocation; repeatable (`--units length=ft --units angle=rad`) or `--units project` to follow the document's display units. See Units below.
 - `--dry-run` is not a global flag. Put it after the command name. Before the command name, the client exits 1 and does not run the command.
 
-A timed-out task may still have committed its Revit transaction, because the Revit API cannot be canceled mid-call. Treat exit code 3 as "outcome unknown": check the model with a query command before retrying, or retry with the same `--request-id` so the bridge deduplicates instead of creating a second element. The task record keeps what happened after the deadline: run `revit-cli task -ti <id> --wait 30` (or `revit-cli task --request-id <id>`) and read `late_outcome` — `status: "completed"` or `"failed"` with the result, or `"skipped"` when the command never started, which is safe to resend. The key is absent when nothing was recorded: do not resend until the model is read back. `--wait` (0 to 60) holds the request until the next outcome, and the client prints one stderr line that names the case. After a write answers with `resolved_failures` or a rolled-back error, or to review what warned today, run `revit-cli.exe failures` to list the commands the bridge journaled.
+A timed-out task may still have committed its Revit transaction, because the Revit API cannot be canceled mid-call. Treat exit code 3 as "outcome unknown": check the model with a query command before retrying, and never resend a running or unknown write. The task record keeps what happened after the deadline: run `revit-cli task -ti <id> --wait 30` (or `revit-cli task --request-id <id>`) and read `late_outcome` — `status: "completed"` or `"failed"` with the result, or `"skipped"` when the command never started, which is safe to resend (with a new request id; the old one was released). The key is absent when nothing was recorded: do not resend until the model is read back. `--wait` (0 to 60) holds the request until the next outcome, and the client prints one stderr line that names the case. After a write answers with `resolved_failures` or a rolled-back error, or to review what warned today, run `revit-cli.exe failures` to list the commands the bridge journaled.
 
-**Streams**: stdout carries the result JSON only. Progress lines, `task_id`, and error payloads go to stderr, so `revit-cli.exe <command> 2>$null` yields parseable JSON. A paged command that returns a cut page adds one stderr line — `has_more: true. Run again with --offset <offset+count> for the next page.` — so page through (raise `--offset` by the returned `count`) until it stops appearing.
+**Streams**: stdout carries the result JSON only (plus the `task_id:` line under `--no-wait`). Progress lines, `task_id`, and error payloads otherwise go to stderr, so `revit-cli.exe <command> 2>$null` yields parseable JSON. A paged command that returns a cut page adds one stderr line — `has_more: true. Run again with --offset <offset+count> for the next page.` — so page through (raise `--offset` by the returned `count`) until it stops appearing.
 
 **Units (the units contract)**: an agent never sees a Revit internal unit. Every dimensional value a command takes or returns is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`. Allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 cm3 mm3 ft3 in3 l`, angle `deg rad`. Choose per invocation with the `--units` flag (`--units length=ft`, or `--units project` to mirror the document's decimal display units — query them with `get_units`). Outputs round to 3 decimals; inputs are never rounded. Fields whose kind the contract does not convert yet (e.g. flow, pressure) report `unit_kind: "raw"` and pass through unchanged. Raw C# scripts bypass this conversion and talk to the Revit API directly in internal feet — see the units constraint in [references/csharp-scripting.md](references/csharp-scripting.md).
 

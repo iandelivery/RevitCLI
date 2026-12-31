@@ -15,7 +15,7 @@ revit-cli.exe [--url <url> | --pid <pid> | --revit <version>] <command> [argumen
 - `--fingerprint <key>` — derive `X-Request-Id` from the key, the command name, the canonical JSON of its parameters and of its top-level request fields such as `units`, `expected_document` or a raw payload's `dry_run` (SHA-256 hex, 8 characters, the length the bridge mints). Re-running the same step replays the bridge's task; a changed request runs anew. Conflicts with `--request-id`: exit 1
 - `--run <id>` — journal every execute to `%LOCALAPPDATA%\revit-cli\runs\<id>.jsonl`: one line when the step is sent (timestamp, run id, step number, command, parameters, units, top-level request fields, request id, write, document title, bridge instance id) and one with the same step number when the bridge answers (task id, status, outcome, exit code). A client killed mid-step leaves the sent line. The run id is 1 to 64 letters, digits, dots, underscores or dashes
 
-Instance registry files are stored under `%AppData%\revit-cli\instances\`, one JSON per running Revit (`revit-<year>-<pid>.json`).
+Instance registry files are stored under `%LOCALAPPDATA%\revit-cli\instances\`, one JSON per running Revit (`revit-<year>-<pid>.json`).
 
 ## Built-in Commands
 
@@ -36,18 +36,20 @@ Instance registry files are stored under `%AppData%\revit-cli\instances\`, one J
 | `run continue <run_id>` | Executes from the next step: resends in order with the new request id, the recorded parameters, units and request fields, and the recorded document as `expected_document` (a closed document fails with `document_mismatch` instead of running on another model), stops at the first step that needs the agent or fails |
 | `failures [--since <rfc3339>] [--command <name> \| -c <name>] [--outcome <value>] [--limit <n> \| -l <n>] [--json \| -j]` | List journaled command failures, newest first. A record exists for each command that warned, resolved a failure, rolled back, threw or answered with an error. `--since` takes an RFC 3339 timestamp with a UTC offset, `--outcome` is `committed`, `rolled_back`, `dry_run`, `failed` or `refused`, `--limit` is 1 to 500. A bad `--limit` or an offset-less `--since` fails before any request. The default output is a table (TIME, OUTCOME, COMMAND, TASK_ID, TEXT). `--json` prints the envelope |
 | `commands [--refresh]` | List all commands (with local cache) |
+| `catalog [--json]` | List all commands as a compact index (`GET /api/catalog`) |
 | `schema <name>` | Show command parameter details |
 | `raw -j <json>` | Send raw JSON command |
-| `execute_raw --code <code> [--dry-run]` | Execute C# code on the bridge; `--dry-run` simulates and rolls back |
+| `execute_raw --code <code> \| --file <path> \| --stdin` | Execute C# code on the bridge. `--dry-run` compiles the script and answers `Nothing was executed`; it never runs it |
 | `raw-mode [--enable\|--disable]` | Query or toggle raw execution mode |
+| `read-only [--enable\|--disable]` | Query or toggle the bridge's read-only lock |
 | `configure <setup\|teardown\|check\|port>` | Manage bridge installation and configuration |
 | `skill <install\|show\|update\|uninstall>` | Install and manage the AI agent skill (SKILL.md); see the Skill Installation section in SKILL.md |
 
-Beyond these, the bridge exposes **70+ high-level commands** (walls/doors/windows, cable trays, ducts, pipes, element queries, parameter modification, view export, document management). The full set is only discoverable at runtime via `commands`.
+Beyond these, the bridge exposes **112 high-level commands** (walls/doors/windows, cable trays, ducts, pipes, element queries, parameter modification, view export, document management). The full set is only discoverable at runtime via `commands`.
 
 ## Exit Codes and the Next Action
 
-Exit codes: `0` success, `1` usage, `2` unreachable or auth refused, `3` timed out (the command still runs, outcome unknown), `4` failed or rolled back, a refusal (`fix_input`), or an unknown outcome the payload names, `5` waiting for a human, `6` not started and safe to resend (a timeout that never started, or a step the bridge never held), `7` host unresponsive.
+Exit codes: `0` success, `1` usage, `2` unreachable or auth refused, `3` timed out (the command still runs, outcome unknown), `4` failed or rolled back, a refusal (`fix_input`), an unknown outcome the payload names, or a write refused while a person is owed (the `next_action:` line then says `wait_for_human` or `human_decides`), `5` waiting for a human (from `next`, `wait`, `decide`, `task answer` and `run resume`), `6` not started and safe to resend (a timeout that never started, or a step the bridge never held), `7` host unresponsive.
 
 One table in the client maps what the agent sees to the one next action. It is read top to bottom and the first row that matches wins. `revit-cli.exe next` prints the answer as JSON and exits with the code; after a command exits 2, 3 or 4 the client prints the same answer as one stderr line, `next_action: <do> | <command>`. `decide` prints `next_action: read_back | revit-cli task -ti <task_id>` when the bridge answers that the decision is already decided, expired or cancelled (exit 1).
 
@@ -55,7 +57,7 @@ One table in the client maps what the agent sees to the one next action. It is r
 |---|---|---|
 | `GET /api/health` refused | 2 | `revit-cli list`. If Revit is gone, stop or ask the human. Never kill an instance the bridge did not start |
 | several instances, none pinned | 2 | `revit-cli list`, then `--pid <n>` |
-| `pending` behind another task | 6 | `revit-cli task skip <id>` and plan around it, or wait |
+| `pending` behind another task | 6 | the bridge ends it at `POST /api/task/{id}/skip` (`next` prints this as `revit-cli task skip <id>`, which is not yet a client command), or wait |
 | `running`, pump alive (or `timeout` with `unknown`, no `late_outcome` yet) | 3 | `revit-cli task <id> --wait 60` until `late_outcome`. Never resend. A `late_outcome` of `completed` or `failed` settles the task: `next --task` judges it by that outcome |
 | `running`, `ui_state: unresponsive` | 7 | stop enqueueing, wait, then ask the human |
 | dialog, a rule or a declared answer covers it (`answered_by`) | 0 | nothing; the bridge answered |
@@ -92,9 +94,9 @@ This conversion applies ONLY to high-level commands; raw scripts via `execute_ra
 
 ## Dynamic Command Discovery
 
-Non-built-in commands are auto-discovered from the bridge schema endpoint (`GET /api/commands`). The schema is cached locally (30-min TTL) under `%AppData%\revit-cli\` with ETag-based conditional requests and stale-cache fallback for offline resilience. Use `commands --refresh` to force a re-fetch.
+Non-built-in commands are auto-discovered from the bridge schema endpoint (`GET /api/commands`). The schema is cached locally (30-min TTL) under `%LOCALAPPDATA%\revit-cli\cache\servers\`, one file per bridge, with ETag-based conditional requests and stale-cache fallback for offline resilience. Use `commands --refresh` to force a re-fetch.
 
-Every dynamic command accepts the output flags `--fields`, `--fmt`, and `--jq`. The **bridge** executes them; the client forwards arguments untouched, so there is no client-side filtering step.
+The client forwards arguments untouched; the **bridge** executes them, so there is no client-side filtering step and no output-flag set: a flag the command's schema does not declare is refused as an unknown parameter (exit 1).
 
 Commands with `supports_dry_run` also accept `--dry-run` after the command name. `--dry-run` before the command name is a usage error: the client prints `Error: --dry-run must come after the command name`, exits 1, and does not run the command.
 
@@ -133,18 +135,7 @@ Falls back to HTTP polling (`GET /api/task/{id}`, exposed as `revit-cli.exe task
 
 ## Argument Shortcuts
 
-| Short | Long Form | Description |
-|-------|-----------|-------------|
-| `-i` | `--id` | Element ID |
-| `-e` | `--element-id` | Element ID |
-| `-l` | `--level-id` | Level ID |
-| `-n` | `--name` | Name |
-| `-v` | `--value` | Value |
-| `-c` | `--category` | Category |
-| `-j` | `--json` | JSON data |
-| `-fl` | `--file` | File path |
-| `-vi` | `--view-id` | View ID |
-| `-ti` | `--task-id` | Task ID |
+A dynamic command binds a short flag only when its schema declares `short_flag`. The bridge declares three today: `execute_raw -c` (`--code`), `execute_raw -l` (`--lang`) and `set_section_box -ids` (`--element_ids`). Every other parameter takes its long name only; `revit-cli schema <name>` lists a command's names and their `short_flag` when one exists. The built-ins have their own shortcuts, listed in their rows above (`-ti`, `-c`, `-l`, `-j`, `--save`).
 
 ## Configuration
 
@@ -177,8 +168,11 @@ Connectivity:
   [✓] Revit 2019  PID 8124  port 5011: healthy  floorplan.rvt
       journal write failures: decisions 0 failures 2 operations 0 log 0
 
+Schema cache:          C:\Users\me\AppData\Local\revit-cli\cache
+Instance registry:     C:\Users\me\AppData\Local\revit-cli\instances
 Data directory:        C:\Users\me\AppData\Local\revit-cli
 Log directory:         C:\Users\me\AppData\Local\RevitCliBridge\Logs
+Client binary:         C:\Users\me\AppData\Local\revit-cli\bin\revit-cli.exe
 ```
 
 The `journal write failures` line appears only when at least one counter is above zero; each nonzero counter is a line a journal or the log could not persist. `Log directory:` is the bridge's own log folder, taken from the first healthy instance's keyed `/api/health` answer. Without an API key, or when the instance is unreachable, neither line appears.
@@ -187,10 +181,10 @@ The `journal write failures` line appears only when at least one counter is abov
 
 This skill ships a Go port of the C# `RevitCliClient`, following the same patterns:
 
-- Command registry with case-insensitive lookup
+- Built-ins as cobra commands; dynamic commands from the schema on demand
 - Lazy schema discovery (schema fetched only when needed)
 - SSE transport with polling fallback
-- Type-safe argument parsing (ArgHelper)
+- Type-safe argument parsing (ArgHelper for built-ins, the bridge's grammars for dynamic commands)
 - 30-min TTL local schema cache with ETag support
 
 See `bridge/docs/README.md` in the upstream repository for the full protocol specification: https://github.com/iandelivery/RevitCLI

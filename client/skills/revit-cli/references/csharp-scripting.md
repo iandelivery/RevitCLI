@@ -16,6 +16,7 @@ using Autodesk.Revit.UI;
 using Autodesk.Revit.DB.Structure;
 using System.Collections.Generic;
 using System.Linq;
+using RevitCliBridge.Handlers;
 
 public static class ScriptHost
 {{
@@ -32,8 +33,8 @@ public static class ScriptHost
 
 Consequences:
 
-- `doc`, `app`, `UIApplication`, `Document`, and the common Autodesk namespaces are already in scope
-- The method must `return` a value (string serialization is done by the bridge)
+- `doc`, `app`, `UIApplication`, `Document`, and the common Autodesk namespaces are already in scope, plus `RevitCliBridge.Handlers` (so `CliFailurePreprocessor` can be named without a prefix)
+- A script without a `return` compiles: the bridge appends `return null;`. Return a value to get it serialized (the bridge does the serialization)
 
 Only C# is supported; `language: python` is rejected by the bridge.
 
