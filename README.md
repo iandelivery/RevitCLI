@@ -41,6 +41,7 @@ Supported integrations include:
 - Cursor
 - OpenAI Codex
 - Trae
+- Trae CN
 - CodeBuddy
 - WorkBuddy
 - Kimi
@@ -150,13 +151,16 @@ publishes what it sees and the client turns it into one action:
   `rolled_back`, `not_started`, `unknown`), every transition is written
   to an append-only operation ledger before it is reported, a task open
   at a restart reads `lost`, a pending task behind a long one is ended
-  with `revit-cli task skip <id>`, and a write's `receipt` names the
+  at `POST /api/task/{id}/skip` (`revit-cli next` names the skip when it
+  is the fix), and a write's `receipt` names the
   elements it created, deleted and modified.
 - **One next action:** `revit-cli next` maps what the bridge reports to
-  `next_action {do, run}` and exits with it, and every dynamic command's
-  non-zero exit prints one `next_action:` line. Exit codes: 0 success,
+  `next_action {do, run}` and exits with it, and every dynamic command
+  that exits 2, 3 or 4 prints one `next_action:` line. Exit codes: 0 success,
   1 usage, 2 unreachable or auth refused, 3 timed out and still running,
-  4 failed, rolled back or an unknown outcome, 5 waiting for a human,
+  4 failed, rolled back, an unknown outcome, or a write refused while a
+  person is owed, 5 waiting for a human (from `next`, `wait`, `decide`,
+  `task answer` and `run resume`),
   6 not started (resend with a new request id), 7 host unresponsive.
 - **Run journal:** `--run <id>` appends a line when a step is sent and
   one when the bridge answers it, under the revit-cli data directory,
@@ -317,7 +321,7 @@ revit-cli.exe --revit 2022 ping
 
 ```
 # Find all walls
-revit-cli.exe elements -c OST_Walls
+revit-cli.exe get_elements --category OST_Walls
 
 # Inspect project units
 revit-cli.exe get_units
@@ -332,7 +336,7 @@ revit-cli.exe create_wall `
   --start-y 0 `
   --end-x 5000 `
   --end-y 0 `
-  -l 3001
+  --level_id 3001
 ```
 
 ### Automate MEP systems
@@ -346,7 +350,7 @@ revit-cli.exe create_cable_tray `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001
+  --level_id 3001
 ```
 
 ```
@@ -358,7 +362,7 @@ revit-cli.exe create_pipe `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001 `
+  --level_id 3001 `
   --system-type-id 12345
 ```
 
@@ -425,7 +429,7 @@ Install into the current repository instead of the user profile:
 .\revit-cli.exe skill install --agent claude --project
 ```
 
-The command copies `SKILL.md` and the client binary into the agent's skill directory, the same way for every supported agent. Run it again after upgrading Revit CLI to refresh the installed copy.
+The command stages the client binary once under `%LOCALAPPDATA%\revit-cli\bin\` and installs `SKILL.md` into each agent's skill directory with its path pointing at that binary. Re-running it on an installed agent changes nothing; run `skill update` after upgrading Revit CLI to refresh every installed copy.
 
 ### Manage the agent skill
 
@@ -558,10 +562,9 @@ Run the unified build script:
 
 The build script:
 
-1. Builds the Revit bridge for supported Revit versions.
+1. Builds the Revit bridge for Revit 2019 to 2022 by default (`bridge\build.ps1` builds all six versions, 2019 to 2024).
 2. Compiles the Go CLI client.
-3. Generates API documentation.
-4. Packages release-ready distributions and NuGet SDK artifacts.
+3. Packages release-ready distributions and NuGet SDK artifacts.
     
 Build output is generated in the `dist/` directory.
 

@@ -41,6 +41,7 @@ Revit CLI 以 **Go 與 C#** 打造，結合了輕量級命令列用戶端與原�
 - Cursor
 - OpenAI Codex
 - Trae
+- Trae CN
 - CodeBuddy
 - WorkBuddy
 - Kimi
@@ -120,6 +121,17 @@ Revit CLI 提供一致的單位契約：
 - **逾時控制：** 設定執行時間上限。
 - **結構化輸出：** 方便程式解析的 JSON 結果。
 - **實例指定：** 明確鎖定目標 Revit 行程。
+
+### 無人值守 Agent
+
+Agent 迴圈可以在沒有人看著螢幕的情況下執行數小時。橋接器發布它看到的狀態，用戶端把這些狀態變成一個動作：
+
+- **宿主狀態：** `GET /api/host`、帶金鑰的 `GET /api/health` 以及每個 SSE 心跳都攜帶 `ui_state`（`idle`、`running`、`waiting_for_user`、`unresponsive`）、作用中工作、佇列深度、對話框，以及 UI 執行緒上次回應距今的時間；超過 `hang_threshold_seconds` 的卡頓讀作 `unresponsive`，它只是提示，永遠不會結束工作。對話框截圖在 `/api/host/dialog.png`。
+- **對話框階梯：** 一份拒絕清單、revit-cli 資料目錄下 `dialog_rules.json` 中的使用者規則、請求裡宣告的回答（`dialog_answers`），以及一段等待（`dialog_wait_seconds`）。等待會提出一個決策，由人用 `revit-cli decide` 或 `revit-cli task answer <id> --button <b>` 回答；沒有人準時回答的對話框走 Revit 原生流程。
+- **人工決策：** 沒有規則涵蓋的對話框、破壞性操作、未知結果或需要複核的變更都會變成一筆記錄，帶 TTL、允許的選項和可選的授權（`once` 或 `task`）。一次性權杖透過 `REVIT_CLI_DECISION_TOKEN` 傳遞，絕不作為參數；`revit-cli wait --human` 阻塞到第一個待決決策出現，`revit-cli decide <id> <choice>` 回答它。拒絕也是一個普通的選項。
+- **工作真相：** 每個工作帶 `outcome`（`applied`、`rolled_back`、`not_started`、`unknown`），每次狀態變更在回報前先寫入只附加的操作帳本，重新啟動時仍開啟的工作讀作 `lost`，排在一個長工作之後的 pending 工作透過 `POST /api/task/{id}/skip` 結束（當這是解法時 `revit-cli next` 會給出該 skip），寫入的 `receipt` 列出它建立、刪除和修改的圖元。
+- **唯一下一步動作：** `revit-cli next` 把橋接器回報的事實映射為 `next_action {do, run}` 並以它退出；每個以 2、3 或 4 退出的動態指令印出一行 `next_action:`。退出碼：0 成功，1 用法錯誤，2 無法連線或認證被拒，3 逾時且仍在執行，4 失敗、已回滾、結果未知，或在等人期間寫入被拒，5 等待人工（來自 `next`、`wait`、`decide`、`task answer` 和 `run resume`），6 未開始（用新的請求 id 重送），7 宿主無回應。
+- **執行日誌：** `--run <id>` 在一個步驟送出時附加一行，在橋接器回答時再附加一行，位於 revit-cli 資料目錄下，所以用戶端在步驟中途被殺掉也不會丟失請求 id；`revit-cli run resume <id>` 唯讀並給出下一步，`revit-cli run continue <id>` 帶 `expected_document` 執行它，`--fingerprint <key>` 由鍵、指令及其參數推導請求 id，因此重試是重播而不是再跑一遍。
 
 ### 可擴充的外掛架構
 
@@ -233,7 +245,7 @@ revit-cli-release\
 
 啟動 Autodesk Revit。
 
-當設定中已啟用時，橋接器會以 AI 模式自動啟動。若要關閉橋接器，請點選 **Revit CLI Bridge** 功能區頁籤上的 **Setting** 按鈕開啟設定視窗。
+當設定中已啟用時，橋接器會以 AI 模式自動啟動。若要關閉橋接器，請點選 **Revit CLI Bridge** 功能區頁籤上的 **Settings** 按鈕開啟設定視窗。
 
 ### 4. 驗證連線
 
@@ -271,7 +283,7 @@ revit-cli.exe --revit 2022 ping
 
 ```
 # 找出所有牆
-revit-cli.exe elements -c OST_Walls
+revit-cli.exe get_elements --category OST_Walls
 
 # 查詢專案單位
 revit-cli.exe get_units
@@ -286,7 +298,7 @@ revit-cli.exe create_wall `
   --start-y 0 `
   --end-x 5000 `
   --end-y 0 `
-  -l 3001
+  --level_id 3001
 ```
 
 ### 自動化 MEP 系統
@@ -300,7 +312,7 @@ revit-cli.exe create_cable_tray `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001
+  --level_id 3001
 ```
 
 ```
@@ -312,7 +324,7 @@ revit-cli.exe create_pipe `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001 `
+  --level_id 3001 `
   --system-type-id 12345
 ```
 
@@ -361,10 +373,10 @@ Revit CLI 專為 AI 寫程式 Agent 而設計。
 
 ### 安裝 Agent Skill
 
-幫 Claude Code 與 CodeBuddy 安裝 skill：
+幫一個或多個 Agent 安裝 skill（逗號分隔的 id）：
 
 ```powershell
-.\revit-cli.exe skill install --agent claude,codebuddy
+.\revit-cli.exe skill install --agent claude,cursor,codebuddy
 ```
 
 幫所有偵測到的 Agent 安裝：
@@ -379,7 +391,7 @@ Revit CLI 專為 AI 寫程式 Agent 而設計。
 .\revit-cli.exe skill install --agent claude --project
 ```
 
-這組指令會把 `SKILL.md` 與用戶端執行檔複製到各 Agent 的 skill 目錄，所有支援的 Agent 行為一致。升級 Revit CLI 後只要再跑一次，就能更新已安裝的副本。
+這組指令會把用戶端執行檔一次性放到 `%LOCALAPPDATA%\revit-cli\bin\`，再把 `SKILL.md` 裝進每個 Agent 的 skill 目錄，並讓其中的路徑指向該執行檔。對已安裝的 Agent 重新執行不會改變任何東西；升級 Revit CLI 後執行 `skill update` 重新整理所有已安裝的副本。
 
 ### 管理 Agent Skill
 
@@ -514,10 +526,9 @@ cd RevitCLI
 
 建置腳本會：
 
-1. 為支援的 Revit 版本建置 Revit 橋接器。
+1. 預設為 Revit 2019 到 2022 建置 Revit 橋接器（`bridge\build.ps1` 會建置全部六個版本，2019 到 2024）。
 2. 編譯 Go CLI 用戶端。
-3. 產生 API 文件。
-4. 打包可直接發佈的發行包和 NuGet SDK 產物。
+3. 打包可直接發佈的發行包和 NuGet SDK 產物。
 
 建置輸出產生在 `dist/` 目錄。
 

@@ -6,7 +6,7 @@
 
 <p align="center"> ターミナルやスクリプト、AI コーディングエージェントから Revit を直接操作。BIM ワークフローの自動化や Revit API の実行を実現します。<br/>Revit 2019、2020、2021、2022、2023、2024 に対応</p>
 
-<p align="center"> <a href="#機能">機能</a> • <a href="#アーキテクチャ">アーキテクチャ</a> • <a href="#クイックスタート">クイックスタート</a> • <a href="#例">例</a> • <a href="#ai-エージェントの統合">AI エージェント</a> • <a href="#アンインストール">アンインストール</a> • <a href="#ドキュメント">ドキュメント</a> </p>
+<p align="center"> <a href="#主な機能">機能</a> • <a href="#アーキテクチャ">アーキテクチャ</a> • <a href="#クイックスタート">クイックスタート</a> • <a href="#使用例">例</a> • <a href="#ai-エージェントとの連携">AI エージェント</a> • <a href="#アンインストール方法">アンインストール</a> • <a href="#ドキュメント">ドキュメント</a> </p>
 
 ---
 
@@ -41,6 +41,7 @@ Revit の画面を手作業で操作することなく、プログラムから�
 - Cursor
 - OpenAI Codex
 - Trae
+- Trae CN
 - CodeBuddy
 - WorkBuddy
 - Kimi
@@ -120,6 +121,17 @@ Revit CLI は、単位の扱いを統一するための仕組みを備えてい�
 - **タイムアウト制御:** 処理のタイムアウトを設定できます。
 - **構造化出力:** 機械で扱いやすい JSON 形式で結果を返します。
 - **インスタンス指定:** 操作対象の Revit プロセスを明示的に選択できます。
+
+### 無人運用のエージェント
+
+エージェントのループは、画面を見ている人がいなくても何時間も動き続けられます。ブリッジが見ている状態を公開し、クライアントがそれを次の 1 アクションに変えます。
+
+- **ホスト状態:** `GET /api/host`、キー付きの `GET /api/health`、およびすべての SSE ハートビートが `ui_state`（`idle`、`running`、`waiting_for_user`、`unresponsive`）、実行中タスク、キューの長さ、ダイアログ、UI スレッドが最後に応答してからの経過時間を運びます。`hang_threshold_seconds` を超える停止は `unresponsive` と読まれ、これは助言であり、タスクを終了させることはありません。ダイアログのスクリーンショットは `/api/host/dialog.png` で取得できます。
+- **ダイアログの段階:** 拒否リスト、revit-cli のデータディレクトリにある `dialog_rules.json` のユーザールール、リクエストで宣言する回答（`dialog_answers`）、そして待機（`dialog_wait_seconds`）。待機は決定を 1 件起こし、人が `revit-cli decide` または `revit-cli task answer <id> --button <b>` で回答します。時間内に誰も回答しないダイアログは Revit のネイティブフローに渡ります。
+- **人による決定:** ルールがカバーしないダイアログ、破壊的な操作、不明な結果、確認が必要な変更は、TTL、許可される選択肢、省略可能な許可（`once` または `task`）を持つ 1 件のレコードになります。使い捨てトークンは `REVIT_CLI_DECISION_TOKEN` で渡され、引数には決して現れません。`revit-cli wait --human` は最初の保留中の決定までブロックし、`revit-cli decide <id> <choice>` がそれに回答します。拒否も他と同じ選択肢です。
+- **タスクの真実:** 各タスクは `outcome`（`applied`、`rolled_back`、`not_started`、`unknown`）を運び、すべての遷移は報告の前に追記専用の操作台帳に書き込まれ、再起動時に開いていたタスクは `lost` と読まれ、長いタスクの後ろで待っている保留中タスクは `POST /api/task/{id}/skip` で終了します（それが解決策なら `revit-cli next` がその skip を示します）。書き込みの `receipt` は作成、削除、変更した要素を列挙します。
+- **次のアクションは 1 つ:** `revit-cli next` はブリッジの報告を `next_action {do, run}` に対応付けて、それを終了コードとして返します。2、3、または 4 で終了するすべての動的コマンドは `next_action:` 行を 1 行出力します。終了コード: 0 成功、1 使い方の誤り、2 到達不能または認証拒否、3 タイムアウトしたが実行中、4 失敗、ロールバック、不明な結果、または人の回答を待っている間に書き込みが拒否された、5 人を待機（`next`、`wait`、`decide`、`task answer`、`run resume` から）、6 未開始（新しいリクエスト ID で再送）、7 ホスト無応答。
+- **実行ジャーナル:** `--run <id>` はステップの送信時とブリッジの回答時にそれぞれ 1 行を追記します。revit-cli のデータディレクトリに置かれるため、ステップの途中でクライアントが kill されてもリクエスト ID は失われません。`revit-cli run resume <id>` は読み取り専用で次のステップを示し、`revit-cli run continue <id>` は `expected_document` を付けてそれを実行します。`--fingerprint <key>` はキー、コマンド、そのパラメータからリクエスト ID を導くため、再試行は 2 回実行ではなく再生になります。
 
 ### プラグインによる機能拡張
 
@@ -233,7 +245,7 @@ revit-cli-release\
 
 Autodesk Revit を起動してください。
 
-設定で有効になっていれば、ブリッジは AI モードで自動的に起動します。無効にする場合は、**Revit CLI Bridge** リボンタブにある **Setting** ボタンから設定画面を開いてください。
+設定で有効になっていれば、ブリッジは AI モードで自動的に起動します。無効にする場合は、**Revit CLI Bridge** リボンタブにある **Settings** ボタンから設定画面を開いてください。
 
 ### 4. 接続を確認
 
@@ -271,7 +283,7 @@ revit-cli.exe --revit 2022 ping
 
 ```
 # すべての壁を取得
-revit-cli.exe elements -c OST_Walls
+revit-cli.exe get_elements --category OST_Walls
 
 # プロジェクトの単位設定を確認
 revit-cli.exe get_units
@@ -286,7 +298,7 @@ revit-cli.exe create_wall `
   --start-y 0 `
   --end-x 5000 `
   --end-y 0 `
-  -l 3001
+  --level_id 3001
 ```
 
 ### MEP システムの自動化
@@ -300,7 +312,7 @@ revit-cli.exe create_cable_tray `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001
+  --level_id 3001
 ```
 
 ```
@@ -312,7 +324,7 @@ revit-cli.exe create_pipe `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001 `
+  --level_id 3001 `
   --system-type-id 12345
 ```
 
@@ -361,10 +373,10 @@ Revit CLI は、AI コーディングエージェントとの連携を想定し�
 
 ### エージェントへの Skill のインストール
 
-Claude Code と CodeBuddy にインストールする場合:
+1 つ以上のエージェントにインストールする場合（カンマ区切りの id）:
 
 ```powershell
-.\revit-cli.exe skill install --agent claude,codebuddy
+.\revit-cli.exe skill install --agent claude,cursor,codebuddy
 ```
 
 Cursor にインストールする場合:
@@ -379,7 +391,7 @@ Cursor にインストールする場合:
 .\revit-cli.exe skill install --all
 ```
 
-このコマンドは `SKILL.md` とクライアントの実行ファイルを、エージェントの Skill ディレクトリにコピーします。対応エージェントでの手順は共通です。Revit CLI をアップグレードした場合は、同じコマンドを再実行するとインストール済みのファイルを更新できます。
+このコマンドはクライアントの実行ファイルを `%LOCALAPPDATA%\revit-cli\bin\` に 1 回だけ配置し、`SKILL.md` を各エージェントの Skill ディレクトリにインストールします。そのパスはこの実行ファイルを指します。インストール済みのエージェントに対して再実行しても何も変わりません。Revit CLI をアップグレードした場合は `skill update` を実行し、インストール済みのコピーを更新してください。
 
 ### エージェント Skill の管理
 
@@ -514,10 +526,9 @@ cd RevitCLI
 
 ビルドスクリプトでは、次の処理を実行します。
 
-1. 対応する各 Revit バージョン向けにブリッジをビルド
+1. 既定では Revit 2019 から 2022 向けにブリッジをビルド（`bridge\build.ps1` は 2019 から 2024 の全 6 バージョンをビルド）
 2. Go 製 CLI クライアントをコンパイル
-3. API ドキュメントを生成
-4. リリース用パッケージと NuGet SDK の成果物を作成
+3. リリース用パッケージと NuGet SDK の成果物を作成
 
 ビルド成果物は `dist/` ディレクトリに出力されます。
 
