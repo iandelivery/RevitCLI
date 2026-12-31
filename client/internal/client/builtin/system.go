@@ -147,8 +147,8 @@ const taskWaitMaxSeconds = 60
 func (h TaskHandler) Metadata() abstractions.CommandMetadata {
 	return abstractions.CommandMetadata{
 		Name:        "task",
-		Description: "Query task status or answer a held dialog",
-		Usage:       "task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json] | task answer <id> --button <b>",
+		Description: "Query task status, answer a held dialog, or skip a pending task",
+		Usage:       "task [-ti <id> | --request-id <id>] [--wait <seconds>] [--json] | task answer <id> --button <b> | task skip <id>",
 		Category:    abstractions.CategorySystem,
 		Examples: []string{
 			"revit-cli.exe task",
@@ -157,6 +157,7 @@ func (h TaskHandler) Metadata() abstractions.CommandMetadata {
 			"revit-cli.exe task --request-id req-7",
 			"revit-cli.exe task -ti abc123 --json",
 			"revit-cli.exe task answer abc123 --button close",
+			"revit-cli.exe task skip abc123",
 		},
 	}
 }
@@ -164,6 +165,8 @@ func (h TaskHandler) Metadata() abstractions.CommandMetadata {
 func (h TaskHandler) Handle(ctx context.Context, args []string, send abstractions.SendCommandFunc) int {
 	if name, rest := abstractions.FirstPositional(args); name == "answer" {
 		return h.answer(ctx, rest)
+	} else if name == "skip" {
+		return h.skip(ctx, rest)
 	}
 	path, err := taskPath(args)
 	if err != nil {
@@ -205,6 +208,36 @@ func (h TaskHandler) answer(ctx context.Context, rest []string) int {
 		return 1
 	case http.StatusConflict:
 		return 5
+	case http.StatusUnauthorized, http.StatusServiceUnavailable:
+		return client.ExitConnect
+	}
+	return 4
+}
+
+// skip ends a pending task before it starts: POST /api/task/{id}/skip.
+// 200 skipped, the payload being the ended task, 404 an unknown task,
+// 409 a task that is no longer pending, which the agent fixes by
+// reading the task instead, and 401 and 503 the contract's exit 2 for
+// a refused key or a bridge that is stopping.
+func (h TaskHandler) skip(ctx context.Context, rest []string) int {
+	id, _ := abstractions.FirstPositional(rest)
+	if id == "" || strings.HasPrefix(id, "-") {
+		printErr("Error: task skip needs a task id: revit-cli task skip <id>")
+		return 1
+	}
+	body, status, err := postJSON(ctx, h.Client, h.BaseURL, "/api/task/"+url.PathEscape(id)+"/skip", map[string]string{}, "")
+	if err != nil {
+		printErr(fmt.Sprintf("Cannot skip task %s: %v", id, err))
+		return client.ExitConnect
+	}
+	printPretty(body)
+	switch status {
+	case http.StatusOK:
+		return 0
+	case http.StatusNotFound:
+		return 1
+	case http.StatusConflict:
+		return 4
 	case http.StatusUnauthorized, http.StatusServiceUnavailable:
 		return client.ExitConnect
 	}
