@@ -28,6 +28,7 @@ Instance registry files are stored under `%LOCALAPPDATA%\revit-cli\instances\`, 
 | `health` | Health check |
 | `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome |
 | `task answer <id> --button <b>` | Answer the dialog a task holds open: `ok`, `cancel`, `yes`, `no`, `close`, `abort`, `retry`, `ignore`, `help`, `try again`, `continue`, `commandlink1`…`commandlink4`, or a result code. 200 exits 0; 400 (unknown button) and 404 exit 1; 409 (no hold, or an answer already held) exits 5; 401 and 503 exit 2 |
+| `task skip <id>` | End a pending task before it starts (`POST /api/task/{id}/skip`). 200 exits 0 with the ended task; 404 exits 1; 409 (no longer pending) exits 4 and the body carries the task's current status; 401 and 503 exit 2 |
 | `next [--task <id> \| --request-id <id>]` | The one next action for the host, a task and the oldest pending decision, printed as `{exit_code, next_action: {do, run}, facts}`; exits with that code. Without a task it judges the host alone |
 | `decide <id> <choice> [--note <text>] [--grant once\|task] [--token]` | Answer a pending decision (`POST /api/decisions/{id}/decide`). `--token` sends the decision's single-use token from the environment variable `REVIT_CLI_DECISION_TOKEN` as the bearer instead of the API key; the token never appears in an argument. 200 exits 0; 400 (choice not an option) and 404 exit 1; a 409 whose body carries `error_code` `decision_conflict`, `decision_expired` or `decision_cancelled` also exits 1, with one stderr line `next_action: read_back \| revit-cli task -ti <task_id>`, because nobody waits for that decision any more; 401 (token rejected) and 503 exit 2; 403 (a rule without a grant) and any other 409 exit 5 |
 | `wait --human [--wait <seconds>]` | Long-poll `GET /api/decisions?wait=N` (N from `--wait`, default 300, in spans of at most 60) for the first pending decision. The decision is printed and the command exits 5; when the wait passes with none, `still_waiting: true` and exit 0. Without `--human`: usage error, exit 1 |
@@ -57,7 +58,7 @@ One table in the client maps what the agent sees to the one next action. It is r
 |---|---|---|
 | `GET /api/health` refused | 2 | `revit-cli list`. If Revit is gone, stop or ask the human. Never kill an instance the bridge did not start |
 | several instances, none pinned | 2 | `revit-cli list`, then `--pid <n>` |
-| `pending` behind another task | 6 | the bridge ends it at `POST /api/task/{id}/skip` (`next` prints this as `revit-cli task skip <id>`, which is not yet a client command), or wait |
+| `pending` behind another task | 6 | `revit-cli task skip <id>` ends it at `POST /api/task/{id}/skip` (200 exits 0, 404 exits 1, 409 no longer pending exits 4), or wait |
 | `running`, pump alive (or `timeout` with `unknown`, no `late_outcome` yet) | 3 | `revit-cli task <id> --wait 60` until `late_outcome`. Never resend. A `late_outcome` of `completed` or `failed` settles the task: `next --task` judges it by that outcome |
 | `running`, `ui_state: unresponsive` | 7 | stop enqueueing, wait, then ask the human |
 | dialog, a rule or a declared answer covers it (`answered_by`) | 0 | nothing; the bridge answered |
