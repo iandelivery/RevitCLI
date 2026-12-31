@@ -16,6 +16,11 @@ releases before v1.12.0 live on the
   element_ids.`, the same answer `hide_elements` gives. Before, the command
   answered exit 0 with the view counted among the isolated elements (#457).
 
+- **`active_tasks` in `GET /api/metrics` counts the running tasks.** The
+  field is the number of tasks whose status is `running`, the same number as
+  `running_tasks` in `GET /api/status`. Before, it always read 0 because no
+  code ever changed the counter behind it (#456).
+
 ### Settings
 
 - **Every setting has a level, plugin or instance, and the settings window

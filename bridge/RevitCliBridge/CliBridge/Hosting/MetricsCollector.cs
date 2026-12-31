@@ -17,7 +17,6 @@ namespace RevitCliBridge.Hosting
         private static int _totalCommands;
         private static int _totalErrors;
         private static long _totalDurationMs;
-        private static int _activeTasks;
         private static long _finalizationFailures;
         private static long _logWriteFailures;
         private static readonly ConcurrentDictionary<string, int> _journalWriteFailures = new(StringComparer.Ordinal);
@@ -50,9 +49,6 @@ namespace RevitCliBridge.Hosting
                 });
         }
 
-        public static void IncrementActiveTasks() => Interlocked.Increment(ref _activeTasks);
-        public static void DecrementActiveTasks() => Interlocked.Decrement(ref _activeTasks);
-
         /// <summary>
         /// Counts responses the finalizer could not stamp. The response is
         /// preserved on that path, so the metric is the only signal.
@@ -74,14 +70,15 @@ namespace RevitCliBridge.Hosting
 
         /// <summary>
         /// Returns a snapshot suitable for JSON serialization. Reads are
-        /// eventually-consistent (atomic reads of each counter).
+        /// eventually-consistent (atomic reads of each counter). The caller
+        /// supplies <paramref name="activeTasks"/>, the number of tasks the
+        /// task registry holds as running.
         /// </summary>
-        public static object GetSnapshot()
+        public static object GetSnapshot(int activeTasks)
         {
             int total = Interlocked.CompareExchange(ref _totalCommands, 0, 0);
             int errors = Interlocked.CompareExchange(ref _totalErrors, 0, 0);
             long totalMs = Interlocked.CompareExchange(ref _totalDurationMs, 0, 0);
-            int active = Interlocked.CompareExchange(ref _activeTasks, 0, 0);
             var writeFailures = WriteFailureCounts();
 
             var byCommand = new Dictionary<string, object>();
@@ -102,7 +99,7 @@ namespace RevitCliBridge.Hosting
                 total_commands = total,
                 total_errors = errors,
                 avg_duration_ms = total > 0 ? (int)(totalMs / total) : 0,
-                active_tasks = active,
+                active_tasks = activeTasks,
                 finalization_failures = Interlocked.CompareExchange(ref _finalizationFailures, 0, 0),
                 log_write_failures = writeFailures.log,
                 journal_write_failures = new
@@ -135,7 +132,6 @@ namespace RevitCliBridge.Hosting
             Interlocked.Exchange(ref _totalCommands, 0);
             Interlocked.Exchange(ref _totalErrors, 0);
             Interlocked.Exchange(ref _totalDurationMs, 0);
-            Interlocked.Exchange(ref _activeTasks, 0);
             Interlocked.Exchange(ref _finalizationFailures, 0);
             Interlocked.Exchange(ref _logWriteFailures, 0);
             _journalWriteFailures.Clear();

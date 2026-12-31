@@ -155,6 +155,19 @@ namespace RevitCliBridge.Tasks
         }
 
         /// <summary>
+        /// How many tasks the main thread runs.
+        /// </summary>
+        public static int RunningCount()
+        {
+            int running = 0;
+            foreach (var kvp in Tasks)
+            {
+                if (kvp.Value.Status == CliTaskStatus.Running) running++;
+            }
+            return running;
+        }
+
+        /// <summary>
         /// How many tasks are ahead of <paramref name="taskId"/>: the one
         /// running plus every other pending one.
         /// </summary>

@@ -1061,7 +1061,7 @@ namespace RevitCliBridge.Transport
                 server_running = _isRunning,
                 total_tasks = TaskRegistry.Tasks.Count,
                 pending_tasks = TaskRegistry.Tasks.Count(t => t.Value.Status == CliTaskStatus.Pending),
-                running_tasks = TaskRegistry.Tasks.Count(t => t.Value.Status == CliTaskStatus.Running),
+                running_tasks = TaskRegistry.RunningCount(),
                 queue_size = TaskRegistry.CommandQueue.Count
             };
             await HttpIo.WriteJsonResponseAsync(response, status);
@@ -1073,7 +1073,7 @@ namespace RevitCliBridge.Transport
         /// </summary>
         private async Task HandleMetricsRequestAsync(HttpListenerResponse response)
         {
-            await HttpIo.WriteJsonResponseAsync(response, MetricsCollector.GetSnapshot());
+            await HttpIo.WriteJsonResponseAsync(response, MetricsCollector.GetSnapshot(TaskRegistry.RunningCount()));
         }
 
         /// <summary>
