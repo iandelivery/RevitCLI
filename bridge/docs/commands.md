@@ -84,8 +84,9 @@ rows, and the counts describe the whole sheet. `out_of_bounds_count`,
 `has_overlaps` cover every viewport that `check_viewport_overlaps`
 compares. The counts stay the same on every page. The rows of
 `check_viewport_overlaps` are ordered by the ids of the two viewports. A page
-that holds part of the rows says so in the message: "Page shows 2 of 5
-viewports."
+of `check_sheet_bounds` that holds part of the rows says so in the message:
+"Page shows 2 of 5 viewports."; `check_viewport_overlaps` says the same
+of its rows as "pairs".
 
 `select_elements` answers `data.mode`. With `element_ids` it is `"set"`, next
 to `selected_count` and `element_ids`, and the response has no paging keys.
@@ -124,7 +125,7 @@ reports. The file name alone is neither: on a document titled `model` at
 `D:\p\model.rvt`, `--expect-document model.rvt` is refused with exit 4;
 pass `model` or the full path.
 
-## Catalog (110 commands, 15 categories)
+## Catalog (112 commands, 15 categories)
 
 | Category | Command | Modifies Model |
 |------|------|:------------:|
@@ -316,8 +317,10 @@ throws `InvalidObjectException`. For more, see
 
 The bridge adds `data.dry_run: true` to every successful `--dry-run` response,
 whatever the handler returns. A caller can therefore tell a dry run from a real
-one by that key alone. The bridge does not add the key to an error response or
-to a response whose `data` is not an object.
+one by that key alone. The key is also added to the error of a dry run rolled
+back by `warning_policy=rollback`, whose `data` is kept, and a response whose
+`data` is null or absent gains `data: {"dry_run": true}`; a response whose
+`data` is not an object (an array, a string) is left as it is.
 
 4. For third-party plugins: compile a DLL implementing `IBridgeCommand` and place
    it in `CliBridgePlugins/` next to `RevitCliBridge.dll`. No recompilation of
@@ -399,9 +402,11 @@ revit-cli.exe create_cross_fitting \
 | Tee | 3 | Branch ⊥ main within 1°; main auto-split |
 | Cross | 4 | Main pre-split; both branches ⊥ main within 1° |
 
-> **Note**: `create_takeoff_fitting` is intentionally omitted — the Revit API's
-> `NewTakeoffFitting` is documented as duct/pipe-only and throws
-> `ArgumentException` for cable trays.
+> **Note**: `create_takeoff_fitting` is a registered alias of
+> `create_duct_takeoff_fitting`, so the name resolves and runs the duct takeoff
+> under [Ducts & Fittings](#ducts--fittings). It is not a cable tray command:
+> the Revit API's `NewTakeoffFitting` is documented as duct/pipe-only and
+> throws `ArgumentException` for cable trays.
 
 ## Ducts & Fittings
 

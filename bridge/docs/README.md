@@ -30,10 +30,10 @@ AI Agent ──HTTP──► CliHttpServer ──enqueue──► TaskRegistry �
    └──────────── JSON response ◄──────────────────────────── CommandRouter → Handler → Revit API
 ```
 
-- **3 projects**: `RevitCliBridge` (Revit add-in, multi-target R19–R22), `RevitCliBridge.Abstractions` (netstandard2.0 SDK), `RevitCliBridge.Tests` (xUnit).
-- **72 commands** across 12 category folders, auto-discovered via reflection.
-- **322 tests** (unit + integration + scalability) covering pure-logic components and end-to-end workflows; runs in ~900 ms. See [testing.md](testing.md).
-- **Auth**: optional API key (constant-time comparison); listens on `localhost` only.
+- **4 projects**: `RevitCliBridge` (Revit add-in, configurations R19 to R24), `RevitCliBridge.Abstractions` (netstandard2.0 SDK), `RevitCliBridge.Tests` (xUnit), `RevitCliBridge.ArchTests` (module boundary rules). See `bridge/RevitCliBridge.sln`.
+- **112 commands** across 16 category folders under `CliBridge/Handlers`, auto-discovered via reflection.
+- **1411 tests** in `RevitCliBridge.Tests` plus 45 architecture tests in `RevitCliBridge.ArchTests`, covering pure-logic components and end-to-end workflows (the unit project takes about 2.5 minutes on a local run). See [testing.md](testing.md).
+- **Auth**: API key (constant-time comparison); a null or empty `api_key` is replaced by a generated key at first load, so auth is always on. Listens on `localhost` only.
 
 ## For AI Agents
 

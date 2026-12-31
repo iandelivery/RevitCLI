@@ -23,14 +23,17 @@
 | GET  | `/api/health` | — | Liveness for anyone: `status`, `timestamp`, `read_only`. With the API key it also carries the `host` state, `pending_decisions`, the oldest pending `decision` and the `journals` folders with their write-failure counters |
 | GET  | `/api/host` | ✓ | The host state: `ui_state`, `active_task`, `queue_depth`, `dialog`, `last_pump_ms`, `bridge_instance_id`, `since` |
 | GET  | `/api/host/dialog.png` | ✓ | The open dialog as a PNG. 404 when none is open |
-| GET  | `/api/identity` | — | Instance identity: version, PID, port, `bridge_instance_id` (public) |
+| GET  | `/api/identity` | — | Instance identity: version, PID, port, `hostname` (`"localhost"`), `bridge_instance_id`, `commands_count` (public) |
 | GET  | `/api/auth/status` | — | Whether API key auth is active (public) |
 | GET  | `/api/commands` | ✓ | Full command schema (ETag support) |
 | GET  | `/api/commands/{name}` | ✓ | Single command schema (ETag support) |
-| GET  | `/api/catalog` | ✓ | Lightweight command index (~3–5 KB vs ~50–150 KB) |
+| GET  | `/api/catalog` | ✓ | Lightweight command index (~3–5 KB vs ~50–150 KB). ETag support, the same ETag as `/api/commands` |
 | GET  | `/api/llms.txt` | ✓ | Revit API reference for AI agents |
+| GET  | `/api/documents` | ✓ | Every open document, read live from the Revit application: `{documents: [{title, path, is_active}], active_path}` |
 | GET  | `/api/raw-mode` | ✓ | Whether `execute_raw` is currently enabled |
 | POST | `/api/raw-mode` | ✓ | Enable/disable raw execution: `{"enabled": bool}` |
+| GET  | `/api/read-only` | ✓ | Whether the read-only lock is currently on: `{read_only}` |
+| POST | `/api/read-only` | ✓ | Turn the read-only lock on or off: `{"enabled": bool}` → `{read_only, message}`. While on, every command whose handler is not read-only is refused `read_only` |
 
 **Authentication**: All `/api/*` endpoints **except** `/api/health`,
 `/api/identity`, `/api/auth/status` require
@@ -60,9 +63,9 @@ its recorded status, and a released ID answers 404.
 
 **Operation ledger**: Every task's arrival and every status transition is one
 line in `operations\<date>.jsonl` under the data directory, written and
-flushed before the bridge reports the transition. The line carries `seq`,
-`timestamp`, `task_id`, `request_id`, `command`, `status`, `outcome`,
-`dry_run`, `document_title` and, for a write, `receipt`. A request whose
+flushed before the bridge reports the transition. The line carries `version`
+(`"1"`), `seq`, `timestamp`, `task_id`, `request_id`, `command`, `status`,
+`outcome`, `dry_run`, `document_title` and, for a write, `receipt`. A request whose
 arrival line cannot be written answers 503 and nothing runs on
 `POST /api/execute`; the same request with `Accept: text/event-stream`
 answers HTTP 200 with the error as `application/json` and no frames,
@@ -82,17 +85,23 @@ every other pending one. `waiting` is
 `{"event": "waiting", "task_id", "status": "waiting_for_user", "decision"}`,
 where `decision` is the decision the task waits for in the summary form
 under [Decisions](#decisions--what-a-person-owes). Every `heartbeat`
-carries `active_task`, the `host` state of `GET /api/host` and the oldest
-pending `decision` as the same summary with its task and clock, so a
-parked or queued caller reads what it waits behind and whether a person
-is needed without another request. The terminal frame is
+carries `active_task`, the `host` state of `GET /api/host`, the
+`pending_decisions` count and the oldest pending `decision` as the same
+summary with its task and clock, so a parked or queued caller reads what it
+waits behind and whether a person is needed without another request. The
+terminal frame is
 `{"task_id", "status", "result"}`, with `status: "timeout"` when the task
 timed out. The bridge keeps the stream open after that frame. The Go client
 closes it at the first terminal frame, and writes each `waiting` decision
 to stdout as one JSON document before the result. A request the bridge
-refuses before any task exists, an unwritable ledger arrival line included,
-never starts the stream: it answers 200 `application/json` with the error
-body and no frames. Once the stream has started, the task's own watcher is
+refuses before any task exists never starts the stream: it answers the
+error as `application/json` with no frames, so a client reads the
+Content-Type there. Only the unwritable-ledger refusal keeps status 200;
+a missing `command`, a `dry_run` inside `parameters`, a bad
+`timeout_seconds`, `dialog_answers` or `document_fingerprint` answer 400,
+the pile-up of a pending decision answers 409 and a full queue answers 429,
+the same statuses as on the sync path. Once the stream has started, the
+task's own watcher is
 the only deadline on this path: a client that goes away ends the request,
 not the task, which keeps running under its budget and ends on its own.
 
@@ -112,6 +121,9 @@ indicates each handler's version.
   "total_errors": 12,
   "avg_duration_ms": 245,
   "active_tasks": 0,
+  "finalization_failures": 0,
+  "log_write_failures": 0,
+  "journal_write_failures": { "decisions": 0, "failures": 0, "operations": 0 },
   "by_command": {
     "get_elements": { "count": 450, "errors": 2, "avg_duration_ms": 180 },
     "create_wall":  { "count": 120, "errors": 5, "avg_duration_ms": 890 }
@@ -138,7 +150,7 @@ journal, kept for 30 days. The endpoint returns the records newest first.
 |------|------|
 | `since` | RFC 3339 timestamp **with** a UTC offset (`Z` or `±hh:mm`), inclusive. Percent-encode `+` as `%2B` |
 | `command` | Exact command name |
-| `outcome` | `committed`, `rolled_back`, `dry_run` or `failed` |
+| `outcome` | `committed`, `rolled_back`, `dry_run`, `failed` or `refused` |
 | `limit` | 1 to 500, default 50 |
 
 ```json
@@ -163,24 +175,24 @@ journal, kept for 30 days. The endpoint returns the records newest first.
 }
 ```
 
-`error` appears only when `outcome` is `failed`; `request_id` is omitted
-when the command has none. Each text is sanitized and cut to 500 characters,
-with at most 20 texts per list. A `since` without a UTC offset, a `limit`
-outside 1 to 500 or an unknown `outcome` answers 400 with
-`{"error": "..."}`.
+`error` is kept for a `failed` or `refused` record and absent otherwise;
+`request_id` is omitted when the command has none. Each text is sanitized
+and cut to 500 characters, with at most 20 texts per list. A `since` without
+a UTC offset, a `limit` outside 1 to 500 or an unknown `outcome` answers 400
+with `{"error": "..."}`.
 
 | Key | Meaning |
 |------|------|
 | `version` | `"1"`, the record format version |
 | `timestamp` | RFC 3339 with milliseconds and the local UTC offset |
 | `seq` | Position of the record in its day file, from 1 |
-| `outcome` | `committed`, `rolled_back`, `dry_run` or `failed` |
+| `outcome` | `committed`, `rolled_back`, `dry_run`, `failed` or `refused` |
 | `task_id` | The task the command ran under |
 | `request_id` | The `X-Request-Id` the execute request carried |
 | `command` | The command name after name resolution, so `elements.create_wall` is stored as `create_wall` |
 | `policy` | The `warning_policy` in force: `suppress` or `rollback` |
 | `document_title` | Title of the active document, `null` when none was open |
-| `error` | The exception type and message of a command that threw, or else the `message` the handler answered. Present only when `outcome` is `failed` |
+| `error` | The exception type and message of a command that threw, or else the `message` the handler answered or the refusal text. Present only when `outcome` is `failed` or `refused` |
 | `warnings` | Warning texts Revit posted. A `rolled_back` record holds the failures that rolled the transaction back, and a dry run adds the ones it recorded |
 | `resolved_failures` | Errors the failure preprocessor resolved. Empty unless `outcome` is `committed` or `failed` |
 
@@ -224,9 +236,9 @@ files older than 30 days. A journal write that fails is logged as
 ```
 
 Both paths answer the same payload. `request_id` is the `X-Request-Id` the
-execute request carried. A missing task answers 404. A running task also
-carries `progress` (0 to 100) and, while the handler reports one,
-`progress_message`. `started_at` appears once the command is running.
+execute request carried. A missing task answers 404. Every payload carries `progress` (0 to
+100), and, once the handler has reported one, `progress_message`.
+`started_at` appears once the command is running.
 
 `?wait=N`, an integer from 0 to 60, holds the request open on the HTTP thread
 until the task's next outcome or N seconds, whichever comes first. The wait
@@ -274,6 +286,7 @@ A write carries a `receipt` once the task ends:
   "transaction_name": "Create Wall",
   "dry_run": false,
   "document_title": "rac_basic_sample_project.rvt",
+  "document_path": "C:\\Models\\rac_basic_sample_project.rvt",
   "created": [123456],
   "deleted": [],
   "modified": [311],
@@ -288,8 +301,9 @@ A write carries a `receipt` once the task ends:
 `created_count`, `deleted_count` and `modified_count` carry the full
 numbers, so the ledger line of a bulk write stays under 64 KB. A rolled
 back commit clears the id lists and the counts, because a rollback also
-raises `DocumentChanged` for the reverted elements. `modified` holds the
-elements Revit reported as changed in the transaction. A read, a refusal
+raises `DocumentChanged` for the reverted elements. `document_path` is the
+document's full path, left out when the document has none. `modified` holds
+the elements Revit reported as changed in the transaction. A read, a refusal
 before the handler ran, or a command without a transaction carries no
 `receipt`.
 
@@ -395,8 +409,8 @@ Rules.
   `IsWindowEnabled` on the main window, `WM_NULL` through
   `SendMessageCallback`, so the probe never waits on the UI thread, and
   `WM_GETTEXT` on a dialog's children inside 300 ms on a bounded reader.
-  Progress windows, tooltips and the bridge's settings window are never
-  the dialog.
+  Progress windows, tooltips, the bridge's settings window and its decision
+  window (caption `Revit CLI Bridge Decision`) are never the dialog.
 - A Revit task dialog is two windows: a native frame with the title and
   the buttons, and a content pane beside it with the text. The probe
   reports the frame, which answers to a close, and borrows the pane's
@@ -729,7 +743,9 @@ destructive decision, `decision_expired` when nobody answered in time,
 `document_mismatch` when the document changed under a grant or the
 request's `document_fingerprint` named another document, and
 `host_waiting_for_user` for the 409 of a write sent while a person is
-needed. A document mismatch report and a view refusal carry
+needed, and `decision_service_down` when a destructive command meets a
+bridge whose decision service is not running. A document mismatch report
+and a view refusal carry
 `document_mismatch` and `view_rejected`. The task's `result` carries the
 same fields.
 
@@ -797,6 +813,7 @@ noticed the rollback itself and answered an error keeps its own response.
 | `max_command_queue_size` | `int` | `100` | Max pending commands. Minimum 1; a lower value refuses the load with a named error |
 | `max_request_body_size_bytes` | `long` | `10485760` | Max weight of one request body; a heavier body answers 413. A value of 0 or less falls back to the default at load |
 | `require_expected_document` | `bool` | `false` | Refuse every command that is not `read_only` in the schema unless the request names the active document in `expected_document`. `doc_open` is exempt |
+| `read_only` | `bool` | `false` | Session read-only lock. While on, the router refuses every command whose handler does not carry `IReadOnlyCommand` with `read_only`. Set per instance through `POST /api/read-only` or the settings window's Instance tab; `GET /api/health` reports it |
 | `max_page_size_bytes` | `long` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
 | `warning_policy` | `string` | `"suppress"` | `suppress` deletes every warning and resolves every error a transaction posts, then commits. `rollback` rolls the transaction back and the command answers `Rolled back by warning_policy=rollback: N warning(s): <texts>` (exit 4). Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` at load |
 | `allow_raw_execution` | `bool` | `true` | Allow `execute_raw` |
@@ -831,7 +848,7 @@ those logs `config_key_deferred` with `reason=restart_required`.
 
 Every key has a level. `trusted_publishers` and `allow_unsigned_plugins`
 are plugin-level: the installed add-in reads them from the file and no
-instance sets them. The other 15 keys are instance-level. The file's value
+instance sets them. The other 14 keys are instance-level. The file's value
 is the default a Revit instance starts from, and a running instance can
 hold its own value in memory.
 
@@ -844,30 +861,29 @@ same key on the **Plugin** tab drops this instance's value for it, so the
 new file value governs.
 
 The settings window (the ribbon button **Settings**) has two tabs.
-**Plugin** shows the file's 17 rows and writes the file; its reset button
+**Plugin** shows the file's 16 rows and writes the file; its reset button
 returns the file to its defaults and drops every instance value.
-**Instance** shows the 15 instance-level rows with this instance's live
-values, marks a key that carries an instance value, and its reset button
-returns every instance value to the value it has on the Plugin tab without
-touching the file. Rows carry the UI Automation ids `setting:<key>` on the Plugin tab
+**Instance** shows 13 instance-level rows (`auto_port` is chosen in the
+file only) with this instance's live values, marks a key that carries an
+instance value, and its reset button returns every instance value to the
+value it has on the Plugin tab without touching the file. Rows carry the
+UI Automation ids `setting:<key>` on the Plugin tab
 and `instance:<key>` on the Instance tab; the tabs carry
 `setting:tab.plugin` and `setting:tab.instance`.
 
 The Go client keeps its own copy of this config for `configure`. That copy runs
 `Validate` on load and only logs a warning (`client/internal/config/config.go`).
 
-An out-of-range value is not refused at load time, so check these before you
-start Revit (source-read):
+The seven integer keys are refused below their minimum when the file
+loads and on every reload, as above, so a `max_command_queue_size` of 0 or
+a `default_timeout_seconds` of 0 never reaches a running bridge. One range
+is still checked per request:
 
-- `max_command_queue_size` of 0 or less answers 429 to every command, because
-  the queue count is always at least 0.
 - A `timeout_seconds` of 0 or less on a request answers 400 with `Invalid
   request: 'timeout_seconds' must be greater than 0.` before any task is
   created, on the sync, SSE, and async paths. The SSE path sends no
   `accepted` frame, and the body's `task_id` answers 404 at
   `GET /api/task/{task_id}`.
-- `default_timeout_seconds` of 0 in the config is not refused. Every request
-  without its own `timeout_seconds` then times out at once.
 
 ## Example HTTP Calls
 

@@ -12,8 +12,9 @@
 
 Lightweight `HttpListener` server on `localhost`. Concurrency is bounded by
 `SemaphoreSlim(10, 10)`; bodies over 10 MB return HTTP 413; queue full returns
-HTTP 429. SSE streams are linked to the server shutdown token and emit a final
-`event: done` before closing.
+HTTP 429. SSE streams are linked to the server shutdown token and end after
+the task's terminal `completed` or `failed` frame; there is no separate `done`
+event.
 
 **Execution modes** on `POST /api/execute`:
 
@@ -35,10 +36,10 @@ unit-testable):
 
 ```csharp
 // TaskRegistry — global state + lookup only
-public static TaskInfo CreateTask(string taskId, string command);
+public static TaskInfo CreateTask(string taskId, string command, string? requestId = null, bool dryRun = false);
 public static void SetRunning(string taskId);     // → TaskStateMachine.SetRunning(task)
 public static void SetCompleted(string taskId, string resultJson);
-public static void SetFailed(string taskId, string errorJson);
+public static void SetFailed(string taskId, string errorJson, TaskOutcome outcome);
 public static void SetTimeout(string taskId, string errorJson);
 public static TaskInfo? FindByRequestId(string requestId);
 
@@ -46,13 +47,13 @@ public static TaskInfo? FindByRequestId(string requestId);
 public static bool IsTerminal(CliTaskStatus status);
 public static void SetRunning(TaskInfo? task);              // Pending→Running, stamp, broadcast
 public static void SetCompleted(TaskInfo? task, string r);  // → Completed, TCS.TrySetResult
-public static void SetFailed(TaskInfo? task, string r);     // → Failed, TCS.TrySetResult
+public static void SetFailed(TaskInfo? task, string r, TaskOutcome outcome);  // → Failed, TCS.TrySetResult
 public static void SetTimeout(TaskInfo? task, string r);    // → Timeout, TCS.TrySetResult
 ```
 
 `TrySetResult` (not `SetResult`) avoids `InvalidOperationException` on double-set.
-Terminal states (`Completed`, `Failed`, `Timeout`) are final: later transitions
-are ignored, so a timed-out task cannot flip back to completed.
+Terminal states (`Completed`, `Failed`, `Timeout`, `Lost`) are final: later
+transitions are ignored, so a timed-out task cannot flip back to completed.
 `CleanupOldTasks()` runs after each command loop; completed tasks are kept for
 `task_retention_seconds` (default 900), failed and timed-out tasks for one hour.
 
@@ -77,11 +78,22 @@ of a startup wait 5 s like the arrival line. The mutex naming, the wait
 per call site, the torn-line rule and the readers' contract are stated
 once in [threading.md](threading.md#journals-and-the-log).
 
-**Task lifecycle**: `pending → running → completed | failed | timeout`
+**Task lifecycle**: `pending → running → completed | failed | timeout`; a
+`pending` or `running` task may park on `waiting_for_user` and resume to
+`running`; every open status may end `lost` (outcome `unknown`, written at a
+restart)
 
-**TaskInfo** (all mutable fields `lock`-protected; `Tcs` is `[JsonIgnore]`):
-`TaskId`, `RequestId`, `Command`, `Status`, `Progress`, `ProgressMessage`, `ResultJson`,
-`CreatedAt`, `StartedAt`, `CompletedAt`, `Tcs`.
+**TaskInfo** (all mutable fields `lock`-protected; `Tcs`, `LateOutcomeTcs` and
+`DeadlineCancel` are `[JsonIgnore]`): `TaskId`, `RequestId`, `Command`,
+`Status`, `Outcome` (wire `outcome`, absent until the task ends),
+`LateOutcomeJson` (wire `late_outcome`, what Revit reported after a timeout),
+`Receipt` (wire `receipt`, the write the handler made), `DryRun` (kept for the
+ledger line, not serialized), `DocumentTitle` and `Ledger` (the
+`OperationLedger` its transitions are written to), `Progress`,
+`ProgressMessage`, `ResultJson`, `CreatedAt`, `StartedAt`, `CompletedAt`,
+`LateOutcomeTcs` (completes when a timed-out task records its late outcome),
+`DeadlineCancel` (completes at the first terminal transition and disarms the
+deadline), `Tcs`.
 
 > The enum is `CliTaskStatus` (not `TaskStatus`) to avoid clashing with
 > `System.Threading.Tasks.TaskStatus`.
@@ -122,7 +134,7 @@ legacy callers are unaffected. The resolver strips any `@version` suffix
 before applying rules 2–3, then re-attaches it; see
 [commands.md](commands.md#command-versioning).
 
-See [commands.md](commands.md) for the full 52-command catalog and how to add one.
+See [commands.md](commands.md) for the full 112-command catalog and how to add one.
 
 ## CliBridgeStateManager — Bridge State
 
@@ -385,9 +397,10 @@ value pass for an optional parameter. Handlers that read through
 `HandlerUtilities` or `TryBind` get the check for free. `limit` and
 `offset` that convert still reach `PagedResultBuilder` for its range check.
 
-**Migration status**: 3 handlers migrated as reference (`create_wall`,
-`move_element`, `create_family_instance`); the rest use legacy
-`HandlerUtilities` incrementally. Old API remains fully supported.
+**Migration status**: 34 handlers bind a `[Param]` POCO through `TryBind<T>`
+(`create_wall`, `move_element` and `create_family_instance` were the first
+three); the rest use legacy `HandlerUtilities` incrementally. Old API remains
+fully supported.
 
 ## Observability — Logging & Metrics
 
@@ -434,8 +447,9 @@ served by `GET /api/metrics`. All counters use `Interlocked` so they're safe
 under concurrent Revit-event execution:
 
 - `total_commands`, `total_errors`, `total_duration_ms`
-- per-command `CommandStats { Count, Errors, TotalDurationMs }` keyed by bare
-  command name (so `create_wall@v1` and `create_wall@v2` aggregate together)
+- per-command `CommandStats { Count, Errors, TotalDurationMs }` keyed by the
+  resolved name with its `@version` suffix intact, so `create_wall`,
+  `create_wall@v1` and `create_wall@v2` are three buckets
 - `active_tasks`: the count of `running` tasks from `TaskRegistry`, passed in
   by the caller
 - `finalization_failures` and `log_write_failures`: responses the finalizer

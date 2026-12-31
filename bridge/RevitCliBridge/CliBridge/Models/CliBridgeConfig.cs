@@ -92,8 +92,8 @@ namespace RevitCliBridge.Models
         /// <summary>
         /// Seconds of main-window silence behind a running task before the
         /// host state reads <c>unresponsive</c>. Advisory: the task is never
-        /// touched. The loader replaces a value of 0 or less with the
-        /// default.
+        /// touched. Minimum 1; the loader refuses a lower value at load and
+        /// at reload with a named error.
         /// </summary>
         [JsonProperty("hang_threshold_seconds")]
         public int HangThresholdSeconds { get; set; } = DefaultHangThresholdSeconds;
@@ -111,8 +111,8 @@ namespace RevitCliBridge.Models
         /// <summary>
         /// How long a raised decision waits for an answer when its caller
         /// names none, in seconds. A destructive command parks on a person
-        /// for this long before it fails not started. The loader replaces a
-        /// value of 0 or less with the default.
+        /// for this long before it fails not started. Minimum 1; the loader
+        /// refuses a lower value at load and at reload with a named error.
         /// </summary>
         [JsonProperty("decision_ttl_seconds")]
         public int DecisionTtlSeconds { get; set; } = DefaultDecisionTtlSeconds;

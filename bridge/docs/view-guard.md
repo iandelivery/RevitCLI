@@ -224,18 +224,24 @@ not carry.
 
 ### One resolver for every view-taking command
 
-Five commands moved onto `TryResolveView` and implement
+Five commands moved onto the shared resolvers and implement
 `IViewPolicyCommand` with `AnyPrintableView`, so their schemas publish
-`eligible_view_types`. Two of them needed a second resolver shape.
+`eligible_view_types`. `export_element_snapshot` uses
+`HandlerUtilities.TryResolveView`, whose missing case falls back to the
+active view. The other four needed a second resolver shape.
 `get_element_boxes` and `get_symbol_instances` treat a missing
-`view_id` as meaningful, model space or whole document, while the
-resolver's missing case falls back to the active view. They use
-`HandlerUtilities.TryResolveOptionalView`, which keeps the view null
-when no id is given and judges an explicit id under the policy.
+`view_id` as meaningful, model space or whole document, and `duplicate_view`
+requires the id, while the resolver's missing case falls back to the active
+view. They use `HandlerUtilities.TryResolveOptionalView`, which keeps the
+view null when no id is given and judges an explicit id under the policy.
+`zoom_to_fit` declares no `view_id`, so it enters through
+`HandlerUtilities.TryResolveActiveView`, the half of `TryResolveView` that
+reads no parameter (#247).
 
-`set_active_view` and `export_view` keep their own lookups and route
+`set_active_view` and `export_view` keep their own name lookups and route
 refusals through `ViewRejected`. `set_active_view` resolves a `view_id`
-through the policy, so a template id answers a Template rejection. Its
+through the shared `HandlerUtilities.TryResolveOptionalView`, so a template
+id answers a Template rejection; only its
 `view_name` path skips templates and answers a plain not-found error. The
 schema declares `view_name` next to `view_id` and requires neither alone,
 so the client accepts either flag (#247). `export_view` has no `view_id`.
@@ -256,8 +262,9 @@ advertised `eligible_view_types` list would overclaim.
 
 The unmeasured view types stay unmeasured. The tables keep them out of
 every advertised list, and the guard does not refuse them. `Evaluate` reads
-no table. It judges the template flag, the sheet flag, the `ThreeD` type and
-`CanBePrinted`, so a printable view of an unmeasured type passes every
+no table. It judges the template flag, the sheet flag, the `ThreeD` type,
+the perspective flag (`SpotDimensionView` only) and `CanBePrinted`, so a
+printable view of an unmeasured type passes every
 constrained policy and `AnyPrintableView` alike. Closing the remaining gap
 needs a second probe over the seventeen unprobed view types. When it lands,
 its rows go into the per-policy tables, the constrained lists grow, and
