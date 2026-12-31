@@ -78,6 +78,21 @@ The `next_action.do` codes, in that order: `list_instances`, `pin_instance`, `sk
 
 **The run journal.** `--run <id>` makes every execute append two lines to `%LOCALAPPDATA%\revit-cli\runs\<id>.jsonl` (`REVIT_CLI_DATA_DIR` moves the root): one when the step is sent, with its request id, and one with the same step number when the bridge answers, with the task id and status. A client killed mid-step leaves the sent line. `revit-cli run journal <id>` prints it. `revit-cli run resume <id>` is read-only and prints, per step, a `disposition` of `done`, `resend` (with `resend_request_id`), `read_back`, `lost` or `open`, plus `bridge_restarted`, `next_step`, `next_action` and the exit code. `revit-cli run continue <id>` resends from there.
 
+## When Revit Pops a Modal Dialog
+
+Revit has two classes of modal dialog, and the agent's playbook differs.
+
+**Gate-held dialogs** (TaskDialog-class, raised while a bridge command runs, e.g. the unresolved-references dialog of a `doc_open`): the bridge pauses the dialog for `dialog_wait_seconds` (default 15, hot-reloadable in the deployed config), parks the task `waiting_for_user`, and raises a `dialog` decision whose options are the dialog's buttons. Forward to the human, answer within the window:
+
+- **Detect:** `next` (exit 5, `decide`/`wait_for_human`), or keyed `health`: `ui_state: waiting_for_user`, `host.dialog` with `dialog_id`, `message` and `buttons`, `pending_decisions`, `decision.elapsed_seconds` / `remaining_seconds`.
+- **See it:** `GET /api/host/dialog.png` is a live screenshot of the dialog — show the image to the human.
+- **Forward:** the blocking client prints one stdout JSON document `{"event":"waiting","task_id","status","decision":{...}}` and rewrites a stderr countdown `waiting for a person: N s left of M s`; `wait --human` long-polls and exits 5 with the decision.
+- **Answer:** the human clicks the dialog's window in Revit, or relays a choice and the agent sends `revit-cli decide <decision_id> <button>` or `revit-cli task answer <task_id> --button <button>`. On expiry (code 0) the dialog goes native and can never be answered remotely again — widen `dialog_wait_seconds` in the deployed `cli_bridge_setting.json` before long relay round-trips; it hot-reloads.
+
+**Probe-only dialogs** (Revit's failure-engine `Error - cannot be ignored` dialog, plain `MessageBox`es, or any dialog raised while no bridge command runs): these never fire the event the gate listens on, so the bridge cannot hold, name, or answer them. The main thread blocks until a human clicks in Revit. Signs: `health` reads `ui_state: waiting_for_user` with `host.dialog.source: "probe"` and no pending decision, commands time out, the task ends `timeout` / `outcome: unknown` and the truth arrives later as `late_outcome` once the human clicks. The only agent actions are `dialog.png` to show the human the box, and waiting for `DialogGone`. Never kill Revit.
+
+**Raw scripts must prevent, not dismiss.** `execute_raw` runs the script's own transactions without the bridge's failure preprocessor. A commit with unresolved failures raises the probe-only error dialog and wedges the session. Wrap every model change in a transaction and call `t.ConfigureFailureHandling();` before `Commit` — one line, resolves warnings and errors in-transaction exactly like bridge commands (live: the same duplicate-wall script ran 296 s blocked without it and 389 ms clean with it).
+
 ## Units
 
 The units contract: an agent never sees a Revit internal unit. Every dimensional argument and response value of a high-level command is expressed in the request unit of its kind, and every response carries a `units` echo naming the units used. Canonical defaults: `length=mm`, `area=m2`, `volume=m3`, `angle=deg`; allowed per kind: length `mm cm m ft in`, area `m2 mm2 ft2`, volume `m3 cm3 mm3 ft3 in3 l`, angle `deg rad`.
@@ -117,7 +132,7 @@ The bridge exposes `GET /api/llms.txt`, a text index of raw Revit API elements, 
    revit-cli.exe execute_raw --lang csharp --code (Get-Content rebuild.csx -Raw)
    ```
 
-Raw execution is enabled by default; the raw-mode toggle is **in-memory only**: a Revit restart resets it to the `allow_raw_execution` value in `cli_bridge_setting.json` (true for new installs). All raw scripts must satisfy the hard constraints in [csharp-scripting.md](csharp-scripting.md).
+Raw execution is enabled by default; the raw-mode toggle is **in-memory only**: a Revit restart resets it to the `allow_raw_execution` value in `cli_bridge_setting.json` (true for new installs). All raw scripts must satisfy the hard constraints in [csharp-scripting.md](csharp-scripting.md), including `t.ConfigureFailureHandling();` on every model-changing transaction — without it an unresolved failure shows Revit's probe-only error dialog and blocks the session (see [When Revit Pops a Modal Dialog](#when-revit-pops-a-modal-dialog)).
 
 ## SSE Real-Time Events
 
