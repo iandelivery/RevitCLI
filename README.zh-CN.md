@@ -526,7 +526,7 @@ cd RevitCLI
 
 构建脚本会：
 
-1. 默认为 Revit 2019 到 2022 构建 Revit 桥接器（`bridge\build.ps1` 构建全部六个版本，2019 到 2024）。
+1. 为 Revit 2019 到 2024 构建 Revit 桥接器（`-RevitVersions` 可选择子集）。
 2. 编译 Go CLI 客户端。
 3. 打包可直接发布的发行包和 NuGet SDK 产物。
 

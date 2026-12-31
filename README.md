@@ -562,7 +562,7 @@ Run the unified build script:
 
 The build script:
 
-1. Builds the Revit bridge for Revit 2019 to 2022 by default (`bridge\build.ps1` builds all six versions, 2019 to 2024).
+1. Builds the Revit bridge for Revit 2019 to 2024 (`-RevitVersions` selects a subset).
 2. Compiles the Go CLI client.
 3. Packages release-ready distributions and NuGet SDK artifacts.
     

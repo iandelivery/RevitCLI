@@ -526,7 +526,7 @@ cd RevitCLI
 
 建置腳本會：
 
-1. 預設為 Revit 2019 到 2022 建置 Revit 橋接器（`bridge\build.ps1` 會建置全部六個版本，2019 到 2024）。
+1. 為 Revit 2019 到 2024 建置 Revit 橋接器（`-RevitVersions` 可選擇子集）。
 2. 編譯 Go CLI 用戶端。
 3. 打包可直接發佈的發行包和 NuGet SDK 產物。
 
