@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -244,7 +245,7 @@ namespace RevitCliBridge.Decisions
                     Kind = DecisionEnums.Parse(line.Kind, out DecisionKind kind) ? kind : DecisionKind.Review,
                     State = DecisionState.Cancelled
                 };
-                if (_journal.Append(DecisionEvent.Of(DecisionEvent.Cancelled, record)) is not null) cancelled++;
+                if (AppendLine(DecisionEvent.Of(DecisionEvent.Cancelled, record)) is not null) cancelled++;
             }
             return cancelled;
         }
@@ -478,8 +479,21 @@ namespace RevitCliBridge.Decisions
                 && _grants.Any(grant => grant.Covers(taskId!, documentFingerprint));
         }
 
-        private void Append(DecisionEvent line) =>
-            _journal?.Append(line);
+        private void Append(DecisionEvent line) => AppendLine(line);
+
+        /// <summary>
+        /// Stamps the line with the registry's clock and appends it to the
+        /// day file of that time, so the file and the line share one date.
+        /// Returns the line, or null when there is no journal or the write
+        /// was skipped.
+        /// </summary>
+        private DecisionEvent? AppendLine(DecisionEvent line)
+        {
+            if (_journal is null) return null;
+            var at = _now();
+            line.Timestamp = at.ToString(DecisionEvent.TimestampFormat, CultureInfo.InvariantCulture);
+            return _journal.Append(line, at.LocalDateTime);
+        }
 
         private static DecisionRecord Copy(DecisionRecord record) =>
             DecisionRecord.FromJson(record.ToJson());
