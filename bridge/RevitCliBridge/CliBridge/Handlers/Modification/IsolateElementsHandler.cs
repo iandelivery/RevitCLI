@@ -51,6 +51,10 @@ namespace RevitCliBridge.Handlers.Modification
             if (validIds.Count == 0)
                 return CommandResponse.Error(cmd.TaskId, "No valid elements found.").ToJson();
 
+            if (validIds.Contains(view!.Id))
+                return CommandResponse.Error(cmd.TaskId,
+                    $"View '{view.Name}' ({ElementIdCompat.ValueOf(view.Id)}) cannot isolate itself; remove it from element_ids.").ToJson();
+
             List<string> resolvedFailures;
 
             using (var t = new DryRunTransaction(doc, "CLI Isolate Elements", cmd.DryRun))

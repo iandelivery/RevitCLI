@@ -9,6 +9,13 @@ releases before v1.12.0 live on the
 
 ## Unreleased
 
+### Fixes
+
+- **`isolate_elements` refuses its own target view in `element_ids`** with
+  exit 4 and `View 'Level 1' (312) cannot isolate itself; remove it from
+  element_ids.`, the same answer `hide_elements` gives. Before, the command
+  answered exit 0 with the view counted among the isolated elements (#457).
+
 ### Settings
 
 - **Every setting has a level, plugin or instance, and the settings window
