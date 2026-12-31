@@ -79,6 +79,7 @@ namespace RevitCliBridge
             public Border Badge = null!;
             public TextBlock BadgeText = null!;
             public string Shown = "";
+            public SettingGroup Group = null!;
         }
 
         /// <summary>
@@ -324,6 +325,7 @@ namespace RevitCliBridge
             _pluginPanel.Children.Clear();
             _instancePanel.Children.Clear();
             _settingRows.Clear();
+            _groups.Clear();
             FillPanel(_pluginPanel, SettingLevel.Plugin);
             FillPanel(_instancePanel, SettingLevel.Instance);
         }
@@ -350,20 +352,71 @@ namespace RevitCliBridge
                 : Settings.All;
             foreach (var group in definitions.GroupBy(definition => definition.CategoryKey))
             {
-                panel.Children.Add(new TextBlock
+                var header = new Button
+                {
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(0, 10, 0, 1),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Cursor = Cursors.Hand,
+                    Focusable = false
+                };
+                var chevron = new TextBlock
+                {
+                    Text = "▾",
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Muted,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                var headerLine = new StackPanel { Orientation = Orientation.Horizontal };
+                headerLine.Children.Add(chevron);
+                headerLine.Children.Add(new TextBlock
                 {
                     Text = UiText.Get(group.Key),
                     FontSize = 12.5,
                     FontWeight = FontWeights.SemiBold,
-                    Margin = new Thickness(0, 14, 0, 1)
+                    Foreground = Ink
                 });
-                panel.Children.Add(new Border { Height = 1, Background = Rule, Margin = new Thickness(0, 0, 0, 4) });
+                header.Content = headerLine;
+                var body = new StackPanel();
+                var rule = new Border { Height = 1, Background = Rule, Margin = new Thickness(0, 0, 0, 4) };
+                var setting = new SettingGroup { Header = header, Body = body, Rule = rule, CategoryKey = group.Key };
+                header.Click += (_, _) => SetGroupExpanded(setting, !setting.Expanded);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(header, "setting:group." + group.Key);
+                System.Windows.Automation.AutomationProperties.SetName(header, UiText.Get(group.Key));
+                System.Windows.Automation.AutomationProperties.SetItemStatus(header, "expanded");
+                _groups.Add(setting);
+                panel.Children.Add(header);
+                panel.Children.Add(rule);
+                panel.Children.Add(body);
                 foreach (var definition in group)
-                    panel.Children.Add(BuildRow(definition, level));
+                    body.Children.Add(BuildRow(definition, level, setting));
             }
         }
 
-        private FrameworkElement BuildRow(SettingDefinition definition, SettingLevel tab)
+        private sealed class SettingGroup
+        {
+            public Button Header = null!;
+            public StackPanel Body = null!;
+            public Border Rule = null!;
+            public string CategoryKey = "";
+            public bool Expanded = true;
+        }
+
+        private readonly List<SettingGroup> _groups = new();
+
+        private static void SetGroupExpanded(SettingGroup group, bool expanded)
+        {
+            group.Expanded = expanded;
+            group.Body.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            ((TextBlock)((StackPanel)group.Header.Content).Children[0]).Text = expanded ? "▾" : "▸";
+            System.Windows.Automation.AutomationProperties.SetItemStatus(group.Header, expanded ? "expanded" : "collapsed");
+        }
+
+        private FrameworkElement BuildRow(SettingDefinition definition, SettingLevel tab, SettingGroup group)
         {
             var grid = new Grid { Margin = new Thickness(0, 7, 0, 7) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -378,7 +431,8 @@ namespace RevitCliBridge
             {
                 Definition = definition,
                 Tab = tab,
-                Element = grid
+                Element = grid,
+                Group = group
             };
             if (definition.Kind == SettingKind.Bool)
             {
@@ -761,14 +815,21 @@ namespace RevitCliBridge
 
             var filter = _search.Text.Trim();
             var waitingForRevit = 0;
+            var groupsWithMatch = new HashSet<SettingGroup>();
             foreach (var row in _settingRows)
             {
                 var definition = row.Definition;
                 var value = definition.Read(Source(row, snapshot));
                 var overridden = snapshot.RuntimeOverrides.Contains(definition.Key);
 
-
-                row.Element.Visibility = filter.Length == 0 || Matches(definition, filter) ? Visibility.Visible : Visibility.Collapsed;
+                var matches = filter.Length == 0 || Matches(definition, filter);
+                row.Element.Visibility = matches ? Visibility.Visible : Visibility.Collapsed;
+                if (matches && filter.Length > 0)
+                {
+                    groupsWithMatch.Add(row.Group);
+                    if (!row.Group.Expanded)
+                        SetGroupExpanded(row.Group, true);
+                }
 
                 if (!row.Control.IsKeyboardFocusWithin && value != row.Shown)
                     Show(row, value);
@@ -803,6 +864,14 @@ namespace RevitCliBridge
                 if (definition.Scope == SettingScope.RevitRestart && snapshot.FileConfig is not null
                     && value != definition.Read(snapshot.Config))
                     waitingForRevit++;
+            }
+
+            foreach (var group in _groups)
+            {
+                var show = filter.Length == 0 || groupsWithMatch.Contains(group);
+                group.Header.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                group.Rule.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                group.Body.Visibility = show && group.Expanded ? Visibility.Visible : Visibility.Collapsed;
             }
 
             if (_footerMode != FooterMode.Default)
