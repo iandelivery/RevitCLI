@@ -155,3 +155,71 @@ func TestTaskHandler_MissingTaskKeepsTheExitCodeAndPrintsNoHint(t *testing.T) {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
 }
+
+func TestTaskHandler_SkipPostsTheSkipRoute(t *testing.T) {
+	var method, path, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path, body = r.Method, r.URL.RequestURI(), readBody(t, r)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"task_id":"t1","status":"timeout","outcome":"not_started"}`))
+	}))
+	defer srv.Close()
+	h := TaskHandler{BaseURL: srv.URL, Client: srv.Client()}
+
+	var code int
+	stderr := captureStderr(t, func() { code = h.Handle(context.Background(), []string{"skip", "t1"}, noopSend) })
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if method != http.MethodPost || path != "/api/task/t1/skip" {
+		t.Fatalf("request = %s %s, want POST /api/task/t1/skip", method, path)
+	}
+	if body != "{}" {
+		t.Fatalf("body = %q, want {}", body)
+	}
+	if stderr != "" {
+		t.Fatalf("stderr = %q, want empty", stderr)
+	}
+}
+
+func TestTaskHandler_SkipExitCodes(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		want   int
+	}{
+		{"skipped", http.StatusOK, 0},
+		{"unknown task", http.StatusNotFound, 1},
+		{"no longer pending", http.StatusConflict, 4},
+		{"auth refused", http.StatusUnauthorized, 2},
+		{"bridge stopping", http.StatusServiceUnavailable, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := taskServer(t, tc.status, `{"error":"x"}`, nil)
+			if code := h.Handle(context.Background(), []string{"skip", "t1"}, noopSend); code != tc.want {
+				t.Fatalf("exit code = %d, want %d", code, tc.want)
+			}
+		})
+	}
+}
+
+func TestTaskHandler_SkipWithoutAnIDAsksForOneAndSendsNothing(t *testing.T) {
+	var hits int
+	h := taskServer(t, 200, `{}`, nil)
+	h.Client = &http.Client{Transport: countingTransport{&hits}}
+
+	var code int
+	stderr := captureStderr(t, func() { code = h.Handle(context.Background(), []string{"skip"}, noopSend) })
+
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if !strings.Contains(stderr, "task skip needs a task id") {
+		t.Fatalf("stderr = %q, want the usage line", stderr)
+	}
+	if hits != 0 {
+		t.Fatalf("made %d requests, want none", hits)
+	}
+}
