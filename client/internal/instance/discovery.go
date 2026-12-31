@@ -172,7 +172,7 @@ func ResolveURL(explicitURL string, pidFlag int, revitFlag int) string {
 	}
 
 	fmt.Fprintln(os.Stderr, "No running Revit bridge instance found.")
-	fmt.Fprintln(os.Stderr, "Start Revit and enable the bridge (Revit CLI Bridge tab > AI Mode Toggle), then try again.")
+	fmt.Fprintln(os.Stderr, "Start Revit and enable the bridge (Revit CLI Bridge tab > Settings button), then try again.")
 	fmt.Fprintln(os.Stderr, "Run 'revit-cli list' to see running instances.")
 	os.Exit(1)
 	return ""

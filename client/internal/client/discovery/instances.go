@@ -132,7 +132,7 @@ func ResolveBaseURL(explicitURL string, pid int, version int) (string, error) {
 		return "", fmt.Errorf("multiple Revit instances running; use --revit <version> or --pid <pid> to select one.\nRun 'revit-cli list' to see available instances")
 	}
 
-	return "", fmt.Errorf("no running Revit bridge instance found; start Revit and enable the bridge (Revit CLI Bridge tab > AI Mode Toggle), then retry. Run 'revit-cli list' to see running instances")
+	return "", fmt.Errorf("no running Revit bridge instance found; start Revit and enable the bridge (Revit CLI Bridge tab > Settings button), then retry. Run 'revit-cli list' to see running instances")
 }
 
 func pidList(instances []InstanceInfo) string {

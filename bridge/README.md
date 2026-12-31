@@ -11,7 +11,7 @@ A Revit add-in that runs an HTTP server inside Revit, exposing Revit API operati
 ## Build
 
 1. Open `RevitCliBridge.sln` in Visual Studio
-2. Select the configuration matching your Revit version (e.g. `Release R22` for Revit 2022, `Release R24` for Revit 2024)
+2. Select the configuration matching your Revit version (`Release R19` to `Release R22`; the solution file defines no `R23` or `R24` configuration). Build those from the command line (`dotnet build bridge/RevitCliBridge/RevitCliBridge.csproj -p:Configuration="Release R24" -p:Platform=x64`) or let the release workflow build them
 3. Build the solution
 
 The output DLLs will be in `RevitCliBridge/bin/Release R22/` (or corresponding version).
@@ -42,7 +42,7 @@ This scans for installed Revit versions, copies the add-in files, and generates 
 
    Then copy `@RevitCliBridge.addin` into the Addins root (`...\Addins\<version>\`, one level above the `RevitCliBridge` folder). The `@` prefix makes Revit load the bridge before other add-ins, which is required for programmatic command registration from third-party add-ins.
 
-3. Start Revit. The bridge starts in **AI Mode** automatically (controlled by `enabled` in `.config\cli_bridge_setting.json`, which is `true` by default). You should see a "Revit CLI Bridge" tab with an "AI Mode Toggle" button — it is only needed if you ever want to disable the bridge.
+3. Start Revit. The bridge starts in **AI Mode** automatically (controlled by `enabled` in `.config\cli_bridge_setting.json`, which is `true` by default). You should see a "Revit CLI Bridge" tab with a "Settings" button — it opens the modeless bridge status window, where the AI mode toggle lives; you only need it if you ever want to disable the bridge.
 
 ## Configuration
 
@@ -56,9 +56,9 @@ Edit `.config\cli_bridge_setting.json`:
   "auto_port": true,
   "default_timeout_seconds": 180,
   "max_command_queue_size": 100,
-  "max_page_size_bytes": 4194304,
-  "warning_policy": "suppress",
   "allow_raw_execution": true,
+  "require_expected_document": false,
+  "warning_policy": "suppress",
   "api_key": null
 }
 ```
@@ -70,14 +70,20 @@ Edit `.config\cli_bridge_setting.json`:
 | `port` | `5000` | Fallback TCP port (used when `auto_port` is disabled or fails) |
 | `auto_port` | `true` | Dynamically allocate port based on Revit version |
 | `default_timeout_seconds` | `180` | Seconds a command may run before the bridge reports `status: "timeout"`. The report does not stop the command, so read `late_outcome` before you resend |
-| `hang_threshold_seconds` | `60` | Seconds of main-window silence behind a running task before `ui_state` on `GET /api/host` reads `unresponsive`. Advisory only: no task is changed. A value of 0 or less falls back to the default at load |
+| `hang_threshold_seconds` | `60` | Seconds of main-window silence behind a running task before `ui_state` on `GET /api/host` reads `unresponsive`. Advisory only: no task is changed. Minimum 1; a lower value refuses the load with a named error |
 | `dialog_wait_seconds` | `15` | How long a dialog nobody answers is held for `POST /api/task/{id}/answer`; after that Revit shows it. A request's `dialog_wait_seconds` overrides it per command |
 | `decision_ttl_seconds` | `300` | How long a raised decision waits for an answer when its caller names none; a destructive command (`doc_save_as` with `overwrite`, `doc_close` without `save`, `doc_sync` with `compact` or `relinquish`) parks on a person for this long before it fails `not_started`. `execute_raw` does not raise the decision; it runs what was sent. Minimum 1; a lower value refuses the load with a named error |
 | `notify_command` | `""` | A command run once for every raised decision, with the record on stdin and `REVIT_CLI_DECISION_ID` in its environment. Killed after 10 s, never retried. Null or empty turns it off |
 | `max_command_queue_size` | `100` | Maximum pending commands |
+| `task_retention_seconds` | `900` | How long completed tasks are kept after completion. Failed and timed-out tasks are kept for an hour, because CLI clients poll late exactly when something went wrong. Minimum 1; a lower value refuses the load with a named error |
 | `max_page_size_bytes` | `4194304` | Max weight of the rows in one page of a paged command. A heavier page is cut and answers `has_more: true`. A value of 0 or less falls back to the default at load |
+| `max_request_body_size_bytes` | `10485760` | Max size of an incoming HTTP request body. A larger request is rejected with HTTP 413. A value of 0 or less falls back to the default at load |
 | `warning_policy` | `"suppress"` | What a committing transaction does with the warnings and errors Revit posts. `suppress` deletes every warning, resolves every error and commits. `rollback` rolls the transaction back and the command answers exit 4 with `Rolled back by warning_policy=rollback: N warning(s): <texts>`. Case-insensitive. A null or empty value is the default; any other value falls back to `rollback` with a `config_value_invalid` log line, because nobody writes the key to get the default |
+| `read_only` | `false` | Session read-only lock. While `true`, the router refuses every command whose handler does not carry `IReadOnlyCommand`. `POST /api/read-only` flips it at runtime |
+| `require_expected_document` | `false` | When `true`, the router refuses every command that does not carry `IReadOnlyCommand` unless the request names the active document in `expected_document`. Only `doc_open` is exempt |
 | `allow_raw_execution` | `true` | Allow `execute_raw` command (C# code execution) |
+| `trusted_publishers` | `[]` | Certificate subject CNs (e.g. `CN=Your Company Name`) a signed plugin DLL must come from. An empty list accepts any signature. Plugin-level key: a change applies at the next bridge start |
+| `allow_unsigned_plugins` | `false` | Whether unsigned plugin DLLs may load from `CliBridgePlugins/`. Plugin-level key: a change applies after Revit restarts |
 | `api_key` | `null` | Bearer token for `/api/*` endpoints. Auto-generated on first startup or by `configure setup`. The bridge replaces a `null` or empty value with a generated key at load, so an empty value never disables auth. |
 
 The bridge watches the file and applies a change live, with a
@@ -173,14 +179,29 @@ The CLI client uses these registry files to discover and connect to specific ins
 | POST | `/api/execute` | Execute a command (sync, async, or SSE mode) |
 | GET | `/api/task` | List all tasks (latest 50). With `?request_id=<id>`, that task's status instead |
 | GET | `/api/task/{task_id}` | Query task status & result. `?wait=N` (0 to 60) holds the request until the next outcome |
+| POST | `/api/task/{task_id}/skip` | Skip a pending task so the queue moves on without it. 409 when the task is not pending |
+| POST | `/api/task/{task_id}/answer` | Answer the dialog a task is holding, with `{"button": "ok"}` (a common caption, `commandlink1` to `commandlink4`, or a result code) |
+| GET | `/api/decisions` | List decisions (`state`, `limit`). With `?wait=N`, hold until a decision is pending and answer the oldest one |
+| POST | `/api/decisions` | Raise a decision for a person. 201 with the record and its single-use token |
+| GET | `/api/decisions/{decision_id}` | One decision record. 404 when unknown |
+| POST | `/api/decisions/{decision_id}/decide` | Record a `choice` (with `note`, `by` and `channel`) on a raised decision |
 | GET | `/api/failures` | Journaled commands that warned, rolled back, ran dry or failed (newest first). Filters: `since`, `command`, `outcome`, `limit` |
 | GET | `/api/status` | Server status |
+| GET | `/api/metrics` | Aggregate command metrics (count, errors, average duration) |
 | GET | `/api/health` | Health check |
+| GET | `/api/host` | The last published host state (`ui_state`, main window, open dialog) |
+| GET | `/api/host/dialog.png` | The open dialog window as a PNG. 404 when no dialog is open, 504 when the window did not render in time |
 | GET | `/api/identity` | Instance identity (version, PID, port) |
 | GET | `/api/commands` | Full command schema (with ETag support) |
 | GET | `/api/commands/{name}` | Single command schema |
 | GET | `/api/catalog` | Lightweight command index (name, category, summary) |
 | GET | `/api/llms.txt` | Revit API reference for AI agents |
+| GET | `/api/documents` | Every open document and the active one |
+| GET | `/api/raw-mode` | Whether raw execution is currently allowed |
+| POST | `/api/raw-mode` | Turn raw execution on or off at runtime (`{"enabled": true}`) |
+| GET | `/api/read-only` | Whether the read-only lock is on |
+| POST | `/api/read-only` | Turn the read-only lock on or off at runtime (`{"enabled": true}`) |
+| GET | `/api/auth/status` | Reports whether auth is enabled |
 
 ### /api/failures
 
@@ -196,7 +217,8 @@ Returns identity information about the bridge instance, enabling the CLI client 
   "pid": 5678,
   "port": 5041,
   "hostname": "localhost",
-  "commands_count": 72
+  "bridge_instance_id": "3f9a1c0e7b2d4e6f8a0b1c2d3e4f5a6b",
+  "commands_count": 112
 }
 ```
 
@@ -226,7 +248,7 @@ Handler-side mechanics (see [docs/commands.md](docs/commands.md) for the full co
 
 ## Available Commands
 
-The bridge auto-discovers all `IBridgeCommand` implementations — 105 built-in commands, listed below by their declared category. The running bridge is the source of truth: `revit-cli catalog`, `GET /api/catalog` (lightweight index), or `GET /api/commands` (full schemas) always reflect what is registered, including third-party plugins.
+The bridge auto-discovers all `IBridgeCommand` implementations — 112 built-in commands, listed below by their declared category. The running bridge is the source of truth: `revit-cli catalog`, `GET /api/catalog` (lightweight index), or `GET /api/commands` (full schemas) always reflect what is registered, including third-party plugins.
 
 ### System
 - `ping` — Test bridge connectivity and return version info
@@ -268,6 +290,7 @@ The bridge auto-discovers all `IBridgeCommand` implementations — 105 built-in 
 - Ducts: `create_duct`, `create_duct_elbow_fitting`, `create_duct_tee_fitting`, `create_duct_cross_fitting`, `create_duct_transition_fitting`, `create_duct_union_fitting`, `create_duct_takeoff_fitting`
 - Pipes: `create_pipe`, `create_pipe_elbow_fitting`, `create_pipe_tee_fitting`, `create_pipe_cross_fitting`, `create_pipe_transition_fitting`, `create_pipe_union_fitting`, `create_pipe_takeoff_fitting`
 - `create_mep_fitting` — Unified fitting entry point for any pipe/duct/cable tray
+- Annotation: `create_text_note`, `create_filled_region`, `create_detail_lines`, `create_spot_elevation`, `create_spot_coordinate`
 
 ### Modify
 - `set_parameter`, `set_parameter_by_id`, `batch_set_param` — Set parameters
@@ -277,7 +300,7 @@ The bridge auto-discovers all `IBridgeCommand` implementations — 105 built-in 
 - `set_wall_constraint`, `set_walls_constraint` — Base/top level constraints on walls
 - `undo` — Undo recent transactions
 - `apply_view_template` — Apply a view template
-- Sheet layout: `place_on_sheet`, `move_viewport`, `remove_view_from_sheet`, `tag_rooms`
+- Sheet layout: `place_on_sheet`, `move_viewport`, `offset_viewport`, `remove_view_from_sheet`, `tag_rooms`
 - 3D views: `set_section_box` (explicit or computed from elements), `toggle_section_box`
 - MEP/structural: `modify_duct`, `modify_pipe`, `modify_cable_tray`, `modify_beam`, `modify_structural_column`
 
@@ -307,6 +330,7 @@ using RevitCliBridge.Abstractions;
 public class MyCommand : IBridgeCommand
 {
     public string CommandName => "my_command";
+    public string Version => "v1";
     public string Description => "Does something useful";
     public string Category => "Custom";
     public bool SupportsDryRun => false;
@@ -326,7 +350,7 @@ public class MyCommand : IBridgeCommand
 }
 ```
 
-Compile your plugin DLL and place it in a `CliBridgePlugins/` subfolder next to `RevitCliBridge.dll`. The bridge will auto-discover and register it at startup (the DLL must be Authenticode-signed; unsigned DLLs are rejected unless `allow_unsigned_plugins` is enabled).
+Compile your plugin DLL and place it in a `CliBridgePlugins/` subfolder next to `RevitCliBridge.dll`. The bridge will auto-discover and register it at startup (the DLL must carry an Authenticode signature — the loader checks that a signature is present and reads its publisher, not the certificate chain; unsigned DLLs are rejected unless `allow_unsigned_plugins` is enabled).
 
 ### Registering from your own add-in (recommended)
 

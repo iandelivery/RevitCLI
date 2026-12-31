@@ -6,21 +6,25 @@ Go-based command-line client that sends commands to the Revit CLI Bridge via HTT
 
 ```
 client/
-├── cmd/revit-cli/main.go          # Entry point: arg parsing, command dispatch
+├── cmd/revit-cli/main.go          # Entry point: cobra root command, built-in registration, dynamic dispatch
 ├── internal/
 │   ├── abstractions/              # Contracts and shared utilities
 │   │   ├── command.go             # CliCommand interface, CommandMetadata, SendCommandFunc
 │   │   ├── categories.go          # CommandCategory enum, MapCategory, CategoryOrder
-│   │   └── arghelper.go           # FindArg, HasFlag, GetInt, GetDouble, ParseIDs
+│   │   ├── arghelper.go           # FindArg, HasFlag, GetInt, GetDouble, ParseIDs
+│   │   ├── pagenotice.go          # The has_more notice of a cut page
+│   │   └── suggest.go             # Unknown-command suggestions
 │   ├── client/                    # Core client implementation
-│   │   ├── registry.go            # CommandRegistry (case-insensitive, order-preserving)
 │   │   ├── sseclient.go           # SSE transport with legacy polling fallback; keeps the task's last facts
 │   │   ├── host.go                # FetchHost (GET /api/health), FetchDocumentTitle
+│   │   ├── contenttype.go         # The utf-8 charset every JSON body names
+│   │   ├── auth/                  # API key lookup per server
 │   │   ├── nextaction/            # The agent contract: Facts → one Action and exit code
 │   │   ├── fingerprint/           # Deterministic X-Request-Id from a key, command and parameters
 │   │   ├── runjournal/            # Run journal (JSON Lines, locked appends) and the resume planner
-│   │   ├── helptext.go            # Help text generation
-│   │   ├── builtin/               # Always-available commands (no server needed)
+│   │   ├── registry.go            # CommandRegistry: no caller in the CLI (aliases come from the schema)
+│   │   ├── helptext.go            # Help text helpers for the schema's short flags
+│   │   ├── builtin/               # Always-available commands
 │   │   │   ├── system.go          # ping, status, health, task (status and answer), raw
 │   │   │   ├── next.go            # next (facts → next action)
 │   │   │   ├── decisions.go       # decide, wait --human
@@ -28,17 +32,22 @@ client/
 │   │   │   ├── executeraw.go      # execute_raw (forwards to bridge)
 │   │   │   ├── failures.go        # failures (lists the bridge failure journal)
 │   │   │   ├── rawmode.go         # raw-mode (query/toggle via /api/raw-mode)
+│   │   │   ├── readonly.go        # read-only (query/toggle via /api/read-only)
+│   │   │   ├── documents.go       # documents (GET /api/documents), catalog (GET /api/catalog)
 │   │   │   ├── configure.go       # configure setup|teardown|check|port
 │   │   │   ├── instances.go       # list (instance discovery)
 │   │   │   ├── commands.go        # commands, schema (schema browsing)
-│   │   │   └── llms.go            # llms (API reference)
+│   │   │   ├── llms.go            # llms (API reference)
+│   │   │   ├── skill.go           # skill install|show|update|uninstall
+│   │   │   └── skill_registry.go  # The agent table: id → skill directory
 │   │   └── discovery/             # Schema-driven command discovery
-│   │       ├── cache.go           # SchemaCache (TTL, ETag, atomic writes, version-aware)
-│   │       ├── fetcher.go         # SchemaFetcher (HTTP + ETag + version detection)
+│   │       ├── cache.go           # SchemaCache (TTL, ETag, atomic writes)
+│   │       ├── fetcher.go         # SchemaFetcher (HTTP + ETag; stale cache on failure)
+│   │       ├── validate.go        # The bridge's parameter grammars, mirrored
 │   │       ├── dynamic.go         # DynamicCommand (schema → CLI handler)
-│   │       └── instances.go       # Bridge-side instance discovery helpers
-│   ├── config/                    # Configuration loading
-│   │   ├── config.go              # CliBridgeConfig, Load, Validate
+│   │       └── instances.go       # Instance helpers with no caller; the live path is internal/instance
+│   ├── config/                    # The shape of cli_bridge_setting.json that configure setup writes
+│   │   ├── config.go              # CliBridgeConfig, Load, Validate (not loaded by the CLI at run time)
 │   │   └── default_config.json   # Embedded defaults
 │   ├── instance/                  # Instance discovery
 │   │   └── discovery.go           # Discover, ResolveURL, isProcessAlive
@@ -46,6 +55,7 @@ client/
 │       ├── schema.go              # CommandSchema, CommandDef, CommandParamSchema
 │       ├── input.go               # RevitCommandInput
 │       └── response.go            # CommandResponse, QueuedCommand
+├── skills/revit-cli/              # The shipped skill: SKILL.md and references/
 ├── go.mod
 ├── build.ps1
 └── README.md
@@ -54,16 +64,16 @@ client/
 ## Request Flow
 
 ```
-User runs: revit-cli.exe --revit 2022 get_elements -c OST_Walls
+User runs: revit-cli.exe --revit 2022 get_elements --category OST_Walls
                     │
                     ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  main.go: run()                                             │
-│  1. parseArgs() → resolve base URL                          │
-│  2. registerBuiltIns() → populate CommandRegistry           │
-│  3. Check registry for built-in command                     │
-│  4. If not found → SchemaFetcher.Fetch() → DynamicCommand   │
-│  5. cmd.Handle(ctx, args, sendCommand)                      │
+│  main.go: newRootCmd()                                      │
+│  1. registerBuiltinCmds() → one cobra command per built-in  │
+│  2. Persistent flags resolve the base URL (--url/--pid/…)   │
+│  3. Unknown command → dispatchDynamic(): schema discovery,  │
+│     then DynamicCommand for that name, or "Unknown command" │
+│  4. cmd.Handle(ctx, args, send) through cobra's Run         │
 └─────────────┬───────────────────────────────────────────────┘
               │
               ▼
@@ -72,7 +82,7 @@ User runs: revit-cli.exe --revit 2022 get_elements -c OST_Walls
 │  1. POST /api/execute with Accept: text/event-stream        │
 │  2. Read SSE stream: accepted → progress → completed/failed │
 │  3. On SSE failure → fallback to polling GET /api/task/{id} │
-│  4. Return exit code (0 = success, 1 = failure)             │
+│  4. Return the contract's exit code (0 to 7)                │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -80,18 +90,15 @@ User runs: revit-cli.exe --revit 2022 get_elements -c OST_Walls
 
 ### 1. Entry Point — `cmd/revit-cli/main.go`
 
-**Responsibilities**: Argument parsing, URL resolution, command registration, dispatch.
+**Responsibilities**: The cobra root command, persistent flags, built-in registration, dynamic dispatch.
 
-**Arg Parsing** (`parseArgs`):
-- Scans `--url`, `--pid`, `--revit` flags
-- First non-flag argument is the command name
-- Remaining arguments are command-specific
+**Dispatch Strategy** (`registerBuiltinCmds`, `dispatchDynamic`):
+1. Register every built-in as a cobra command
+2. A name that matches a built-in runs it at once (no schema fetch)
+3. Any other name goes through schema discovery and becomes a `DynamicCommand` for that call
+4. A name the schema does not carry answers "Unknown command" (exit 1) with a suggestion when one is close
 
-**Dispatch Strategy**:
-1. Register all built-in commands
-2. If command name matches a built-in → execute immediately (no network call)
-3. If not found → lazy schema discovery → register dynamic commands → retry
-4. If still not found → "Unknown command" error
+Built-ins win over dynamic commands of the same name. Aliases come from the schema's `aliases`; the client registers none of its own.
 
 **Version**: Injected at build time via `-ldflags "-X main.Version=$version"`.
 
@@ -105,28 +112,25 @@ type CliCommand interface {
 }
 ```
 
-**SendCommandFunc**: `func(ctx context.Context, command string, parameters interface{}) int`
+**SendCommandFunc**: `func(ctx context.Context, command string, parameters interface{}, extraTopLevel ...map[string]interface{}) int`
 - The transport abstraction that decouples command logic from HTTP/SSE details
-- Currently wired to `SseClient.Execute`
+- The optional maps carry the request-level fields sent beside `parameters` (`units`, `expected_document`, a raw payload's `dry_run`)
+- Wired to `SseClient.Execute` by `makeSend` in `main.go`
 
 **CommandCategory**: Groups commands for help text display (System, Query, Create, Modify, etc.)
 
-**ArgHelper**: Centralized argument parsing with type safety:
+**ArgHelper**: Centralized argument parsing for the built-ins:
 - `FindArg(args, flags...)` → `(string, bool)` — rejects values starting with `-`
 - `HasFlag(args, flags...)` → `bool`
 - `GetInt/GetDouble(args, flags...)` → typed value + ok
 - `ParseIDs(ids)` → `[]int` — comma-separated integer list
 - `TryParseValue(value)` → auto-detect int/float64/string
 
+Dynamic commands bind flags from the schema instead: a parameter's `name`, its `short_flag` when the bridge declares one, and the grammars in `discovery/validate.go`.
+
 ### 3. Command Registry — `internal/client/registry.go`
 
-**Properties**:
-- Case-insensitive name lookup
-- Preserves registration order for help text
-- Duplicate registration is rejected with a warning log (built-ins take priority)
-- Alias support: `RegisterAlias("raw_exec", "execute_raw")`
-
-**Thread Safety**: Not required — the registry is populated in `main()` before concurrent access.
+`CommandRegistry` (case-insensitive lookup, registration order kept) has no caller in the CLI. Aliases resolve from the schema's `aliases`, and built-ins are cobra commands, so the registry and `RegisterAlias` are unused.
 
 ### 4. SSE Client — `internal/client/sseclient.go`
 
@@ -140,7 +144,7 @@ type CliCommand interface {
 | `progress` | Display progress bar (pct + message) |
 | `waiting` | Print the decision document to stdout as JSON, once per decision id |
 | `completed` | Print result, return exit code 0 |
-| `failed` | Print error, return exit code 1 |
+| `failed` | Print error, return exit code 4 (3 when the message is the bridge's timeout text) |
 | `heartbeat` | With a pending `decision`: print it to stdout once per decision id (mid-park attach) and the countdown to stderr; without one, end the countdown line |
 
 **SSE Spec Compliance**:
@@ -150,7 +154,7 @@ type CliCommand interface {
 
 **Fallback Chain**:
 1. SSE stream read error → `fallbackPollLastTask()`
-2. Poll `GET /api/task/{id}` with 500ms interval, 120s max wait
+2. Poll `GET /api/task/{id}` every 500 ms until the task ends or the wait budget runs out: `--timeout` when given, else the registry's `default_timeout_seconds`, else 120 s
 3. Context-based cancellation via `select` instead of `time.Sleep`
 
 **Heartbeat Timeout**: 30 seconds. If no data arrives within this window, the stream is considered dead and fallback polling begins.
@@ -165,7 +169,7 @@ type CliCommand interface {
 ```
 Fetch(forceRefresh=false)
   │
-  ├─ Cache hit (TTL valid, version matches) → return cached schema
+  ├─ Cache hit (TTL valid) → return cached schema
   │
   ├─ Cache miss or expired:
   │   ├─ GET /api/commands with If-None-Match header
@@ -176,10 +180,10 @@ Fetch(forceRefresh=false)
   │   │
   │   └─ Network error → return stale cache (graceful degradation)
   │
-  └─ Version change detected → force re-fetch
+  └─ No cache and unreachable → error
 ```
 
-**Version-Change Detection**: Compares `ServerInfo.BridgeVersion` in cached schema against the running server. If different, the cache is treated as stale even if TTL hasn't expired.
+**Version changes**: There is no separate version check. The bridge stamps its version into the schema's `ETag`, so a bridge upgrade makes `If-None-Match` answer 200 and the cache is replaced on the next fetch past the TTL.
 
 #### 5.2 SchemaCache
 
@@ -243,8 +247,8 @@ bridge's shared case file refuses them.
 --pid <pid>          → find instance with matching PID
 --revit <version>    → find first instance of that version
 auto-discover        → single instance → use it
-                     → multiple → prompt user
-no instances         → error: start Revit and enable the bridge
+                     → multiple → print the list to stderr, exit 1 (no prompt)
+no instances         → error: start Revit and enable the bridge, exit 1
 ```
 
 **Process Alive Detection**:
@@ -267,16 +271,20 @@ no instances         → error: start Revit and enable the bridge
 | `raw` | Bridge | SSE | Send raw JSON command |
 | `execute_raw` | Bridge | SSE | Execute C# code |
 | `raw-mode` | HTTP | GET/POST `/api/raw-mode` | Query/toggle raw execution |
+| `read-only` | HTTP | GET/POST `/api/read-only` | Query/toggle the read-only lock |
+| `catalog` | HTTP | GET `/api/catalog` | Compact command index |
+| `documents` | HTTP | GET `/api/documents` | Open documents and the active path |
 | `list` | Local | File system | List running instances |
 | `commands` | HTTP | GET `/api/commands` | Browse command schemas |
 | `schema` | HTTP | GET `/api/commands/{name}` | Single command schema |
 | `llms` | HTTP | GET `/api/llms.txt` | Revit API reference |
 | `configure` | Local | File system | setup/teardown/check/port |
+| `skill` | Local | File system | install/show/update/uninstall the agent skill |
 
 **Command Categories**:
 - **Bridge commands** (`ping`, `raw`, `execute_raw`): Sent to bridge via `SendCommandFunc` (SSE)
-- **HTTP commands** (`status`, `health`, `task`, `next`, `decide`, `wait`, `run`, `failures`, `raw-mode`, `commands`, `schema`, `llms`): Direct HTTP GET/POST
-- **Local commands** (`list`, `configure`): No server connection needed
+- **HTTP commands** (`status`, `health`, `task`, `next`, `decide`, `wait`, `run`, `failures`, `raw-mode`, `read-only`, `catalog`, `documents`, `commands`, `schema`, `llms`): Direct HTTP GET/POST
+- **Local commands** (`list`, `configure`, `skill`): No server connection needed
 
 ### 8. Configuration — `internal/config/`
 
@@ -290,9 +298,9 @@ no instances         → error: start Revit and enable the bridge
 | `auto_port` | `bool` | `true` | — |
 | `default_timeout_seconds` | `int` | `180` | >= 1 |
 | `max_command_queue_size` | `int` | `100` | >= 1 |
-| `allow_raw_execution` | `bool` | `false` | — |
+| `allow_raw_execution` | `bool` | `true` | — |
 
-**Loading**: Embedded `default_config.json` provides compile-time defaults. Runtime config overrides from `.config/cli_bridge_setting.json`. Zero values are filled from defaults. Validation warns but does not reject.
+**Loading**: The CLI never loads this file at run time; the bridge owns it. `internal/config` defines its shape and defaults so `configure setup` can write a complete file and `configure check` can read one back. Validation warns but does not reject.
 
 ### 9. Models — `internal/models/`
 
@@ -329,7 +337,7 @@ One Go table is the single source of what an agent does next. `Facts` is what th
 | `failed` / `outcome: rolled_back` | 4 | `fix_input` → `revit-cli failures`; do not loop on the same input |
 | completed with an empty receipt | 0 | `no_op` → continue |
 
-Two callers share it. `revit-cli next` gathers the facts (`GET /api/health`, the task when `--task`/`--request-id` names one, `GET /api/decisions?wait=0`) and prints `{exit_code, next_action: {do, run}, facts}`. The execute path (`makeSend` in `main.go`) turns an exit of 2, 3 or 4 into the same action through `Hint` and prints one stderr line `next_action: <do> | <run>`; the SseClient keeps the task's last id, status, outcome, error code and receipt for it, and after a deadline, whose frame carries no outcome, it reads the outcome from `GET /api/task/{id}` so a task that never started hints `resend`. `decide` reads the body's `error_code` before the status. A decision the bridge answers settled, `decision_conflict`, `decision_expired` or `decision_cancelled`, exits 1 with the line `next_action: read_back | revit-cli task -ti <task_id>`, because nobody waits for it; the 403 of a rule without a grant keeps exit 5, since the window is still open.
+Two callers share it. `revit-cli next` gathers the facts (`GET /api/health`, the task when `--task`/`--request-id` names one, `GET /api/decisions?wait=0`) and prints `{exit_code, next_action: {do, run}, facts}`. The execute path (`makeSend` in `main.go`) turns an exit of 2, 3 or 4 into the same action through `Hint` and prints one stderr line `next_action: <do> | <run>`; a write the bridge refuses because a person is owed (`host_waiting_for_user`, `destructive_needs_human`) is one of those 4s on this path and prints the 5-row's action as its hint. the SseClient keeps the task's last id, status, outcome, error code and receipt for it, and after a deadline, whose frame carries no outcome, it reads the outcome from `GET /api/task/{id}` so a task that never started hints `resend`. `decide` reads the body's `error_code` before the status. A decision the bridge answers settled, `decision_conflict`, `decision_expired` or `decision_cancelled`, exits 1 with the line `next_action: read_back | revit-cli task -ti <task_id>`, because nobody waits for it; the 403 of a rule without a grant keeps exit 5, since the window is still open.
 
 **The run journal** (`internal/client/runjournal`). With `--run <id>` every execute appends two lines to `<data dir>/runs/<id>.jsonl` (`discovery.RunsDir()`, so `%LOCALAPPDATA%\revit-cli\runs`): one before the bridge is asked, with the timestamp, run id, step number, command, parameters, units spec, top-level request fields, request id, write flag, document title and `bridge_instance_id` (both probed before the call), and one after it answers, with the same number plus the task id, status, outcome and exit code. A client killed mid-step leaves the sent line, so a resume still knows the request id. Appends to one journal are serialized within the process and each line is one `Write` ending in `\n`; a torn last line is left alone and the next line starts on a new line. `PlanResume` is pure: a step counts by its last line, finished steps are `done`, a step the bridge never held, or one whose task timed out without starting, is `resend` with a new request id, any other task carrying `not_started` is a refusal the agent fixes and stays `open` with the bridge's status, an ended unknown write is `read_back`, a step from an earlier bridge instance is `lost`, the rest stay `open` with the bridge's current status. A `late_outcome` of `completed` or `failed` settles the task it belongs to, for the planner and for `next --task`; `skipped` stays a timeout that never started. `run resume` prints the plan and exits with the table's code; `run continue` resends in order through the same send function (the request id, run id, origin step and units spec travel in the context), carries the recorded top-level request fields and the recorded document as `expected_document`, and stops at the first step that needs the agent or fails.
 
@@ -350,7 +358,7 @@ Two callers share it. `revit-cli next` gathers the facts (`GET /api/health`, the
 | Layer | Strategy |
 |-------|----------|
 | Network | Graceful degradation: stale cache, fallback polling |
-| Command | Exit code 1 + stderr message |
-| Config | Warn and use defaults (non-fatal) |
-| Cache | Log error, return nil (caller falls back) |
+| Command | Exit code 4 (the contract's `fix_input`/`read_back` rows) + stderr message; 1 for a usage error the client itself detects |
+| Config | Not loaded at run time; `configure` warns and keeps defaults |
+| Cache | Log error, return the stale cache |
 | Process alive | Conservative: assume alive if check fails |

@@ -13,8 +13,9 @@
                                        │ links pure-logic sources via <Compile Include>
                                        ▼
 ┌──────────────────────────────────────────────────────────────────────┐
-│  RevitCliBridge.dll (IExternalApplication, multi-target R19–R22)     │
-│  References: RevitCliBridge.Abstractions + Revit_API_x64 + System.Net│
+│  RevitCliBridge.dll (IExternalApplication, configurations R19–R24)   │
+│  PackageReference: Newtonsoft.Json 13.0.4 + Revit_API_x64            │
+│  ProjectReference: Abstractions; Reference: System.Drawing           │
 └──────────────┬───────────────────────────────────────┬───────────────┘
                │ uses pure-logic helpers                │ depends on
                ▼                                        ▼
@@ -44,7 +45,9 @@ Revit or the executing assembly.
 | Schema cache | `%LOCALAPPDATA%\revit-cli\` | Client-side command schema cache (TTL 30 min) |
 | Schema ETag cache | `%LOCALAPPDATA%\revit-cli\` | ETag for conditional revalidation |
 | Failure journal | `%LOCALAPPDATA%\revit-cli\failures\<yyyy-MM-dd>.jsonl` | One JSON record per line for each command that warned, resolved a failure, rolled back, threw, answered with an error or was refused before the handler ran. Day files older than 30 days are deleted when the bridge starts |
-| Bridge log | `<bridge_dir>/logs/cli_bridge_<yyyy-MM-dd>.log` | Daily-rotated structured log (buffered) |
+| Decision journal | `%LOCALAPPDATA%\revit-cli\decisions\<yyyy-MM-dd>.jsonl` | One JSON record per line for each raised decision and its answer. Day files older than 30 days are deleted when the bridge starts |
+| Operation ledger | `%LOCALAPPDATA%\revit-cli\operations\<yyyy-MM-dd>.jsonl` | One JSON record per line for each task arrival and status transition, flushed before the bridge reports the transition. Day files older than 30 days are deleted when the bridge starts |
+| Bridge log | `%LOCALAPPDATA%\RevitCliBridge\Logs\cli_bridge_<yyyy-MM-dd>.log` | Daily-rotated structured log (buffered) |
 
 All `.config/` files copy to build output via
 `<CopyToOutputDirectory>Always</CopyToOutputDirectory>`.
@@ -53,8 +56,10 @@ All `.config/` files copy to build output via
 
 `CliLogger` writes structured single-line entries with `key=value` fields so
 they're grep-friendly (see [components.md](components.md#clilogger) for
-format). The 4 KB `StreamWriter` buffer is flushed on shutdown via
-`CliBridgeStateManager.Cleanup()`. Levels: `INFO`, `WARN`, `ERROR`.
+format). Log lines go through a 10,000-line bounded queue to a background
+writer thread whose `StreamWriter` has `AutoFlush` on, so nothing waits for
+a buffer to fill. `CliBridgeStateManager.Cleanup()` calls `CliLogger.Shutdown()`,
+which waits up to 2 s for the queue to drain. Levels: `INFO`, `WARN`, `ERROR`.
 
 Typical entries:
 
@@ -79,16 +84,19 @@ events — no assembly is loaded, so malicious code never executes.
 
 ## CI/CD Pipeline
 
-**File**: `.github/workflows/release.yml` — builds both components and creates a
-GitHub Release with distribution packages.
+**Files**: `.github/workflows/release.yml` — builds both components and creates a
+GitHub Release with distribution packages. `.github/workflows/ci.yml` builds the
+solution and `Release R20` to `R24`, runs both test projects, and runs gofmt, vet,
+test and lint for the client. Both pin their actions by commit SHA
+(`actions/setup-dotnet` v6.1.0, `actions/cache` v6.1.0, `actions/setup-go` v7.1.0).
 
 | Feature | Implementation |
 |---------|---------------|
 | Version injection | Git tag → Go binary via `-ldflags "-X main.Version=$v"`; C# assembly via `-p:Major/Minor/Patch` |
-| Dependency caching | Go module cache (`setup-go@v5 cache: true`); NuGet (`actions/cache@v4`) |
+| Dependency caching | Go module cache (`actions/setup-go` v7.1.0, `cache: true`); NuGet (`actions/cache` v6.1.0) |
 | Artifact retention | 7 days |
 | Checksums | SHA256 for all release artifacts |
 | Permissions | Top-level `contents: read`; release job `contents: write` |
-| Security default | `allow_raw_execution: true` and `allow_unsigned_plugins: false` in all generated configs |
+| Security default | `allow_raw_execution: true` in the configs the release workflow, `build.ps1` and `configure setup` write. `allow_unsigned_plugins` is never written; the code default `false` applies |
 
 ← Back to [README.md](README.md).

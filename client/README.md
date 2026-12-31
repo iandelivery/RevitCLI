@@ -33,7 +33,7 @@ fallback, and type-safe argument parsing.
 ## Build
 
 The project ships with `build.ps1`, a PowerShell script that compiles the Go
-binary, packages it as an Open Skill, and emits the companion `SKILL.md`.
+binary and packages it as an Open Skill beside the repo-maintained `SKILL.md`.
 
 ### Prerequisites
 
@@ -47,8 +47,8 @@ binary, packages it as an Open Skill, and emits the companion `SKILL.md`.
 ```
 
 This runs `go vet`, then `go build -o revit-cli.exe ./cmd/revit-cli`, and
-finally drops the executable into `skills\revit-cli\` together with a generated
-`SKILL.md`.
+finally drops the executable into `skills\revit-cli\` beside the
+repo-maintained `SKILL.md` (kept as is; the script never overwrites it).
 
 Output:
 
@@ -64,8 +64,8 @@ skills\revit-cli\
 .\build.ps1 -SkillName "revit-cli-bridge"
 ```
 
-Produces `skills\revit-cli-bridge\` with the binary and `SKILL.md` renamed
-accordingly. The default is `revit-cli`.
+Produces `skills\revit-cli-bridge\` with the binary; the skill file keeps the
+name `SKILL.md` in every skill directory. The default is `revit-cli`.
 
 ### Skip `go vet` (faster iteration)
 
@@ -93,9 +93,9 @@ revit-cli.exe ping
 3. Run commands:
 
 ```bash
-revit-cli.exe levels
-revit-cli.exe elements -c OST_Walls
-revit-cli.exe create_wall --start-x 0 --start-y 0 --end-x 5000 --end-y 0 -l 3001
+revit-cli.exe get_levels
+revit-cli.exe get_elements --category OST_Walls
+revit-cli.exe create_wall --start-x 0 --start-y 0 --end-x 5000 --end-y 0 --level_id 3001
 ```
 
 ## Units
@@ -150,11 +150,11 @@ If only one Revit instance is running, it is auto-selected. If multiple instance
 | `--expect-document <title or full path>` | — | Refuse the command with exit 4 unless the active document's title or full path matches (`document_info` reports both); the file name alone (`model.rvt`) is neither |
 | `--help`, `-h` | — | Show help (dynamic commands answer from their schema) |
 
-Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out and the command still runs, `4` command failed, rolled back or an unknown write, `5` waiting for a human, `6` not started (resend with a new request id), `7` host unresponsive. After a command exits 2, 3 or 4 the client prints one stderr line, `next_action: <do> | <command>`, naming the one next step; `revit-cli next` answers the same for a task or the host, and `decide` prints `next_action: read_back | revit-cli task -ti <task_id>` when the decision is already settled (exit 1). stdout carries a stream of JSON documents in order: one `{"event": "waiting", "task_id", "status": "waiting_for_user", "decision": {...}}` document per decision a person owes while the task is parked (the decision's id, kind, question, options and time to live), then the result; progress, `task_id`, the `waiting for a person: <n> s left of <ttl> s` countdown, errors, and a `has_more: true. Run again with --offset <n> …` notice on a cut page go to stderr.
+Exit codes: `0` success, `1` usage error, `2` bridge unreachable or auth rejected, `3` timed out and the command still runs, `4` command failed, rolled back, an unknown write, or a write refused while a person is owed (the `next_action:` line then says `wait_for_human` or `human_decides`), `5` waiting for a human (from `next`, `wait`, `decide`, `task answer` and `run resume`), `6` not started (resend with a new request id), `7` host unresponsive. After a command exits 2, 3 or 4 the client prints one stderr line, `next_action: <do> | <command>`, naming the one next step; `revit-cli next` answers the same for a task or the host, and `decide` prints `next_action: read_back | revit-cli task -ti <task_id>` when the decision is already settled (exit 1). stdout carries a stream of JSON documents in order: one `{"event": "waiting", "task_id", "status": "waiting_for_user", "decision": {...}}` document per decision a person owes while the task is parked (the decision's id, kind, question, options and time to live), then the result; progress, `task_id`, the `waiting for a person: <n> s left of <ttl> s` countdown, errors, and a `has_more: true. Run again with --offset <n> …` notice on a cut page go to stderr.
 
 A typed flag whose value does not convert to the parameter's declared type is a usage error too. `revit-cli create_view --type 3d --template_id abc` prints `Error: Parameter 'template_id' must be an integer.` with the usage line and exits 1 before the bridge is contacted — the same sentence and grammar the bridge's shared validation case file carries, checked element by element for array flags: one bad element refuses the whole array and names the index (nothing is dropped with a warning any more), and `minimum`/`maximum` bounds from the schema are checked the same way. A value that converts is sent as its canonical JSON type — a number for `3` and for `"3.0"`, a boolean for `1` — and an omitted flag keeps its schema default, normalized like any other value.
 
-Server-side config is read from `.config/cli_bridge_setting.json`. The client also reads instance registry files from the revit-cli data directory (see cascading strategy below) for auto-discovery.
+Server-side config is read from `.config/cli_bridge_setting.json`. The client also reads instance registry files from the revit-cli data directory (the discovery order is documented in [ARCHITECTURE.md](ARCHITECTURE.md)) for auto-discovery.
 
 ## Built-in Commands
 
@@ -167,12 +167,16 @@ Server-side config is read from `.config/cli_bridge_setting.json`. The client al
 | `health` | Health check |
 | `task [-ti <id> \| --request-id <id>] [--wait <seconds>]` | Query task status (list all if no ID). `--wait` (0 to 60) holds the request until the task's next outcome. After the body, one stderr line explains `late_outcome` or `still_waiting` |
 | `task answer <id> --button <b>` | Answer the dialog a task holds open (`ok`, `cancel`, `yes`, `no`, `close`, `commandlink1`…`4`, or a result code). 200 exits 0, 400 and 404 exit 1, 409 (no hold, or an answer already held) exits 5, 401 and 503 exit 2 |
+| `task skip <id>` | End a pending task before it starts (`POST /api/task/{id}/skip`). 200 exits 0 with the ended task, 404 exits 1, 409 (no longer pending) exits 4, 401 and 503 exit 2 |
 | `next [--task <id> \| --request-id <id>]` | Print `{exit_code, next_action: {do, run}, facts}` for the host, a task and the oldest pending decision, and exit with that code. Without a task it judges the host alone |
 | `decide <id> <choice> [--note <text>] [--grant once\|task] [--token]` | Answer a pending decision through `POST /api/decisions/{id}/decide`. `--token` sends `REVIT_CLI_DECISION_TOKEN` as the bearer instead of the API key. 200 exits 0; 400 and 404 exit 1; a settled decision (409 with `error_code` `decision_conflict`, `decision_expired` or `decision_cancelled`) also exits 1 and prints `next_action: read_back \| revit-cli task -ti <task_id>`; 401 and 503 exit 2; 403 (a rule without a grant) and any other 409 exit 5 |
 | `wait --human [--wait <seconds>]` | Long-poll `GET /api/decisions` until the first pending decision (exit 5, decision printed) or `--wait` seconds pass (exit 0, `still_waiting: true`). Default 300. Without `--human`: usage error |
 | `run <journal\|resume\|continue> <run_id>` | `journal` prints the run journal; `resume` is read-only and names the next step with the table's exit code (2 when the bridge cannot be asked; finished steps skipped, a timeout that never started resent with a new request id, other refusals planned as `fix_input`, unknown writes read back, steps from an earlier bridge instance lost); `continue` resends from there with the recorded parameters, units and request fields, `expected_document` set to the recorded document, and stops at the first step that needs the agent |
 | `failures [--since <rfc3339>] [--command <name>] [-c <name>] [--outcome <value>] [--limit <n>] [-l <n>] [--json] [-j]` | List journaled command failures, newest first. A record exists for each command that warned, resolved a failure, rolled back, threw, answered with an error, or was refused before it ran (`outcome` `refused`). `--since` takes an RFC 3339 timestamp with a UTC offset, `--limit` is 1 to 500, `--json` prints the envelope |
 | `commands [--refresh]` | List all commands (with local cache) |
+| `catalog [--json]` | List all commands as a compact index (`GET /api/catalog`) |
+| `raw-mode [--enable \| --disable]` | Query or toggle raw execution mode |
+| `read-only [--enable \| --disable]` | Query or toggle the bridge's read-only lock |
 | `schema <name>` | Show command parameter details |
 | `raw -j <json>` | Send raw JSON command |
 | `execute_raw --code <code> \| --file <path> \| --stdin` | Execute C# code on the bridge; `--stdin` reads a piped script |
@@ -192,7 +196,7 @@ Server-side config is read from `.config/cli_bridge_setting.json`. The client al
 
 | Sub-command | Description |
 |-------------|-------------|
-| `skill install --list` | List candidate agent directories (Claude Code, Cursor, Codex, Trae, Trae CN, CodeBuddy, WorkBuddy, Kimi) |
+| `skill install --list` | List candidate agent directories (ids: `claude`, `cursor`, `codex`, `trae`, `trae-cn`, `codebuddy`, `workbuddy`, `kimi-work`, `kimi-code`) |
 | `skill install --agent <ids>` | Install non-interactively into the named agents (comma-separated) |
 | `skill install --target <dir>` / `--project` / `--all` / `--force` | Custom skills root / project-level (cwd) dirs / every detected dir / overwrite |
 | `skill show` | Report the local SKILL.md source and install status |

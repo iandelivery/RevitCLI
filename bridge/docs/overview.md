@@ -42,7 +42,7 @@ immediately; poll `GET /api/task/{task_id}` for `running` → `completed`/`faile
 | L2 Bridge | Async-to-sync coordination | `TaskRegistry`, `TaskStateMachine`, `TaskInfo` |
 | L3 Execution | Revit main thread | `CliCommandHandler` |
 | L4 Routing | Command dispatch + name resolution | `CommandRouter`, `CommandNameResolver` |
-| L5 Handler | Per-command logic | 52 handlers in 10 category folders |
+| L5 Handler | Per-command logic | 112 handlers in 16 category folders |
 | L6 Binding | Typed parameter binding | `ParameterBinder`, `ParamAttribute`, `BridgeCommandBase.TryBind<T>` |
 | L7 Safety | Transaction failure handling | `CliFailurePreprocessor`, `DryRunTransaction` |
 | L8 Utility | Logging, config, state | `CliLogger`, `CliBridgeConfigLoader`, `CliBridgeStateManager` |
@@ -54,6 +54,9 @@ revit-cli-opensource/
 ├── bridge/
 │   ├── RevitCliBridge.Abstractions/      # Plugin SDK — netstandard2.0, no Revit dep
 │   │   ├── IBridgeCommand.cs             # Plugin interface
+│   │   ├── IReadOnlyCommand.cs           # Marker: a handler that never writes
+│   │   ├── IDestructiveCommand.cs        # Marker: a handler that needs a person's decision
+│   │   ├── BridgeRegistration.cs         # Register commands from another add-in
 │   │   ├── QueuedCommand.cs              # TaskId + Command + Parameters + DryRun
 │   │   ├── CommandResponse.cs            # Success/Error factory + ToJson()
 │   │   ├── CommandSchema.cs              # Schema DTOs for discovery
@@ -61,15 +64,16 @@ revit-cli-opensource/
 │   │   ├── ParamAttribute.cs             # [Param] attribute + exceptions
 │   │   └── ParameterBinder.cs            # Reflective POCO binder
 │   │
-│   ├── RevitCliBridge/                   # Main project — multi-target R19–R22
+│   ├── RevitCliBridge/                   # Main project — configurations R19 to R24
 │   │   ├── BridgeApp.cs                  # IExternalApplication entry
 │   │   └── CliBridge/                    # One namespace per module directory
 │   │       ├── Models/                   # RevitCommandInput, CliBridgeConfig
-│   │       ├── Handlers/                 # 52 handlers in 10 category subfolders
-│   │       │   ├── BridgeCommandBase.cs  # Abstract base + TryBind<T>
-│   │       │   ├── DocumentCommandBase.cs
+│   │       ├── Handlers/                 # 112 handlers in 16 category subfolders
+│   │       │   ├── BridgeCommandBase.cs  # BridgeCommandBase + DocumentCommandBase, TryBind<T>
 │   │       │   ├── CliFailurePreprocessor.cs
-│   │       │   └── DryRunTransaction.cs
+│   │       │   ├── DryRunTransaction.cs
+│   │       │   ├── ElementIdCompat.cs
+│   │       │   └── HandlerUtilities.cs
 │   │       ├── Units/                    # UnitContracts, UnitsJson, UnitsContext
 │   │       ├── HandlerSupport/           # Pure helpers the handlers share
 │   │       ├── Tasks/                    # TaskRegistry, TaskStateMachine, TaskInfo, CliCommandHandler, closing guard
@@ -79,22 +83,29 @@ revit-cli-opensource/
 │   │       ├── Host/                     # Host state, window probe, dialog screenshot
 │   │       ├── Dialogs/                  # Dialog ladder, button table, rules, the hold
 │   │       ├── Decisions/                # Decision record, registry, journal, gate, window, wait, notify
+│   │       ├── Operations/               # OperationLedger, OperationLine, WriteReceipt — task transition ledger (declares namespace RevitCliBridge, so it is root)
 │   │       ├── CommandRouter.cs          # Routing (delegates to CommandNameResolver)
+│   │       ├── ResponseFinalizer.cs      # IResponseFieldKinds, IDocumentRequirement, the one exit of CommandRouter.Execute
+│   │       ├── WriteReceiptCapture.cs    # Per-thread capture of the writes one command made, for its receipt
+│   │       ├── WarningCapture.cs         # Per-thread capture of the warnings and errors one command's transaction dealt with
+│   │       ├── FailureJournal.cs         # Append-only JSON Lines journal of command failures
+│   │       ├── JournalFile.cs            # Day-file append, read and purge rule shared by the three journals
 │   │       └── CliLogger.cs              # Structured file logger
 │   │
-│   ├── RevitCliBridge.Tests/             # xUnit, net48 — no Revit dependency
-│   │   ├── CommandNameResolverTests.cs   # 13 tests
-│   │   ├── TaskStateMachineTests.cs      # 15 tests
-│   │   ├── ParameterBinderTests.cs       # 17 tests
-│   │   ├── CommandResponseTests.cs       # 4 tests
-│   │   ├── PortAllocatorTests.cs         # 3 tests
-│   │   └── CliBridgeConfigAuthTests.cs   # 9 tests
+│   ├── RevitCliBridge.Tests/             # xUnit, net48 — no Revit dependency; 86 test files, 1411 tests
+│   │   ├── CommandNameResolverTests.cs   # 36 tests
+│   │   ├── TaskStateMachineTests.cs      # 51 tests
+│   │   ├── ParameterBinderTests.cs       # 35 tests
+│   │   ├── CommandResponseTests.cs       # 42 tests
+│   │   ├── PortAllocatorTests.cs         # 13 tests
+│   │   └── CliBridgeConfigAuthTests.cs   # 20 tests (the other 80 files are not listed)
 │   ├── RevitCliBridge.ArchTests/         # Module boundary rules over the compiled DLL
 │   └── docs/                             # This documentation
 │
-└── client/                               # Go CLI client
+└── client/                               # Go CLI client (module revit-cli)
     ├── cmd/revit-cli/main.go
-    └── internal/                         # abstractions, client, config, instance, models
+    └── internal/                         # abstractions, config, instance, models
+        └── client/                       # discovery, builtin, auth, fingerprint, nextaction, runjournal
 ```
 
 ### Module boundaries
@@ -102,14 +113,18 @@ revit-cli-opensource/
 `CliBridge/` is split into modules, one namespace per directory. The
 dependencies between them are enforced by `RevitCliBridge.ArchTests` (see
 [testing.md](testing.md#architecture-tests)). "root" is the
-`RevitCliBridge` namespace (`CommandRouter`, `CliLogger` and the add-in
-entry files).
+`RevitCliBridge` namespace (`CommandRouter`, `CliLogger`, the add-in
+entry files, and the `Operations/` directory: `OperationLedger`,
+`OperationLine` and `WriteReceipt` declare `namespace RevitCliBridge`, so
+the operations ledger is part of root and has no row of its own:
+`AssemblyReferences.ModuleOf` maps only the listed namespaces, and these
+three files declare `RevitCliBridge` itself).
 
 | Module | May reference |
 |---|---|
 | `Units` | `Abstractions`, `Models` |
 | `HandlerSupport` | `Abstractions`, `Models` |
-| `Tasks` | `Abstractions`, `Models`, root, `HandlerSupport` |
+| `Tasks` | `Abstractions`, `Models`, root, `HandlerSupport`, `Dialogs`, `Decisions` |
 | `Transport` | `Abstractions`, `Models`, root, `HandlerSupport`, `Tasks`, `Discovery`, `Host`, `Dialogs`, `Decisions` |
 | `Discovery` | `Abstractions`, `Models`, root, `Handlers` (schema metadata) |
 | `Hosting` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks`, `Transport`, `Discovery`, `Host`, `Dialogs`, `Decisions` |
@@ -119,10 +134,13 @@ entry files).
 | `Handlers` | `Abstractions`, `Models`, root, `HandlerSupport`, `Units`, `Tasks` |
 | root | `Abstractions`, `Models`, `Units`, `Tasks`, `Discovery`, `Hosting`, `Host`, `Dialogs`, `Decisions` |
 
-Three dependencies point the other way and are pinned to the type that
-carries them: `UnitsContext` reads a handler's response field kinds,
+Two dependencies point the other way and are pinned to the type that
+carries them (`KnownBackEdges` in `ModuleBoundaryTests`):
 `CliCommandHandler` hands the UI application to `Hosting`, and
-`CliHttpServer` reports to the bridge state and metrics.
+`CliHttpServer` reports to the bridge state and metrics. A handler's
+response field kinds do not need an edge: `BridgeCommandBase` implements
+`IResponseFieldKinds`, declared in root (`ResponseFinalizer.cs`) and read
+by `CommandRouter.Execute`, so `Units` never references `Handlers`.
 
 `Models` is the data layer shared by the transport side and the handlers, so
 every type in it must be referenced from a module other than `Handlers`: a type

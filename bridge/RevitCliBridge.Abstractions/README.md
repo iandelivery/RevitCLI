@@ -13,7 +13,7 @@ Plugin SDK for [RevitCliBridge](https://github.com/iandelivery/RevitCLI) — imp
 | `CommandDef` / `CommandSchema` | Models of the `GET /api/commands` schema response. |
 | `IViewPolicyCommand` | Optional capability: declares the `ViewPolicy` a command's view parameter is gated by. The bridge publishes it as `eligible_view_types` in the schema. |
 | `IDocumentEstablishingCommand` | Optional capability: declares that a command establishes which document is active, such as opening one. While `require_expected_document` is on, commands carrying neither it nor `IReadOnlyCommand` must name the active document in `expected_document`. |
-| `ViewPolicy` / `ViewEligibility` | Revit-free view guard. `ViewEligibility.Evaluate(policy, ViewFacts)` is the check; `EligibleViewTypes` derives the schema list from it. |
+| `ViewPolicy` / `ViewEligibility` | Revit-free view guard. `ViewEligibility.Evaluate(policy, ViewFacts)` is the check; `EligibleViewTypes` filters the view type names through its static `AdmittedViewTypes` table (the measured lists) and never calls `Evaluate`. |
 | `ParamAttribute` + `ParameterBinder` | Typed binding from the raw parameters dictionary to a POCO (`Bind<T>`); throws `MissingParameterException` / `ParameterTypeException`. |
 | `PagedResult<T>` + `PagedResultBuilder` | Paging helper: `limit`/`offset` schema, parsing and range checks, page slicing, the byte budget, and the snake_case response envelope (`count`, `total_count`, `offset`, `limit`, `has_more`). |
 | `CommandNameResolver` | Command-name resolution: `@version` splitting, domain paths, underscore reversal. |
@@ -28,13 +28,13 @@ Target framework: **netstandard2.0** — no Revit API reference required, compat
 The package uses plain semantic versioning. It is **Revit-version independent** — the same package works with every supported Revit version (2019–2024):
 
 ```
-dotnet add package RevitCliBridge.Abstractions --version 3.0.0
+dotnet add package RevitCliBridge.Abstractions --version 3.2.0
 ```
 
 To always stay on the latest patch in a minor line:
 
 ```xml
-<PackageReference Include="RevitCliBridge.Abstractions" Version="1.17.*"/>
+<PackageReference Include="RevitCliBridge.Abstractions" Version="3.2.0"/>
 ```
 
 ## Quick start: expose a plugin command
@@ -42,7 +42,7 @@ To always stay on the latest patch in a minor line:
 Create a class library targeting **net48** (you will cast to Revit API types). Reference this package plus your Revit version's API package:
 
 ```xml
-<PackageReference Include="RevitCliBridge.Abstractions" Version="1.17.*" />
+<PackageReference Include="RevitCliBridge.Abstractions" Version="3.2.0" />
 <PackageReference Include="Revit_API_x64" Version="2022.*" />
 ```
 
@@ -209,7 +209,7 @@ Revit main thread and the command appears to hang until a human intervenes.
 ## Deployment via plugin DLL discovery
 
 1. Build the class library.
-2. Sign the DLL with **Authenticode** (default requirement — unsigned DLLs are rejected).
+2. Sign the DLL with **Authenticode** (default requirement — a DLL without a signature is rejected. The loader only checks that a certificate is present, through `X509Certificate.CreateFromSignedFile`, and reads its subject; it does not validate the chain).
 3. Copy it to the `CliBridgePlugins` folder next to the bridge add-in:
 
 ```
@@ -243,7 +243,7 @@ public class MyCompanyApp : IExternalApplication
 }
 ```
 
-`BridgeRegistration.Register(IBridgeCommand)` registers the command under its versioned key (`mycompany_do_thing@v1`), the bare name (default version), and all aliases — the same keys the bridge's built-in discovery would create. An explicit-key overload (`Register("name@v2", cmd)`) is available for advanced cases.
+`BridgeRegistration.Register(IBridgeCommand)` registers the command under its versioned key (`mycompany_do_thing@v1`), the bare name (default version), and all aliases — the same keys the bridge's built-in discovery would create. DLL discovery registers fewer: a DLL in `CliBridgePlugins` gets its versioned key and bare name only, never its aliases, so a plugin that wants its aliases routed must register them this way. An explicit-key overload (`Register("name@v2", cmd)`) is available for advanced cases.
 
 Under the hood the facade locates the already-loaded bridge assembly in the Revit process and forwards to the bridge's command registry via reflection. You therefore never reference (or ship a copy of) `RevitCliBridge.dll`, which keeps type identity intact.
 
@@ -264,7 +264,7 @@ Setup notes:
 The bridge folder already provides both, and the runtime loader falls back to the bridge's copies for any assembly your plugin didn't load. If your plugin's output folder contains its own (possibly older) `RevitCliBridge.Abstractions.dll`, .NET loads that exact copy instead, your `IBridgeCommand` type splits from the bridge's, and registration breaks **silently** — DLL discovery just skips your command with no error. Exclude both from your build output:
 
 ```xml
-<PackageReference Include="RevitCliBridge.Abstractions" Version="1.17.*" ExcludeAssets="runtime" />
+<PackageReference Include="RevitCliBridge.Abstractions" Version="3.2.0" ExcludeAssets="runtime" />
 <PackageReference Include="Newtonsoft.Json" ExcludeAssets="runtime" />
 ```
 
@@ -292,7 +292,7 @@ This assembly is strong-name signed. The bridge registers an `AssemblyResolve` f
 
 This package uses plain semantic versioning, not the Nice3point `{RevitYear}.{Major}.{Minor}` scheme. Because the assembly is netstandard2.0 with no Revit API reference, the binary is identical across every supported Revit version — a single version line is honest about that, and one package serves all Revit versions (the bridge itself, which _does_ bind Revit API types, keeps the Nice3point-style version).
 
-`AssemblyVersion`, `FileVersion` and the package `Version` all track the package version (currently `3.0.0`).
+`AssemblyVersion`, `FileVersion` and the package `Version` all track the package version (currently `3.2.0`).
 
 ## License
 

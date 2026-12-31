@@ -41,6 +41,7 @@ Supported integrations include:
 - Cursor
 - OpenAI Codex
 - Trae
+- Trae CN
 - CodeBuddy
 - WorkBuddy
 - Kimi
@@ -123,49 +124,14 @@ Built-in capabilities help make automated operations more predictable:
 
 ### Unattended Agents
 
-An agent loop can run for hours with nobody at the screen. The bridge
-publishes what it sees and the client turns it into one action:
+Keep AI agents running safely, even when nobody is at the Revit workstation. Revit CLI reports what the host is doing, handles dialogs, asks for approval when needed, and gives the agent a clear next step.
 
-- **Host state:** `GET /api/host`, a keyed `GET /api/health` and every SSE
-  heartbeat carry `ui_state` (`idle`, `running`, `waiting_for_user`,
-  `unresponsive`), the active task, the queue depth, the dialog and the
-  time since the UI thread last answered; a hang past
-  `hang_threshold_seconds` reads `unresponsive`, which is advisory and
-  never ends a task. A screenshot of the dialog is served at
-  `/api/host/dialog.png`.
-- **The dialog ladder:** a deny list, user rules in
-  `dialog_rules.json` under the revit-cli data directory, answers
-  declared in the request (`dialog_answers`) and a hold
-  (`dialog_wait_seconds`) that raises a decision a person answers with
-  `revit-cli decide` or `revit-cli task answer <id> --button <b>`; a
-  dialog nobody answers in time goes native.
-- **Human decisions:** a dialog no rule covers, a destructive operation,
-  an unknown outcome or a change to review becomes one record with a
-  TTL, allowed choices and an optional grant (`once` or `task`). The
-  single-use token travels in `REVIT_CLI_DECISION_TOKEN`, never in an
-  argument; `revit-cli wait --human` blocks until the first pending
-  decision and `revit-cli decide <id> <choice>` answers it. A refusal is
-  a choice like any other.
-- **Task truth:** every task carries an `outcome` (`applied`,
-  `rolled_back`, `not_started`, `unknown`), every transition is written
-  to an append-only operation ledger before it is reported, a task open
-  at a restart reads `lost`, a pending task behind a long one is ended
-  with `revit-cli task skip <id>`, and a write's `receipt` names the
-  elements it created, deleted and modified.
-- **One next action:** `revit-cli next` maps what the bridge reports to
-  `next_action {do, run}` and exits with it, and every dynamic command's
-  non-zero exit prints one `next_action:` line. Exit codes: 0 success,
-  1 usage, 2 unreachable or auth refused, 3 timed out and still running,
-  4 failed, rolled back or an unknown outcome, 5 waiting for a human,
-  6 not started (resend with a new request id), 7 host unresponsive.
-- **Run journal:** `--run <id>` appends a line when a step is sent and
-  one when the bridge answers it, under the revit-cli data directory,
-  so a client killed mid-step leaves the request id;
-  `revit-cli run resume <id>` is read-only and
-  names the next step, `revit-cli run continue <id>` executes it with
-  `expected_document`, and `--fingerprint <key>` derives the request id
-  from the key, the command and its parameters so a retry replays
-  instead of running twice.
+- **Live host status:** `GET /api/host`, keyed `GET /api/health` responses, and every SSE heartbeat report `ui_state` (`idle`, `running`, `waiting_for_user`, or `unresponsive`), the active task, queue depth, current dialog, and time since the UI thread last responded. If that time exceeds `hang_threshold_seconds`, the host is marked `unresponsive`. This is advisory and does not stop a task. Capture the current dialog at `/api/host/dialog.png`.
+- **Automatic dialog handling:** Dialogs are handled in order: deny list, user rules in `dialog_rules.json` (in the revit-cli data directory), answers supplied through `dialog_answers`, then a human decision after `dialog_wait_seconds`. A person can respond with `revit-cli decide` or `revit-cli task answer <id> --button <b>`. If nobody responds in time, the dialog falls back to Revit's native handling.
+- **Human approval when it matters:** Dialogs without a matching rule, destructive operations, unknown outcomes, and changes that need review become pending decisions with a TTL and allowed choices. Decisions can optionally grant permission `once` or for the whole `task`. The single-use token is passed through `REVIT_CLI_DECISION_TOKEN`, never as a command-line argument. Use `revit-cli wait --human` to wait for the first pending decision, then `revit-cli decide <id> <choice>` to answer. Refusing is a valid choice.
+- **Reliable task outcomes:** Every task reports an `outcome`: `applied`, `rolled_back`, `not_started`, or `unknown`. Each transition is written to an append-only operation ledger before it is reported. A task still open when the host restarts is marked `lost`. A queued task blocked behind a long-running task can be ended with `POST /api/task/{id}/skip`; `revit-cli next` recommends skipping when that is the right fix. Write receipts list the elements created, deleted, and modified.
+- **One clear next step:** `revit-cli next` turns bridge state into `next_action {do, run}` and exits with that action. Dynamic commands that exit with code 2, 3, or 4 also print a `next_action:` line. Exit codes: `0` success; `1` usage error; `2` unreachable or authentication refused; `3` timed out but still running; `4` failed, rolled back, unknown outcome, or write refused while human input is owed; `5` waiting for a human (from `next`, `wait`, `decide`, `task answer`, or `run resume`); `6` not started (resend with a new request ID); `7` host unresponsive.
+- **Recoverable agent runs:** Use `--run <id>` to record when each step is sent and when the bridge responds. The journal is stored in the revit-cli data directory, so a client interrupted mid-step leaves its request ID behind. `revit-cli run resume <id>` is read-only and identifies the next step; `revit-cli run continue <id>` executes it with `expected_document`. Use `--fingerprint <key>` to derive a request ID from the key, command, and parameters, so retries replay the existing request instead of executing it twice.
 
 ###  Extensible Plugin System
 
@@ -317,7 +283,7 @@ revit-cli.exe --revit 2022 ping
 
 ```
 # Find all walls
-revit-cli.exe elements -c OST_Walls
+revit-cli.exe get_elements --category OST_Walls
 
 # Inspect project units
 revit-cli.exe get_units
@@ -332,7 +298,7 @@ revit-cli.exe create_wall `
   --start-y 0 `
   --end-x 5000 `
   --end-y 0 `
-  -l 3001
+  --level_id 3001
 ```
 
 ### Automate MEP systems
@@ -346,7 +312,7 @@ revit-cli.exe create_cable_tray `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001
+  --level_id 3001
 ```
 
 ```
@@ -358,7 +324,7 @@ revit-cli.exe create_pipe `
   --end-x 5000 `
   --end-y 0 `
   --end-z 3000 `
-  -l 3001 `
+  --level_id 3001 `
   --system-type-id 12345
 ```
 
@@ -425,7 +391,7 @@ Install into the current repository instead of the user profile:
 .\revit-cli.exe skill install --agent claude --project
 ```
 
-The command copies `SKILL.md` and the client binary into the agent's skill directory, the same way for every supported agent. Run it again after upgrading Revit CLI to refresh the installed copy.
+The command stages the client binary once under `%LOCALAPPDATA%\revit-cli\bin\` and installs `SKILL.md` into each agent's skill directory with its path pointing at that binary. Re-running it on an installed agent changes nothing; run `skill update` after upgrading Revit CLI to refresh every installed copy.
 
 ### Manage the agent skill
 
@@ -558,10 +524,9 @@ Run the unified build script:
 
 The build script:
 
-1. Builds the Revit bridge for supported Revit versions.
+1. Builds the Revit bridge for Revit 2019 to 2024 (`-RevitVersions` selects a subset).
 2. Compiles the Go CLI client.
-3. Generates API documentation.
-4. Packages release-ready distributions and NuGet SDK artifacts.
+3. Packages release-ready distributions and NuGet SDK artifacts.
     
 Build output is generated in the `dist/` directory.
 

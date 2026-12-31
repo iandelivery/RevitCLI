@@ -6,7 +6,7 @@
 ## Project
 
 `RevitCliBridge.Tests/` — net48 xUnit project. References only
-`RevitCliBridge.Abstractions.csproj` and links pure-logic sources via
+`RevitCliBridge.Abstractions.csproj` and links 64 pure-logic sources via
 `<Compile Include="..\RevitCliBridge\CliBridge\Tasks\TaskStateMachine.cs" />`.
 
 The linked-sources pattern lets tests exercise production code that lives in the
@@ -15,7 +15,7 @@ If a linked file starts depending on the Revit API, remove it from the
 `<ItemGroup>` in `RevitCliBridge.Tests.csproj` and refactor the pure logic into
 `RevitCliBridge.Abstractions` instead.
 
-**1409 tests** in `RevitCliBridge.Tests` and **45** in `RevitCliBridge.ArchTests`.
+**1411 tests** in `RevitCliBridge.Tests` and **45** in `RevitCliBridge.ArchTests`.
 All tests are deterministic, independent, and free of network or
 Revit-process dependencies, so they run identically locally and in CI/CD.
 The suite tables below list part of the unit suites; the totals come from the
@@ -73,7 +73,7 @@ summary line of each `dotnet test` run under [Running](#running).
 
 | Suite | File | Tests | Covers |
 |-------|------|:-----:|--------|
-| StaticStateTestCollection | `StaticStateTestCollection.cs` | — | xUnit `ICollectionFixture` that serializes tests touching static state (e.g., `CliLogger`'s static log file path). Prevents parallel-execution races without disabling parallelism for the whole suite. |
+| StaticStateTestCollection | `StaticStateTestCollection.cs` | — | The `[CollectionDefinition("StaticStateSerial", DisableParallelization = true)]` that serializes the test classes marked `[Collection("StaticStateSerial")]`, the ones touching static state (e.g., `CliLogger`'s static log file path). It declares no fixture and shares no state; it prevents parallel-execution races without disabling parallelism for the whole suite. |
 | PortBindingGuard | `PortBindingGuardTests.cs` | 1 | Source guard for the test project: no test constructs a `TcpListener` on a port other than 0 or calls `Bind`, so a live bridge or a shared runner holding a port cannot fail the suite. A test that needs a real listener binds port 0 and reads the assigned port. |
 
 ### Architecture tests
@@ -82,17 +82,23 @@ summary line of each `dotnet test` run under [Running](#running).
 `RevitCliBridge.dll` as metadata. The assembly is never loaded, so the
 Revit-typed types never enter the test host and the suite runs in CI without
 Revit. The project builds the bridge in `Debug R19` after itself and copies the
-DLL next to the tests. It holds no project or assembly reference.
+DLL next to the tests. It holds no project or assembly reference; its one
+link to the bridge is `CliBridge\HandlerSupport\ParameterEnums.cs`, compiled
+in as source so `EnumDefaultArmTests` can name the declared values.
 
-`ModuleBoundaryTests` holds two rules:
+`ModuleBoundaryTests` holds five facts, two of them rules:
 
 - Every module references only the directions listed in
   [overview.md](overview.md#module-boundaries). The handlers never reference
-  the HTTP adapter, and the three known back-edges are pinned to the type that
+  the HTTP adapter, and the two known back-edges (`CliCommandHandler` →
+  Hosting and `CliHttpServer` → Hosting) are pinned to the type that
   carries them.
 - Every `Models` type is referenced from a module other than the handlers, so
   handler-local and unreferenced types cannot accumulate in the shared data
   layer. The failure names the type and the modules that reference it.
+- Every constrained module still has a type in the assembly and every
+  `RevitCliBridge` namespace belongs to one of them, so a module that
+  empties out or a new namespace fails before review.
 
 `DryRunCommitTests` holds the third rule: a handler that calls the
 parameterless `DryRunTransaction.Commit()` does not read the model afterwards.
@@ -159,6 +165,65 @@ with Mono.Cecil. It also fails on a key a handler computes at run time and
 on a `Parameters` getter it cannot read. A second test keeps the sweep
 honest with a floor on the handlers and read sites it must find.
 
+`DeclaredParameterImpliesReadTests` holds the inverse of the parameter-read
+rule, on the same sweep: a handler declares no key it never reads, because
+a declared-but-unread flag is one the schema promises every agent and the
+bridge then ignores (#246). `UnreadByDesign` lists the exceptions with a
+reason, and holds none today; a listed key that is read again fails the
+test until its entry is removed. Two more tests keep a floor on what the
+sweep sees (112 handlers and 446 declared keys when the rule was written)
+and pin the wording of the failure.
+
+`ResponseFinalizerCallSiteTests` holds the single-exit rule:
+`ResponseFinalizer.Run` is called from `CommandRouter.Execute` and nowhere
+else, nested compiler-generated methods included, because the unit field
+rewrites are conversions that must run exactly once.
+
+`ValidationOrderTests` holds the pre-flight order rule, read from
+`CommandRouter.PreflightAndRun`: `ParamValidator.Validate` runs before the
+destructive gate is consulted and before any handler's `Handle`, so an
+invalid destructive request never reaches a person, and the phases never
+call `ResponseFinalizer.Run` themselves, so every refusal reaches the
+single exit of `Execute` with its units echo and journal record.
+
+`SseDeadlineOwnershipTests` holds the SSE deadline rule:
+`SseExecuteHandler.HandleAsync` and every method nested under it arm the
+task's own watcher (`TaskInfo.ArmDeadline`) and wait on the task's `Tcs`,
+and never call `SetTimeout` on the registry or the state machine, so a
+client that disconnects cannot write a running task as timed out.
+
+`EnumDefaultArmTests` holds the default-arm rule: each of the six methods
+that maps a declared string parameter to a Revit enum (`ParseDpi`,
+`ParseFileType`, `ParseMode`, `MapHorizontalAlignment`,
+`MapVerticalAlignment`, `MatchesParameter`) names every value of its
+`ParameterEnums` list and ends in a `throw` of `ParameterReader.NotOneOf`,
+never a silent default.
+
+`GeometryCreateBoundaryTests` holds the #356 geometry boundary:
+`BridgeCommandBase.Handle` carries a catch for Revit's
+`ArgumentsInconsistentException`, and every handler call to a geometry
+factory (`Line.CreateBound`, `Arc.Create`, the `Plane.Create…` set) sits
+inside a try with a catch or a filter, so the router never wraps the
+exception with a stack in `error_details`.
+
+`DialogGateGuardTests` holds the `DialogBoxShowing` promise:
+`DialogGate.Handle` keeps its whole body inside a catch-all that logs
+`dialog_gate_failed`, with `DialogLadder.Resolve` inside it, resets its
+nesting depth in a `finally`, and never rethrows;
+`CliBridgeStateManager.CurrentRules` has the same shape around the rules
+file and answers `DialogRules.Empty` on a failure.
+
+`DecisionGateGuardTests` holds the #401 window rule: inside
+`DecisionHost.AuthorizeDestructive`, `DecisionWindow.ForceClose` is called
+after `DecisionGate.Authorize` settles, so a decision answered from a
+tunnel or the CLI never leaves its window on screen while the handler runs.
+
+`ExportElementSnapshotIsolationTests` holds the isolation rules of
+`ExportElementSnapshotHandler`: the response carries
+`isolation_transactions` as an int, and the bulk hide set is filtered
+through `Element.CanBeHidden` before the first `View.HideElements`, so one
+element Revit refuses to hide does not cost the per-element fallback.
+
 `bridge/models/DecisionRegistry.tla` models the decision registry's fold
 and its journal append as two actions, so the appends can land in an
 order different from the folds. TLC on a two-record, one-task model
@@ -218,8 +283,8 @@ name says exactly what contract was violated.
   the test sources. A test that needs a real listener binds port 0 and reads
   the port the OS assigned. No test calls out to a real HTTP server.
 - **No parallel races on static state**: tests touching static fields
-  (`CliLogger`'s path) are decorated with `[Collection(StaticState)]` so xUnit
-  runs them sequentially.
+  (`CliLogger`'s path) are decorated with `[Collection("StaticStateSerial")]`
+  so xUnit runs them sequentially.
 
 ### Independence
 
@@ -235,8 +300,10 @@ Tests minimize setup cost:
 - No `IClassFixture` for per-class state — each `[Fact]` is self-contained.
 - `using` blocks (not `IDisposable` fixtures) manage temp files, so teardown
   cost scales with the test, not the suite.
-- The only collection-level fixture is `StaticStateTestCollection`, used solely
-  to serialize static-state tests, not to share mutable state.
+- The only collection definitions are `StaticStateSerial` (in
+  `StaticStateTestCollection.cs`) and `JournalReaderPerfSerial` (in
+  `JournalReaderPerfTests.cs`), used solely to serialize the classes they
+  name, not to share mutable state.
 
 ## Running
 
@@ -271,10 +338,11 @@ The suite is CI-safe by construction:
   the unit tests with `--no-build`, against the bridge the solution build
   produced.
 - **Deterministic** — no `DateTime.Now` assertions, no `Thread.Sleep` racing.
-- **Fast** — 1402 unit tests and 45 architecture tests; runs on every PR
+- **Fast** — 1411 unit tests and 45 architecture tests; runs on every PR
   without gating.
 - **Independent** — tests can run in any order and in parallel (except the
-  `[Collection(StaticState)]` group, which xUnit serializes automatically).
+  `[Collection("StaticStateSerial")]` and `[Collection("JournalReaderPerfSerial")]`
+  groups, which xUnit serializes automatically).
 
 Recommended CI invocation:
 
@@ -299,7 +367,7 @@ dotnet test bridge/RevitCliBridge.Tests/RevitCliBridge.Tests.csproj \
    place a contract lives. A failing test's name says what was violated, and
    the repository allows no code comments except API comments.
 6. **If the test touches static state**, decorate it with
-   `[Collection(StaticState)]` and document why.
+   `[Collection("StaticStateSerial")]` and document why.
 
 ## Scalability tests
 
