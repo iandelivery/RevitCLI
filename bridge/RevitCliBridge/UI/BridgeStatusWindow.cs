@@ -402,6 +402,16 @@ namespace RevitCliBridge
                 {
                     var combo = new ComboBox { MinHeight = 26, HorizontalContentAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, ItemsSource = definition.Options };
                     combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string choice && row.Shown.Length > 0 && choice != row.Shown) Save(row, choice); };
+                    combo.KeyDown += (_, e) =>
+                    {
+                        if (e.Key == Key.Enter || e.Key == Key.Space) { e.Handled = true; combo.IsDropDownOpen = !combo.IsDropDownOpen; }
+                        else if (e.Key == Key.Escape && combo.IsDropDownOpen) { e.Handled = true; combo.IsDropDownOpen = false; }
+                    };
+                    combo.PreviewMouseLeftButtonDown += (_, e) =>
+                    {
+                        if (!combo.IsKeyboardFocusWithin) combo.Focus();
+                        if (!combo.IsDropDownOpen) { e.Handled = true; combo.IsDropDownOpen = true; }
+                    };
                     control = combo;
                 }
                 else
