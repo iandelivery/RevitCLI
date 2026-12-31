@@ -86,9 +86,10 @@ namespace RevitCliBridge.Models
         /// <summary>
         /// Keys the window does not show. <c>enabled</c> is the ribbon
         /// toggle's job, <c>api_key</c> is a secret the bridge generates,
-        /// <c>schema_version</c> is a format marker.
+        /// <c>schema_version</c> is a format marker and
+        /// <c>notify_command</c> is edited in the file.
         /// </summary>
-        public static readonly IReadOnlyList<string> Hidden = new[] { "enabled", "api_key", "schema_version" };
+        public static readonly IReadOnlyList<string> Hidden = new[] { "enabled", "api_key", "schema_version", "notify_command" };
 
         /// <summary>The <c>read_only</c> row: the session read-only lock.</summary>
         public static readonly SettingDefinition ReadOnly = new SettingDefinition(CliBridgeConfigLoader.ReadOnlyKey, "category.safety", SettingKind.Bool, SettingScope.Live, SettingLevel.Instance, "false",
@@ -136,8 +137,6 @@ namespace RevitCliBridge.Models
             new SettingDefinition("require_expected_document", "category.safety", SettingKind.Bool, SettingScope.Live, SettingLevel.Instance, "false",
                 c => c.RequireExpectedDocument.ToString().ToLowerInvariant(), (c, v) => c.RequireExpectedDocument = bool.Parse(v)),
             AllowRawExecution,
-            new SettingDefinition("notify_command", "category.safety", SettingKind.Text, SettingScope.Live, SettingLevel.Instance, CliBridgeConfig.DefaultNotifyCommand,
-                c => c.NotifyCommand ?? string.Empty, (c, v) => c.NotifyCommand = v.Length == 0 ? null : v),
             new SettingDefinition("port", "category.connection", SettingKind.Int, SettingScope.BridgeRestart, SettingLevel.Instance, "5000",
                 c => c.Port.ToString(CultureInfo.InvariantCulture),
                 (c, v) => c.Port = int.Parse(v, CultureInfo.InvariantCulture), minimum: 1),

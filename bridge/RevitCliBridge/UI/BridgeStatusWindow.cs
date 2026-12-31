@@ -328,6 +328,13 @@ namespace RevitCliBridge
             FillPanel(_instancePanel, SettingLevel.Instance);
         }
 
+        /// <summary>
+        /// Instance-level keys the Instance tab does not show. The port
+        /// policy is chosen once in the plugin file, next to the port
+        /// default it decides whether to use.
+        /// </summary>
+        private static readonly string[] InstanceTabHidden = { "auto_port" };
+
         private void FillPanel(StackPanel panel, SettingLevel level)
         {
             panel.Children.Add(new TextBlock
@@ -339,7 +346,7 @@ namespace RevitCliBridge
                 Margin = new Thickness(0, 2, 0, 0)
             });
             IEnumerable<SettingDefinition> definitions = level == SettingLevel.Instance
-                ? Settings.All.Where(definition => definition.Level == SettingLevel.Instance)
+                ? Settings.All.Where(definition => definition.Level == SettingLevel.Instance && !InstanceTabHidden.Contains(definition.Key))
                 : Settings.All;
             foreach (var group in definitions.GroupBy(definition => definition.CategoryKey))
             {

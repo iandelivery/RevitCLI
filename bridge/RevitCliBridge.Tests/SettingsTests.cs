@@ -72,7 +72,7 @@ namespace RevitCliBridge.Tests
                 {
                     "allow_raw_execution", "auto_port", "decision_ttl_seconds", "default_timeout_seconds",
                     "dialog_wait_seconds", "hang_threshold_seconds", "max_command_queue_size", "max_page_size_bytes",
-                    "max_request_body_size_bytes", "notify_command", "port", "read_only", "require_expected_document",
+                    "max_request_body_size_bytes", "port", "read_only", "require_expected_document",
                     "task_retention_seconds", "warning_policy"
                 },
                 Settings.All.Where(setting => setting.Level == SettingLevel.Instance).Select(setting => setting.Key).OrderBy(key => key).ToList());
