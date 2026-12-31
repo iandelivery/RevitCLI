@@ -17,7 +17,7 @@ before v1.12.0 live on the GitHub Releases page.
 
 - Nothing yet.
 
-## v3.2.0 — unreleased
+## v3.2.0 — 2026-12-31
 
 - The destructive gate, the decision window and the notify hook: a person
   answers what the bridge cannot decide alone, from Revit, the CLI or an
